@@ -18,7 +18,6 @@ OUT = Path(__file__).resolve().parent.parent / "src" / "vecscribe" / "data" / "f
 
 # id: (directory, file, variable-font axes, display name)
 FONTS = {
-    "bad-script": ("badscript", "BadScript-Regular.ttf", None, "Bad Script"),
     "caveat": ("caveat", "Caveat[wght].ttf", {"wght": 400}, "Caveat"),
     "neucha": ("neucha", "Neucha.ttf", None, "Neucha"),
     "pangolin": ("pangolin", "Pangolin-Regular.ttf", None, "Pangolin"),

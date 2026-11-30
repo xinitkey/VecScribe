@@ -27,7 +27,7 @@ def run(*args: str) -> str:
 
 
 print(run("--version").strip())
-assert "bad-script" in run("fonts")
+assert "caveat" in run("fonts")
 assert "1.3a" in run("query", "--port", "mock")
 run("write", "--text", "# Тема\\n\\nПривет, $x^2$ и 漢", "--dry-run", "--out", "out")
 assert (Path(home) / "out" / "note-1.png").stat().st_size > 5000

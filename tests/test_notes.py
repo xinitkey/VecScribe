@@ -16,7 +16,7 @@ from vecscribe.layout.sheets import SHEETS, HandStyle, SheetError, make_sheet, m
 from vecscribe.fonts import FontLibrary
 from vecscribe.layout.typeface import MAX_KERN, Typeface, kern
 
-FONT = FontLibrary().get("bad-script")
+FONT = FontLibrary().get("caveat")
 CALM = HandStyle(jitter=0.0)
 WHOLE = HandStyle(jitter=0.0, hyphenate=False)
 LOREM = ("Производной функции в точке называется предел отношения приращения функции к "
@@ -193,7 +193,8 @@ def test_kerning_closes_holes_but_never_overlaps_facing_ink():
     face = Typeface([FONT])
     g = face.glyph
     assert kern(g("Г"), g("о")) > 0.1          # the bar of Г hangs over о
-    assert kern(g("н"), g("н")) < 0.12         # upright neighbours keep their distance
+    for a, b in ("мм", "ши", "пи"):
+        assert kern(g(a), g(b)) < 0.12         # upright neighbours keep their distance
     for a in "АБВГДЖПРТУФабвгдёжзийкуфщ":
         for b in "АОТаовжхсу.,":
             assert 0 <= kern(g(a), g(b)) <= MAX_KERN
@@ -380,3 +381,14 @@ def test_bad_styles_are_refused():
     for bad in ({"x_height": 0}, {"slant": 80}, {"jitter": -1}):
         with pytest.raises(SheetError):
             make_style(bad)
+
+
+@pytest.mark.parametrize("font", [f.id for f in FontLibrary().list() if f.bundled])
+def test_points_stand_clear_of_the_figures_around_them(font):
+    spec = make_sheet("a4", {"width": 200, "height": 60, "from_zero": False})
+    page = layout_note(parse_plain("01.11,26:04"), spec, FontLibrary().chain(font), HandStyle(jitter=0, slant=0)).pages[0]
+    marks = sorted(((min(x for x, _ in ink(m)), max(x for x, _ in ink(m))) for m in page.marks), key=lambda m: m[0])
+    assert len(marks) == 11
+    for i in (2, 5, 8):             # . , :
+        before, sign, after = marks[i - 1], marks[i], marks[i + 1]
+        assert sign[0] > before[1] - 0.35 and after[0] > (sign[0] + sign[1]) / 2 + 0.1, (font, i, before, sign, after)

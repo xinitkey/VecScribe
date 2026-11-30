@@ -114,7 +114,7 @@ are filled. The lettering is written in a technical font after GOST 2.304.
 
 ## Fonts
 
-Bundled: Bad Script, Caveat, Neucha, Pangolin and Shantell Sans, traced to single
+Bundled: Caveat, Neucha, Pangolin and Shantell Sans, traced to single
 lines, all under the SIL Open Font License, and a technical font after GOST 2.304. Add any TTF or OTF in the interface (or
 `vecscribe fonts --add file.ttf`); it stays on your computer. Stroke fonts are plain
 JSON, see [strokefont.py](src/vecscribe/fonts/strokefont.py).

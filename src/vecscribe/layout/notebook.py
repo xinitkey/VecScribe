@@ -22,6 +22,7 @@ SCRIPT_SCALE = 0.6
 HEADING_SCALE = {1: 1.2, 2: 1.1}
 _DASHES = {"—", "–", "-", "―"}
 _BREAK_AFTER = {"-", "/", "—", "–"}
+_POINTS = set(".,:;")
 _MAX_PAGES = 200
 
 
@@ -301,7 +302,8 @@ class NotebookLayout:
         """Space between two neighbouring letters of a word."""
         gap = self.style.letter_gap
         if a.shape and b.shape and a.scale == b.scale and a.raise_by == b.raise_by:
-            gap -= kern(a.shape, b.shape)
+            # a figure has no ink to face over a point: it would come to stand above it
+            gap -= kern(a.shape, b.shape) * (0.35 if a.ch in _POINTS or b.ch in _POINTS else 1.0)
         return gap * a.scale * self._xh
 
     def _width(self, word: Word) -> float:

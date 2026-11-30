@@ -14,7 +14,7 @@ from ..profile import home_dir
 from .convert import RUSSIAN, convert_ttf
 from .strokefont import EXTENSION, FontError, StrokeFont
 
-DEFAULT_FONT = "bad-script"
+DEFAULT_FONT = "caveat"
 TECHNICAL_FONT = "technical"        # lettering of drawings; never stands in for handwriting
 
 

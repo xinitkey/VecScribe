@@ -167,7 +167,7 @@ def test_users_fonts_are_added_replaced_and_removed(ttf, tmp_path):
     assert info.id == "my-sticks-1" and info.name == "Mine" and not info.bundled
     lib.add_ttf(ttf, "My Sticks (1).ttf", name="Again")
     assert [f.name for f in lib.list() if not f.bundled] == ["Again"]
-    assert [f.name for f in lib.chain("my-sticks-1")][:2] == ["Again", "Bad Script (single line)"]
+    assert [f.name for f in lib.chain("my-sticks-1")][:2] == ["Again", "Caveat (single line)"]
     lib.remove("my-sticks-1")
     assert all(f.bundled for f in lib.list())
 
@@ -178,9 +178,9 @@ def test_library_is_confined_to_its_directories(ttf, tmp_path):
         with pytest.raises(FontError):
             lib.get(name)
     with pytest.raises(FontError):
-        lib.remove("bad-script")
-    assert lib.add_ttf(ttf, "../../bad-script.ttf").id == "bad-script-mine"
-    assert lib.get("bad-script").name.startswith("Bad Script")      # not shadowed
+        lib.remove("caveat")
+    assert lib.add_ttf(ttf, "../../caveat.ttf").id == "caveat-mine"
+    assert lib.get("caveat").name.startswith("Caveat")      # not shadowed
 
 
 def test_a_damaged_user_font_does_not_hide_the_others(tmp_path):

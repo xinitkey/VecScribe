@@ -361,7 +361,7 @@ def test_profile_query_and_fonts(capsys):
     assert cli.main(["query", "--port", "mock"]) == 0
     out = capsys.readouterr().out
     assert "1.3a.20221114" in out and "$130=300" in out
-    assert cli.main(["fonts"]) == 0 and "bad-script" in capsys.readouterr().out
+    assert cli.main(["fonts"]) == 0 and "caveat" in capsys.readouterr().out
 
 
 # ---- http ------------------------------------------------------------------------------ #
@@ -478,7 +478,7 @@ def test_http_files_and_fonts(http):
         status, err = http("POST", "/api/note/file", **multipart(name, b"text", options))
         assert status == 400 and err["error"], name
     assert http("POST", "/api/fonts", **multipart("x.ttf", b"nope", {}))[0] == 400
-    assert http("DELETE", "/api/fonts/bad-script")[0] == 400
+    assert http("DELETE", "/api/fonts/caveat")[0] == 400
 
 
 SVG_PART = (b'<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="90mm" viewBox="0 0 300 90">'

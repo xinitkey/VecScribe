@@ -263,7 +263,7 @@ def test_handwriting_is_not_mixed_with_the_technical_font():
     library = FontLibrary()
     technical = library.get(TECHNICAL_FONT)
     assert technical not in library.chain(None) and technical not in library.chain("caveat")
-    assert library.chain(TECHNICAL_FONT)[0] == technical and len(library.chain(TECHNICAL_FONT)) > 5
+    assert library.chain(TECHNICAL_FONT)[0] == technical and len(library.chain(TECHNICAL_FONT)) > 4
 
 
 def test_lettering_is_technical_unless_chosen(studio):

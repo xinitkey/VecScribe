@@ -116,7 +116,7 @@ PDF можно переписать почерком, скопировать к�
 
 ## Шрифты
 
-В комплекте Bad Script, Caveat, Neucha, Pangolin и Shantell Sans, превращённые в одну
+В комплекте Caveat, Neucha, Pangolin и Shantell Sans, превращённые в одну
 линию, все под лицензией SIL OFL, и чертёжный шрифт по ГОСТ 2.304. Свой TTF или OTF добавляется в интерфейсе (или
 `vecscribe fonts --add файл.ttf`) и остаётся на вашем компьютере. Формат шрифта открытый,
 обычный JSON: [strokefont.py](src/vecscribe/fonts/strokefont.py).
