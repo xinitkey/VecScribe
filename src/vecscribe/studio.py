@@ -6,13 +6,14 @@ from __future__ import annotations
 import dataclasses
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .device.grbl import GrblController
 from .device.guard import PlotterGuard
 from .device.job import Job, JobSpec, JobStatus
 from .device.transport import is_simulator
 from .document.drawing import DrawingOptions, is_drawing
+from .document import file_as_text
 from .document.photo import PhotoOptions
 from .document.scan import read_photo
 from .fonts import TECHNICAL_FONT, FontLibrary
@@ -105,6 +106,11 @@ class Studio:
             font = TECHNICAL_FONT if lines.lettering == "technical" else font
         return note_from_file(data, filename, self._options(font, sheet, overrides, style),
                               parse_page_list(pages), trace, PhotoOptions.build(photo or {}), lines)
+
+    @staticmethod
+    def file_text(data: bytes, filename: str, pages: str = "") -> Tuple[str, str]:
+        """A file as a text to be edited, and the format of that text."""
+        return file_as_text(data, filename, parse_page_list(pages))
 
     @staticmethod
     def photo_text(data: bytes, rotate: int = 0) -> str:

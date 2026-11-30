@@ -7,7 +7,9 @@ import statistics
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
+from .drawing import pdf_paths
 from .model import Align, Block, DocumentError, Kind, Span
+from .ruling import Grid, Lines, grids
 
 _BULLET = re.compile(r"^\s*([•▪◦‣●○■–—*-])\s+(.*)$")
 _NUMBER = re.compile(r"^\s*(\d{1,3}[.)])\s+(.*)$")
@@ -58,14 +60,32 @@ def parse_pdf(data: bytes, pages: Optional[Sequence[int]] = None) -> List[Block]
     blocks: List[Block] = []
     with open_pdf(data) as doc:
         for index in select_pages(len(doc), pages):
-            blocks.extend(_reflow(_page_lines(doc[index])))
-    if not any(b.text.strip() for b in blocks):
+            blocks.extend(_page_blocks(doc[index]))
+    if not any(b.text.strip() or b.rows for b in blocks):
         raise DocumentError("the PDF has no text layer (a scan?): import it as a traced page")
     return blocks
 
 
-def _page_lines(page) -> List[_Line]:
-    """Lines in reading order, from pdfium's character stream.
+def _page_blocks(page) -> List[Block]:
+    """Text above, between and below the tables of the page."""
+    lines = Lines()
+    pdf_paths(page, lines)
+    k = 25.4 / 72
+    width, height = page.get_width() * k, page.get_height() * k
+    tables = grids(lines, width * height)
+    text = _page_lines(page, tables)
+    tables = [g for g in tables if sum(bool(t.strip()) for t in g.texts.values()) > 1]
+    tops = [page.get_height() - g.ys[0] / k for g in tables]
+    blocks: List[Block] = []
+    for n in range(len(tables) + 1):
+        blocks += _reflow([ln for ln in text if sum((ln.top + ln.bottom) / 2 < t for t in tops) == n], text)
+        blocks += [tables[n].block()] if n < len(tables) else []
+    return blocks
+
+
+def _page_lines(page, tables: Sequence[Grid] = ()) -> List[_Line]:
+    """Lines in reading order, from pdfium's character stream; what stands in a
+    table goes there.
 
     pdfium inserts the spaces and line ends itself and marks a word hyphenated
     across lines with U+FFFE in place of the hyphen.
@@ -83,27 +103,46 @@ def _page_lines(page) -> List[_Line]:
         chars.clear()
         boxes.clear()
 
+    k, height = 25.4 / 72, page.get_height()
+    cell: Optional[Tuple[Grid, Tuple[int, int]]] = None         # where the last letter stood
     for i in range(text_page.count_chars()):
         ch = text_page.get_text_range(i, 1)
-        if ch in ("\r", "\n", ""):
-            finish()
+        if ch in ("\r", "\n", "") or ch.isspace() or ch in _HYPHEN_MARKS:
+            if cell:
+                text = "" if ch in _HYPHEN_MARKS else " "
+                cell[0].texts[cell[1]] = cell[0].texts.get(cell[1], "") + text
+            elif ch in ("\r", "\n", ""):
+                finish()
+            else:
+                chars.append(ch)
+                if ch in _HYPHEN_MARKS:
+                    finish()
             continue
-        chars.append(ch)
-        if ch in _HYPHEN_MARKS:
-            finish()
-        elif not ch.isspace():
-            boxes.append(text_page.get_charbox(i))
+        box = text_page.get_charbox(i)
+        x, y = (box[0] + box[2]) / 2 * k, (height - (box[1] + box[3]) / 2) * k
+        before, cell = cell, next(((g, p) for g in tables for p in [g.find(x, y)] if p), None)
+        if cell:
+            if not before:
+                finish()
+            cell[0].put(cell[1], ch, box[0] * k, box[2] * k)
+        else:
+            if before:
+                finish()
+            chars.append(ch)
+            boxes.append(box)
     finish()
     return lines
 
 
-def _reflow(lines: List[_Line]) -> List[Block]:
+def _reflow(lines: List[_Line], page: Sequence[_Line] = ()) -> List[Block]:
+    """page: all its lines, to tell what is usual there."""
     if not lines:
         return []
-    body = statistics.median(ln.height for ln in lines)
-    left = min(ln.left for ln in lines)
-    right = max(ln.right for ln in lines)
-    gaps = [a.bottom - b.top for a, b in zip(lines, lines[1:])]
+    page = page or lines
+    body = statistics.median(ln.height for ln in page)
+    left = min(ln.left for ln in page)
+    right = max(ln.right for ln in page)
+    gaps = [a.bottom - b.top for a, b in zip(page, page[1:])]
     usual_gap = statistics.median(gaps) if gaps else 0.0
     blocks: List[Block] = []
     previous: Optional[_Line] = None

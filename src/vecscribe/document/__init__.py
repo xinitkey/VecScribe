@@ -1,18 +1,20 @@
-"""Note sources (text, Markdown, Word, PDF) -> a common block model."""
+"""Note sources (text, Markdown, Word, spreadsheets, PDF) -> a common block model."""
 
 from __future__ import annotations
 
 import os
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
 from .docx import parse_docx
 from .markdown import parse_markdown
 from .model import Align, Block, DocumentError, Kind, Span, paragraph
 from .pdf import parse_pdf
 from .plain import parse_plain
+from .spreadsheet import parse_csv, parse_ods, parse_xlsx
+from .writer import to_markdown
 
-__all__ = ["Align", "Block", "DocumentError", "Kind", "Span", "load_document", "paragraph",
-           "parse_docx", "parse_markdown", "parse_pdf", "parse_plain", "parse_text"]
+__all__ = ["Align", "Block", "DocumentError", "Kind", "Span", "file_as_text", "load_document", "paragraph",
+           "parse_docx", "parse_markdown", "parse_pdf", "parse_plain", "parse_text", "to_markdown"]
 
 TEXT_EXTENSIONS = {".txt": "plain", ".text": "plain", ".md": "markdown", ".markdown": "markdown"}
 
@@ -35,12 +37,28 @@ def decode_text(data: bytes) -> str:
 
 def load_document(data: bytes, filename: str,
                   pages: Optional[Sequence[int]] = None) -> List[Block]:
-    """Parse by file extension; ``pages`` (1-based) applies to PDF."""
+    """Parse by file extension; ``pages`` (1-based) applies to PDF and to the sheets of a book."""
     ext = os.path.splitext(filename)[1].lower()
     if ext in TEXT_EXTENSIONS:
         return parse_text(decode_text(data), TEXT_EXTENSIONS[ext])
     if ext == ".docx":
         return parse_docx(data)
+    if ext in (".xlsx", ".xlsm"):
+        return parse_xlsx(data, pages)
+    if ext == ".ods":
+        return parse_ods(data, pages)
+    if ext in (".csv", ".tsv"):
+        return parse_csv(decode_text(data), tabs=ext == ".tsv")
+    if ext in (".xls", ".doc"):
+        raise DocumentError(f"old {ext} files are not read: save it as {ext}x", "file_old", ext=ext)
     if ext == ".pdf":
         return parse_pdf(data, pages)
     raise DocumentError(f"unsupported file type: {ext or filename}")
+
+
+def file_as_text(data: bytes, filename: str, pages: Optional[Sequence[int]] = None) -> Tuple[str, str]:
+    """What ``load_document`` reads, as a text that gives the same note, and its format."""
+    ext = os.path.splitext(filename)[1].lower()
+    if ext in TEXT_EXTENSIONS:
+        return decode_text(data).replace("\r\n", "\n"), TEXT_EXTENSIONS[ext]
+    return to_markdown(load_document(data, filename, pages)), "markdown"

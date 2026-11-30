@@ -186,11 +186,33 @@ function setFile(file) {
   state.page = 0;
   $("clearFile").hidden = !file;
   $("clearFile").textContent = file ? `${t("clearFile")}: ${file.name}` : "";
-  $("pdfRow").hidden = !file || !/\.pdf$/i.test(file.name);
+  const pdf = file && /\.pdf$/i.test(file.name), book = file && /\.(xlsx|xlsm|ods)$/i.test(file.name);
+  $("pdfRow").hidden = !pdf && !book;
+  $("pdfModeBox").hidden = !pdf;
+  $("pdfPagesName").textContent = t(book ? "bookSheets" : "pdfPages");
+  $("pdfPages").value = "";
+  $("editFile").hidden = !file || PHOTO.test(file.name) || isDrawing(file);
   $("photoRow").hidden = !file || !PHOTO.test(file.name);
   $("drawingRow").hidden = !file || !isDrawing(file);
-  $("text").disabled = !!file;
+  $("text").disabled = $("newTable").disabled = !!file;
   if (!file) $("file").value = "";
+  renderTables();
+}
+
+// The file goes to the text field: its words and tables can be edited there.
+async function editFile() {
+  const form = new FormData(), book = /\.(xlsx|xlsm|ods|csv|tsv)$/i.test(state.file.name);
+  form.append("file", state.file);
+  form.append("pages", $("pdfPages").value);
+  const { text, format } = await api("POST", "file/text", form);
+  setFile(null);
+  $("text").value = text;
+  $("format").value = format;
+  renderTables();
+  await layout();
+  const [first] = tablesOf(text);
+  if (book && first) openTable(first.model, first);
+  else $("text").focus();
 }
 
 // The text of a photo goes to the text field, where it can be corrected.
@@ -204,6 +226,7 @@ async function readPhotoText() {
     setFile(null);
     $("text").value = text;
     $("format").value = "plain";        // what was read is not Markdown
+    renderTables();
     toast(t("readTextDone"));
     await layout();
     $("text").focus();
@@ -591,7 +614,9 @@ function wireCompose() {
   $("text").addEventListener("input", () => layoutSoon());
   $("file").addEventListener("change", (e) => { if (e.target.files[0]) { setFile(e.target.files[0]); layoutSoon(0); } });
   $("clearFile").addEventListener("click", () => { setFile(null); layoutSoon(0); });
-  $("pdfMode").addEventListener("change", () => { $("drawingRow").hidden = !state.file || !isDrawing(state.file); });
+  on("editFile", "click", editFile);
+  wireTables();
+  $("pdfMode").addEventListener("change", () => { $("editFile").hidden = !state.file || isDrawing(state.file); $("drawingRow").hidden = !state.file || !isDrawing(state.file); });
   for (const e of [$("format"), $("pdfMode"), $("pdfPages"), ...all("[data-photo], [data-drawing]")]) e.addEventListener("change", () => layoutSoon(0));
   $("sheet").addEventListener("change", applyPreset);
   $("font").addEventListener("change", renderFontTools);
@@ -743,6 +768,7 @@ function restoreDraft() {
     if (!draft) return false;
     $("text").value = draft.text;
     $("format").value = draft.format;
+    renderTables();
     return true;
   } catch (_) {
     return false;
@@ -772,6 +798,7 @@ function setLang(value) {
   if (state.profile) renderProfile();
   if (state.ports.length) renderPorts();
   renderUpdate();
+  renderTables();
   renderCoach(false);
   applyStatus(state.status);
 }

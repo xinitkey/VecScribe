@@ -5,10 +5,11 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 from xml.etree import ElementTree as ET
 
-from .model import Align, Block, DocumentError, Kind, Span, Spans
+from .model import Align, Block, Cell, DocumentError, Kind, Span, Spans
+from .tables import make_table
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MAX_XML = 64 * 1024 * 1024
@@ -74,7 +75,7 @@ class _Reader:
         self.blocks: List[Block] = []
 
     def read(self, body: ET.Element) -> List[Block]:
-        for el in body:
+        for el in _unwrapped(body):
             if el.tag == f"{_W}p":
                 self.blocks.extend(self._paragraph(el))
             elif el.tag == f"{_W}tbl":
@@ -151,17 +152,67 @@ class _Reader:
         return out
 
     def _table(self, tbl: ET.Element) -> Block:
-        rows = []
-        for tr in tbl.findall(f"{_W}tr"):
-            row: List[Spans] = []
-            for tc in tr.findall(f"{_W}tc"):
-                cell: Spans = []
-                for p in tc.findall(f"{_W}p"):
-                    cell += ([Span(" ")] if cell else []) + self._spans(p)
-                row.append(cell)
+        rows: List[List[Optional[Cell]]] = []
+        header = 0
+        above: Dict[int, Cell] = {}         # cells that may go on in the next row, by column
+        for tr in _unwrapped(tbl, f"{_W}tr"):
+            props = tr.find(f"{_W}trPr")
+            row: List[Optional[Cell]] = [Cell() for _ in range(_number(props, "gridBefore"))]
+            going: Dict[int, Cell] = {}
+            for tc in _unwrapped(tr, f"{_W}tc"):
+                tc_props = tc.find(f"{_W}tcPr")
+                across = max(1, _number(tc_props, "gridSpan", 1))
+                merge = tc_props.find(f"{_W}vMerge") if tc_props is not None else None
+                column = len(row)
+                if merge is not None and merge.get(f"{_W}val") != "restart" and column in above:
+                    cell = above[column]
+                    cell.down += 1
+                    row += [None] * across
+                else:
+                    cell = self._cell(tc)
+                    cell.across = across
+                    row += [cell, *[None] * (across - 1)]
+                if merge is not None:
+                    going[column] = cell
+            above = going
+            if props is not None and props.find(f"{_W}tblHeader") is not None and header == len(rows):
+                header += 1
             rows.append(row)
-        width = max((len(r) for r in rows), default=0)
-        return Block(Kind.TABLE, rows=[r + [[] for _ in range(width - len(r))] for r in rows])
+        return make_table(rows, header)
+
+    def _cell(self, tc: ET.Element) -> Cell:
+        spans: Spans = []
+        aligns: List[Align] = []
+        for el in _unwrapped(tc):
+            if el.tag == f"{_W}p":
+                part = self._spans(el)
+                if "".join(s.text for s in part).strip():
+                    aligns.append(self._align(el.find(f"{_W}pPr")))
+            elif el.tag == f"{_W}tbl":      # a table in a table: its rows as lines
+                part = [Span("\n".join("  ".join(c.text for c in row if c) for row in self._table(el).rows))]
+            else:
+                continue
+            spans += ([Span("\n")] if spans else []) + part
+        while spans and not spans[-1].text.strip():
+            spans.pop()
+        return Cell(spans, aligns[0] if aligns else Align.LEFT)
+
+
+def _unwrapped(parent: ET.Element, tag: str = "") -> Iterator[ET.Element]:
+    """The children, also those inside content controls."""
+    for el in parent:
+        if el.tag in (f"{_W}sdt", f"{_W}sdtContent", f"{_W}customXml"):
+            yield from _unwrapped(el, tag)
+        elif not tag or el.tag == tag:
+            yield el
+
+
+def _number(props: Optional[ET.Element], tag: str, default: int = 0) -> int:
+    el = props.find(f"{_W}{tag}") if props is not None else None
+    try:
+        return min(200, max(0, int(el.get(f"{_W}val", "")))) if el is not None else default
+    except ValueError:
+        return default
 
 
 def _run_style(props: Optional[ET.Element], text: str) -> Span:

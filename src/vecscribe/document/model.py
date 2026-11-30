@@ -50,6 +50,19 @@ Spans = List[Span]
 
 
 @dataclass
+class Cell:
+    """A cell of a table; a line feed in its text begins a new line."""
+    spans: Spans = field(default_factory=list)
+    align: Align = Align.LEFT
+    across: int = 1             # columns and rows it takes
+    down: int = 1
+
+    @property
+    def text(self) -> str:
+        return "".join(s.text for s in self.spans)
+
+
+@dataclass
 class Block:
     kind: Kind
     spans: Spans = field(default_factory=list)
@@ -58,7 +71,10 @@ class Block:
     checked: Optional[bool] = None          # task list item
     align: Align = Align.LEFT
     indent: bool = False                    # first-line indent
-    rows: List[List[Spans]] = field(default_factory=list)   # table
+    # table: all rows equally long, None where another cell reaches over
+    rows: List[List[Optional[Cell]]] = field(default_factory=list)
+    header: int = 0                         # rows repeated on the next sheet
+    widths: List[Optional[float]] = field(default_factory=list)     # of the columns, mm
 
     @property
     def text(self) -> str:

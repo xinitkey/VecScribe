@@ -15,7 +15,7 @@ from vecscribe.geometry.orientation import Orientation, jog_vector
 from vecscribe.profile import AxesConfig, Corner, Direction, MachineProfile
 
 WEB = Path(vecscribe.__file__).parent / "web"
-SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "app.js")
+SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "table.js", "app.js")
 AXES = [(x, y) for x, y in itertools.product(Direction, Direction) if x.horizontal != y.horizontal]
 
 
@@ -23,7 +23,7 @@ def node(code):
     if not shutil.which("node"):
         pytest.skip("node is not installed")
     preamble = "const state = {}; const $ = () => null; const document = { querySelector: () => null };\n"
-    source = preamble + "".join((WEB / name).read_text("utf-8") for name in SCRIPTS[:3]) + "\n" + code
+    source = preamble + "".join((WEB / name).read_text("utf-8") for name in SCRIPTS[:-1]) + "\n" + code
     r = subprocess.run(["node", "-"], input=source, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)

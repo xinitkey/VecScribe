@@ -74,7 +74,7 @@ try:
         except OSError:
             time.sleep(0.5)
     assert b"VecScribe" in page
-    for path in ("app.js", "wizard.js", "tutorial.js", "style.css", "wordmark.svg", "api/presets", "api/fonts", "api/ports"):
+    for path in ("app.js", "wizard.js", "tutorial.js", "table.js", "style.css", "wordmark.svg", "api/presets", "api/fonts", "api/ports"):
         assert urllib.request.urlopen(f"http://127.0.0.1:8799/{path}", timeout=20).status == 200, path
     answer = photo_text()
     print("text of a photo:", answer)

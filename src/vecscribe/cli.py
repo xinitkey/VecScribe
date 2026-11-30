@@ -36,13 +36,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("write", help="write a note (or --dry-run)")
     src = p.add_mutually_exclusive_group(required=True)
-    src.add_argument("file", nargs="?", help=".txt, .md, .docx, .pdf, a photo, .dxf or .svg")
+    src.add_argument("file", nargs="?", help=".txt, .md, .docx, .pdf, .xlsx, .ods, .csv, a photo, .dxf or .svg")
     src.add_argument("--text", help="text to write (Markdown)")
     p.add_argument("--font", help="font id, see 'vecscribe fonts'")
     p.add_argument("--sheet", default="notebook", choices=sorted(SHEETS))
     p.add_argument("--set", dest="values", action="append", default=[], metavar="NAME=VALUE",
                    help="sheet or style value, e.g. --set line_step=5 --set x_height=2.2")
-    p.add_argument("--pages", default="", help="PDF pages to read, e.g. 1,3-5")
+    p.add_argument("--pages", default="", help="PDF pages or sheets of a book to read, e.g. 1,3-5")
     p.add_argument("--trace", action="store_true", help="copy the look of a PDF page")
     p.add_argument("--photo", dest="photo", action="append", default=[], metavar="NAME=VALUE",
                    help="for a photo: mode=lines|waves|hatch, detail=coarse|normal|fine, dark=-50..50, "

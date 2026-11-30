@@ -456,26 +456,33 @@ def _read_pdf(data: bytes, sheet: Sheet, page: int) -> None:
     import pypdfium2.raw as c
 
     from .pdf import open_pdf, select_pages
-    k = 25.4 / 72
     with open_pdf(data) as doc:
         p = doc[select_pages(len(doc), [page])[0]]
-        height = p.get_height()
+        pdf_paths(p, sheet)
+        _pdf_text(p.get_textpage(), _pdf_place(p), sheet, c)
 
-        def at(x: float, y: float) -> Point:
-            return (x * k, (height - y) * k)
 
-        def walk(count: int, get: Callable[[int], Any], m: _Matrix, depth: int) -> None:
-            for i in range(count):
-                obj = get(i)
-                kind = c.FPDFPageObj_GetType(obj)
-                own = _times(_matrix(obj, c), m)
-                if kind == c.FPDF_PAGEOBJ_PATH:
-                    _pdf_path(obj, own, at, sheet, k, c)
-                elif kind == c.FPDF_PAGEOBJ_FORM and depth < 8:
-                    walk(c.FPDFFormObj_CountObjects(obj), lambda n, o=obj: c.FPDFFormObj_GetObject(o, n), own, depth + 1)
+def _pdf_place(page) -> Callable[[float, float], Point]:
+    height, k = page.get_height(), 25.4 / 72
+    return lambda x, y: (x * k, (height - y) * k)
 
-        walk(c.FPDFPage_CountObjects(p), lambda n: c.FPDFPage_GetObject(p, n), (1, 0, 0, 1, 0, 0), 0)
-        _pdf_text(p.get_textpage(), at, sheet, c)
+
+def pdf_paths(page, sheet) -> None:
+    """Every line and filled shape of a page, in mm from its top left corner."""
+    import pypdfium2.raw as c
+    at = _pdf_place(page)
+
+    def walk(count: int, get: Callable[[int], Any], m: _Matrix, depth: int) -> None:
+        for i in range(count):
+            obj = get(i)
+            kind = c.FPDFPageObj_GetType(obj)
+            own = _times(_matrix(obj, c), m)
+            if kind == c.FPDF_PAGEOBJ_PATH:
+                _pdf_path(obj, own, at, sheet, 25.4 / 72, c)
+            elif kind == c.FPDF_PAGEOBJ_FORM and depth < 8:
+                walk(c.FPDFFormObj_CountObjects(obj), lambda n, o=obj: c.FPDFFormObj_GetObject(o, n), own, depth + 1)
+
+    walk(c.FPDFPage_CountObjects(page), lambda n: c.FPDFPage_GetObject(page, n), (1, 0, 0, 1, 0, 0), 0)
 
 
 def _matrix(obj, c) -> _Matrix:

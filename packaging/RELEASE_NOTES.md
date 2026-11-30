@@ -2,13 +2,15 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.3**
+**New in 0.3.4**
 
-- **Motors cool down.** They hold the pen while the program is connected. Disconnecting,
-  *Quit the program*, closing its window, updating or leaving it without an open page for ten
-  minutes puts the board's own setting back and switches them off.
-- **Measure the area again** without the rest of the calibration, and a note under the sheet
-  when the sheet is larger than the area.
+- **Tables from files.** Excel (.xlsx), OpenDocument (.ods), CSV, Word and PDF, with merged
+  cells, dates and numbers the way the spreadsheet shows them. Cells copied from a spreadsheet
+  can be pasted into the text; a photo of a page keeps its tables.
+- **Table editor.** Add, move and delete columns and rows, set widths, merge, split, align,
+  undo. *Edit its text and tables* turns an opened file into a text that can be changed.
+- **Better layout.** Every line is drawn once, wide tables get smaller letters before words
+  break, long ones go on over the next sheets under their header.
 
 Version 0.3.0 and later update themselves: press *Update*. PlotScribe (before 0.3.0) does not
 find this version: download it once, your calibration and settings are taken over.

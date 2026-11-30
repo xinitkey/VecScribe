@@ -13,6 +13,7 @@ from typing import List, Optional
 from .mathtext import math_spans
 from .model import Align, Block, Kind, Span, Spans
 from .plain import split_alignment
+from .tables import table_at
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _RULE = re.compile(r"^ {0,3}([-*_])(?:\s*\1){2,}\s*$")
@@ -20,7 +21,6 @@ _FENCE = re.compile(r"^ {0,3}(```+|~~~+)")
 _ITEM = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
 _TASK = re.compile(r"^\[([ xXхХ])\]\s+(.*)$")
 _QUOTE = re.compile(r"^ {0,3}((?:>\s?)+)(.*)$")
-_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _PAGE_BREAK = re.compile(r"^\s*(\\newpage|\\pagebreak|<!--\s*pagebreak\s*-->)\s*$", re.I)
 
 _INLINE = re.compile(
@@ -118,9 +118,13 @@ class _Parser:
             self._quote()
         elif item:
             self._item(item)
-        elif "|" in line and self.i + 1 < len(self.lines) and _TABLE_RULE.match(self.lines[self.i + 1]) \
-                and "|" in self.lines[self.i + 1]:
-            self._table()
+        elif table_at(self.lines, self.i, parse_inline):
+            self._flush()
+            self.list_indents = []
+            block, self.i = table_at(self.lines, self.i, parse_inline)
+            self.blocks.append(block)
+        elif line.strip() == "&nbsp;":
+            self._add(Block(Kind.BLANK))
         elif split_alignment(line):
             self._flush()
             self.buffer.append(line)
@@ -192,31 +196,10 @@ class _Parser:
             checked=(task.group(1) != " ") if task else None))
         self.i += 1
 
-    def _table(self) -> None:
-        self._flush()
-        self.list_indents = []
-        rows = [_cells(self.lines[self.i])]
-        self.i += 2
-        while self.i < len(self.lines) and "|" in self.lines[self.i] and self.lines[self.i].strip():
-            rows.append(_cells(self.lines[self.i]))
-            self.i += 1
-        width = max(len(r) for r in rows)
-        self.blocks.append(Block(Kind.TABLE, rows=[
-            [parse_inline(c) for c in r] + [[] for _ in range(width - len(r))] for r in rows]))
-
-
-def _cells(line: str) -> List[str]:
-    parts = re.split(r"(?<!\\)\|", line.strip())
-    if parts and not parts[0].strip():
-        parts = parts[1:]
-    if parts and not parts[-1].strip():
-        parts = parts[:-1]
-    return [p.replace("\\|", "|").strip() for p in parts]
-
 
 def _starts_block(line: Optional[str]) -> bool:
     return bool(line) and any(p.match(line) for p in (_HEADING, _RULE, _FENCE, _ITEM, _QUOTE)) \
-        or bool(line and line.strip().startswith("|"))
+        or bool(line and line.strip().startswith(("|", "<!-- table:", "&nbsp;")))
 
 
 def parse_markdown(text: str) -> List[Block]:

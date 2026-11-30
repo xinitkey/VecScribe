@@ -15,6 +15,7 @@ from ..document.model import Align, Block, Kind, Span
 from ..fonts.strokefont import StrokeFont
 from .hyphenation import break_points
 from .sheets import HandStyle, SheetSpec
+from .table import TableLayout
 from .typeface import EXPANSIONS, SUBSCRIPTS, SUPERSCRIPTS, GlyphShape, Typeface, kern
 
 SCRIPT_SCALE = 0.6
@@ -173,7 +174,8 @@ class NotebookLayout:
             self._advance()
             self._line([(self._left(), self._y - self._xh / 2), (self._right(), self._y - self._xh / 2)])
         elif b.kind is Kind.TABLE:
-            self._table(b)
+            if b.rows and b.rows[0]:
+                TableLayout(self, b).draw()
         else:
             self._paragraph(b.spans, align=b.align, indent=self.style.indent if b.indent else 0.0)
 
@@ -248,12 +250,12 @@ class NotebookLayout:
         current: Word = []
         for span in spans:
             for ch in span.text:
-                if ch in " \n  　":
+                if ch in " \n\u2009\u3000":
                     if current:
                         words.append(current)
                         current = []
-                elif ch == " ":
-                    current.append(Letter(" ", span, None, scale))
+                elif ch in "\u00a0\u202f":       # never breaks a line; the narrow one parts digits
+                    current.append(Letter(" " if ch == "\u00a0" else ch, span, None, scale))
                 else:
                     current.extend(self._letters(ch, span, scale))
         if current:
@@ -292,7 +294,7 @@ class NotebookLayout:
     # -- measuring ---------------------------------------------------------------- #
     def _letter_width(self, letter: Letter) -> float:
         if letter.shape is None:
-            return self.style.word_gap * 0.8 * letter.scale * self._xh
+            return self.style.word_gap * (0.8 if letter.ch == " " else 0.25) * letter.scale * self._xh
         return letter.shape.width * letter.scale * self._xh
 
     def _gap(self, a: Letter, b: Letter) -> float:
@@ -428,66 +430,12 @@ class NotebookLayout:
     def _line(self, points: Sequence[Tuple[float, float]]) -> None:
         self.pages[-1].marks.append([[self._on_sheet(p) for p in points]])
 
-    # -- tables ---------------------------------------------------------------------- #
-    def _table(self, b: Block) -> None:
-        if not b.rows or not b.rows[0]:
-            return
-        pad = 0.6 * self._xh
-        cells = [[self._words(c, 1.0) for c in row] for row in b.rows]
-        widths = self._column_widths(cells, pad)
-        step = self.sheet.line_step
-        top = self._table_top()
-        for row in cells:
-            lines = [self._wrap(words, w - 2 * pad) for words, w in zip(row, widths)]
-            height = step * max(1, max(len(c) for c in lines))
-            if top + height > self._bottom + 1e-6 and not self._page_is_fresh():
-                self._new_page()
-                top = self._table_top()
-            x = self._left()
-            for cell, w in zip(lines, widths):
-                for n, line in enumerate(cell):
-                    self._y = top + (n + 0.72) * step
-                    self._write_line(line, x + pad)
-                x += w
-            self._grid_row(top, height, widths)
-            top += height
-            self._y = top - 0.28 * step
-        self._y = self._snap(top + 0.7 * step) - step
-
-    def _table_top(self) -> float:
-        fresh = self._page_is_fresh()
-        return self._snap(self.sheet.top_edge if fresh else self._y + 0.45 * self.sheet.line_step)
-
-    def _column_widths(self, cells: List[List[List[Word]]], pad: float) -> List[float]:
-        room = self._right() - self._left()
-        columns = list(zip(*cells))
-        natural = [max((self._line_width(c) for c in col), default=0.0) + 2 * pad for col in columns]
-        least = [max((self._width(w) for c in col for w in c), default=0.0) + 2 * pad for col in columns]
-        natural = [max(n, 3 * self._xh) for n in natural]
-        if sum(natural) <= room:
-            unit = self.sheet.cell
-            rounded = [math.ceil(n / unit) * unit for n in natural] if unit else natural
-            return rounded if sum(rounded) <= room else natural
-        if sum(least) >= room:
-            return [room * n / sum(natural) for n in natural]
-        extra = (room - sum(least)) / max(sum(n - m for n, m in zip(natural, least)), 1e-9)
-        return [m + (n - m) * extra for n, m in zip(natural, least)]
-
     def _wrap(self, words: List[Word], room: float) -> List[List[Word]]:
         out: List[List[Word]] = []
         while words:
             line, words = self._fill(words, max(room, self._xh))
             out.append(line)
         return out or [[]]
-
-    def _grid_row(self, top: float, height: float, widths: Sequence[float]) -> None:
-        x0, x1 = self._left(), self._left() + sum(widths)
-        self._line([(x0, top), (x1, top)])
-        self._line([(x0, top + height), (x1, top + height)])
-        x = x0
-        for w in [0.0, *widths]:
-            x += w
-            self._line([(x, top), (x, top + height)])
 
 
 def layout_note(blocks: Sequence[Block], sheet: SheetSpec, fonts: Sequence[StrokeFont],

@@ -30,12 +30,15 @@
     <h2 id="hCompose" data-t="note"></h2>
     <textarea id="text" rows="12" data-tp="notePlaceholder" spellcheck="true"></textarea>
     <div class="row">
-      <label class="file"><input type="file" id="file" accept=".txt,.md,.markdown,.docx,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.dxf,.svg"><span data-t="openFile"></span></label>
+      <label class="file"><input type="file" id="file" accept=".txt,.md,.markdown,.docx,.pdf,.xlsx,.xlsm,.ods,.csv,.tsv,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.dxf,.svg"><span data-t="openFile"></span></label>
+      <button id="newTable" data-t="tableNew"></button>
       <button id="clearFile" class="quiet" hidden data-t="clearFile"></button>
     </div>
+    <div id="tables" class="tables" hidden></div>
+    <button id="editFile" class="wide" data-t="editFile" hidden></button>
     <div class="row" id="pdfRow" hidden>
-      <label><span data-t="pdfPages"></span><input id="pdfPages" data-tp="pdfPagesHint"></label>
-      <label><span data-t="pdfMode"></span><select id="pdfMode">
+      <label><span id="pdfPagesName"></span><input id="pdfPages" data-tp="pdfPagesHint"></label>
+      <label id="pdfModeBox"><span data-t="pdfMode"></span><select id="pdfMode">
         <option value="text" data-t="pdfRewrite"></option><option value="trace" data-t="pdfTrace"></option>
         <option value="drawing" data-t="pdfDrawing"></option></select></label>
     </div>
@@ -261,6 +264,15 @@
   <div id="wFoot" class="foot"></div>
 </dialog>
 
+<dialog id="tableDialog" class="tabler" aria-labelledby="tableTitle">
+  <div class="head"><h2 id="tableTitle" data-t="tableTitle"></h2><button type="button" class="quiet" id="tableClose" data-t="close"></button></div>
+  <div id="tableTools" class="tools"></div>
+  <div class="gridbox"><table id="tableGrid"></table></div>
+  <label class="check"><input type="checkbox" id="tableHeader"><span data-t="tableHeader"></span></label>
+  <p class="hint" data-t="tableHint"></p>
+  <div class="foot"><button type="button" class="quiet" id="tableRemove" data-t="tableRemove"></button><button type="button" id="tableCancel" data-t="tableCancel"></button><button type="button" class="primary" id="tableSave" data-t="tableSave"></button></div>
+</dialog>
+
 <dialog id="off" class="welcome" aria-labelledby="offTitle">
   <h2 id="offTitle" data-t="offTitle"></h2>
   <p id="offText"></p>
@@ -285,6 +297,7 @@
 <script src="i18n.js?v=dev"></script>
 <script src="wizard.js?v=dev"></script>
 <script src="tutorial.js?v=dev"></script>
+<script src="table.js?v=dev"></script>
 <script src="app.js?v=dev"></script>
 </body>
 </html>

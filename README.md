@@ -18,7 +18,7 @@
 <p align="center"><img src="docs/demo.gif" alt="A note is typed, the plotter is connected and writes it; the sheet on screen fills with ink" width="920"></p>
 <p align="center"><sub>The interface while a sheet is written: the plan in pencil, finished strokes in ink, the red ring is the pen. Recorded with the built-in demo plotter, sped up.</sub></p>
 
-Type Markdown, or open a Word, PDF or text file, a photo or an engineering drawing. See
+Type Markdown, or open a Word, Excel, PDF or text file, a photo or an engineering drawing. See
 it on your own notebook sheet. Let the plotter write it.
 
 - **Looks written.** Single-line fonts, optical spacing, slant, small variations
@@ -92,6 +92,12 @@ it until you press Unlock. *Cancel* lifts the pen and goes home.
 | `-> text ->`, `-> text <-` | right, centred |
 | `\newpage` | next sheet |
 
+**Tables.** Open an Excel, OpenDocument or CSV file, a Word or PDF document with tables, or
+paste cells from a spreadsheet into the text field. *Edit its text and tables* turns any of
+them into a text you can change, and every table in the text has a button that opens an
+editor: add, move and delete columns and rows, set widths, merge cells, align. A table that
+is too wide gets smaller letters; a long one goes on over the next sheets under its header.
+
 A PDF can be re-written by hand, traced as it looks, or taken as a drawing. A scan has no
 text, so it can only be traced.
 
@@ -132,6 +138,7 @@ and works with other Grbl senders too. It has no password: listen on a VPN addre
 ```
 vecscribe write lecture.md --dry-run       g-code and a picture, no plotter
 vecscribe write lecture.pdf --pages 1-3 --port COM3
+vecscribe write grades.xlsx --pages 1 --port COM3
 vecscribe write part.dxf --drawing scale=0.5 --port COM3
 vecscribe write face.jpg --photo mode=waves --dry-run
 vecscribe query --port COM3                read-only status and settings

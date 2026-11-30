@@ -168,6 +168,12 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
             o.get("overrides"), o.get("style"), str(o.get("pages", "")), bool(o.get("trace")),
             o.get("photo") or {}, o.get("drawing")))
 
+    @app.post("/api/file/text")
+    async def file_text(file: UploadFile = File(...), pages: str = Form("")):
+        data = await upload(file)
+        text, fmt = await run_in_threadpool(st.file_text, data, file.filename or "", pages)
+        return {"text": text, "format": fmt}
+
     @app.post("/api/photo/text")
     async def photo_text(file: UploadFile = File(...), rotate: int = Form(0)):
         if rotate not in (0, 90, 180, 270):

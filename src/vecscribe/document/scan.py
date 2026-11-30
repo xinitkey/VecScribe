@@ -23,6 +23,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from .model import DocumentError
 from .photo import open_photo
+from .tables import from_texts, write_table
 
 MAX_SIDE, MIN_SIDE = 3600, 1600     # pixels; small letters are read better when enlarged
 TIMEOUT = 180.0
@@ -173,8 +174,8 @@ def _joined(parts: Sequence[Line]) -> Line:
                 max(p.right for p in parts), max(p.bottom for p in parts))
 
 
-def _rows(lines: Sequence[Line]) -> List[Line]:
-    """Pieces that stand next to each other are one line."""
+def _pieces(lines: Sequence[Line]) -> List[List[Line]]:
+    """Rows of pieces that stand next to each other."""
     rows: List[List[Line]] = []
     for line in sorted(lines, key=lambda ln: ln.middle):
         last = rows[-1] if rows else None
@@ -183,7 +184,62 @@ def _rows(lines: Sequence[Line]) -> List[Line]:
             last.append(line)
         else:
             rows.append([line])
-    return [_joined(r) for r in rows]
+    return [sorted(r, key=lambda p: p.left) for r in rows]
+
+
+def _table(rows: Sequence[List[Line]], height: float) -> Optional[List[List[str]]]:
+    """Texts of a table whose columns stand clearly apart, else None.
+
+    Rows with one piece continue a cell when they follow closely.
+    """
+    bands: List[List[float]] = []
+    for left, right in sorted((p.left, p.right) for r in rows for p in r):
+        if bands and left < bands[-1][1] + 0.5 * height:
+            bands[-1][1] = max(bands[-1][1], right)
+        else:
+            bands.append([left, right])
+    if len(bands) < 2:
+        return None
+    out: List[List[str]] = []
+    previous = None
+    for row in rows:
+        places = [next(i for i, b in enumerate(bands) if p.left < b[1] and p.right > b[0]) for p in row]
+        if len(set(places)) < len(places):
+            return None
+        middle = statistics.mean(p.middle for p in row)
+        if previous is not None and middle - previous < 1.35 * height and len(row) < len(bands):
+            for i, p in zip(places, row):
+                out[-1][i] = f"{out[-1][i]} {p.text.strip()}".strip()
+        else:
+            out.append([""] * len(bands))
+            for i, p in zip(places, row):
+                out[-1][i] = p.text.strip()
+        previous = middle
+    return out if len(out) >= 3 and sum(bool(t) for r in out for t in r) > 0.6 * len(out) * len(bands) else None
+
+
+def _split_tables(rows: List[List[Line]]) -> List[Tuple[List[List[Line]], Optional[List[List[str]]]]]:
+    """Runs of rows, with the texts of those that are tables."""
+    height = statistics.median(p.height for r in rows for p in r)
+    parted = [len(r) > 1 and all(b.left - a.right > 1.2 * height for a, b in zip(r, r[1:])) for r in rows]
+    out: List[Tuple[List[List[Line]], Optional[List[List[str]]]]] = []
+    i = 0
+    while i < len(rows):
+        j = i
+        while j < len(rows) and (parted[j] or (j > i and len(rows[j]) == 1 and j + 1 < len(rows) and parted[j + 1]
+                                               and rows[j][0].middle - rows[j - 1][0].middle < 1.35 * height)):
+            j += 1
+        table = _table(rows[i:j], height) if j - i >= 3 else None
+        if table:
+            out.append((rows[i:j], table))
+            i = j
+        else:
+            if out and out[-1][1] is None:
+                out[-1][0].append(rows[i])
+            else:
+                out.append(([rows[i]], None))
+            i += 1
+    return out
 
 
 def _slanted(points: Sequence[Tuple[float, float]]) -> Tuple[float, float]:
@@ -195,8 +251,19 @@ def _slanted(points: Sequence[Tuple[float, float]]) -> Tuple[float, float]:
 
 
 def paragraphs(lines: Sequence[Line]) -> List[str]:
-    """Plain text lines, centred and right-aligned ones marked as in notes."""
-    rows = _rows(lines)
+    """Plain text lines, centred and right-aligned ones marked as in notes, tables as pipe tables."""
+    out: List[str] = []
+    for rows, table in _split_tables(_pieces(lines)):
+        if out:
+            out.append("")
+        if table:
+            out += write_table(from_texts(table), lambda spans: "".join(s.text for s in spans))
+        else:
+            out += _prose([_joined(r) for r in rows])
+    return out
+
+
+def _prose(rows: Sequence[Line]) -> List[str]:
     widest = max(r.right - r.left for r in rows)
     body = [r for r in rows if r.right - r.left > 0.75 * widest] or rows
     la, lb = _slanted([(r.left, r.middle) for r in body])

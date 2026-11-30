@@ -95,7 +95,7 @@ def test_docx():
     # style names come from styles.xml; without it the id is used
     assert [b.kind for b in blocks] == [Kind.HEADING, Kind.PARAGRAPH, Kind.TABLE]
     assert blocks[1].align is Align.RIGHT and blocks[1].spans[0].underline
-    assert blocks[2].rows[0][0][0].text == "1"
+    assert blocks[2].rows[0][0].text == "1"
 
 
 def test_docx_rejects_entities_and_garbage():

@@ -400,7 +400,7 @@ def test_an_update_never_meets_a_cached_script(http):
         with urllib.request.urlopen(f"http://127.0.0.1:{http.port}{path}", timeout=30) as r:
             assert r.headers["Cache-Control"] == "no-cache"
     page = http("GET", "/")[1].decode()
-    assert page.count(f"?v={__version__}") == 5 and "?v=dev" not in page
+    assert page.count(f"?v={__version__}") == 6 and "?v=dev" not in page
 
 
 def test_updates_over_http(http, monkeypatch):
@@ -495,6 +495,16 @@ def test_http_drawings(http):
     for options in ({"drawing": [1]}, {"drawing": {"rotate": 1}}):
         assert http("POST", "/api/note/file", **multipart("p.svg", SVG_PART, options))[0] == 400
     assert http("POST", "/api/note", {"text": "x"})[1]["scale"] is None
+
+
+def test_http_files_become_text(http):
+    status, r = http("POST", "/api/file/text", **multipart("a.csv", "имя;цена\nболт;1,5\nгайка;2".encode(), {}))
+    assert status == 200 and r["format"] == "markdown" and "| болт | 1,5 |" in r["text"]
+    status, note = http("POST", "/api/note", {"text": r["text"], "format": r["format"]})
+    assert status == 200 and len(note["sheets"][0]) > 20
+    assert http("POST", "/api/file/text", **multipart("a.txt", "просто".encode(), {}))[1] == {"text": "просто", "format": "plain"}
+    status, err = http("POST", "/api/file/text", **multipart("a.xls", b"x", {}))
+    assert status == 400 and err["code"] == "file_old" and err["values"] == {"ext": ".xls"}
 
 
 def test_http_reads_the_text_of_a_photo(http, monkeypatch):
