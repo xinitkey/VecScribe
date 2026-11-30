@@ -10,7 +10,7 @@ from pathlib import Path
 
 exe = str(Path(sys.argv[1]).resolve())
 home = tempfile.mkdtemp()
-env = {**os.environ, "PLOTSCRIBE_HOME": home}
+env = {**os.environ, "VEXSCRIBE_HOME": home}
 
 
 def run(*args: str) -> str:
@@ -34,7 +34,7 @@ try:
             break
         except OSError:
             time.sleep(0.5)
-    assert b"PlotScribe" in page
+    assert b"VexScribe" in page
     for path in ("app.js", "wizard.js", "tutorial.js", "style.css", "wordmark.svg", "api/presets", "api/fonts", "api/ports"):
         assert urllib.request.urlopen(f"http://127.0.0.1:8799/{path}", timeout=20).status == 200, path
 finally:

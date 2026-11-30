@@ -29,30 +29,30 @@ jobs:
       - run: python -m pip install . pyinstaller matplotlib
       - name: Build the application
         run: >
-          pyinstaller --onefile --name PlotScribe --collect-data plotscribe
+          pyinstaller --onefile --name VexScribe --collect-data vexscribe
           --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw
           --exclude-module matplotlib --exclude-module tkinter packaging/launcher.py
       - name: Build the bridge
-        run: pyinstaller --onefile --name PlotScribe-bridge src/plotscribe/bridge.py
+        run: pyinstaller --onefile --name VexScribe-bridge src/vexscribe/bridge.py
       - name: Try them
         run: |
-          python packaging/smoke.py "dist/PlotScribe${{ matrix.ext }}"
+          python packaging/smoke.py "dist/VexScribe${{ matrix.ext }}"
           python -c "from matplotlib.figure import Figure; f = Figure((6, 8)); f.text(.2, .8, 'Check', size=40); f.savefig('check.pdf')"
-          python packaging/pdf_check.py "dist/PlotScribe${{ matrix.ext }}" check.pdf
-          "dist/PlotScribe-bridge${{ matrix.ext }}" --help
+          python packaging/pdf_check.py "dist/VexScribe${{ matrix.ext }}" check.pdf
+          "dist/VexScribe-bridge${{ matrix.ext }}" --help
       - name: Let an old version replace itself with this one
         run: |
-          pyinstaller --onefile --name PlotScribe-old --distpath old --collect-data plotscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw --exclude-module matplotlib --exclude-module tkinter packaging/old_version.py
-          python packaging/update_check.py "old/PlotScribe-old${{ matrix.ext }}" "dist/PlotScribe${{ matrix.ext }}"
+          pyinstaller --onefile --name VexScribe-old --distpath old --collect-data vexscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw --exclude-module matplotlib --exclude-module tkinter packaging/old_version.py
+          python packaging/update_check.py "old/VexScribe-old${{ matrix.ext }}" "dist/VexScribe${{ matrix.ext }}"
       - name: Pack
         run: |
           mkdir out
           if [ "${{ runner.os }}" = Windows ]; then
-            cp dist/PlotScribe.exe "out/PlotScribe-${{ matrix.name }}.exe"
-            cp dist/PlotScribe-bridge.exe "out/PlotScribe-bridge-${{ matrix.name }}.exe"
+            cp dist/VexScribe.exe "out/VexScribe-${{ matrix.name }}.exe"
+            cp dist/VexScribe-bridge.exe "out/VexScribe-bridge-${{ matrix.name }}.exe"
           else
-            chmod +x dist/PlotScribe dist/PlotScribe-bridge
-            tar -C dist -czf "out/PlotScribe-${{ matrix.name }}.tar.gz" PlotScribe PlotScribe-bridge
+            chmod +x dist/VexScribe dist/VexScribe-bridge
+            tar -C dist -czf "out/VexScribe-${{ matrix.name }}.tar.gz" VexScribe VexScribe-bridge
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -86,8 +86,8 @@ jobs:
           path: out
           merge-multiple: true
       - run: |
-          cp src/plotscribe/bridge.py out/bridge.py
+          cp src/vexscribe/bridge.py out/bridge.py
           cd out && sha256sum * > SHA256SUMS.txt && ls -la
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "PlotScribe ${GITHUB_REF_NAME#v}" --notes-file packaging/RELEASE_NOTES.md
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "VexScribe ${GITHUB_REF_NAME#v}" --notes-file packaging/RELEASE_NOTES.md

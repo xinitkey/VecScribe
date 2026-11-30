@@ -35,7 +35,7 @@ def _busy() -> StudioError:
 
 
 def _restarting() -> StudioError:
-    return StudioError("PlotScribe is restarting", code="restarting")
+    return StudioError("VexScribe is restarting", code="restarting")
 
 
 def _port_name(info: Any) -> str:

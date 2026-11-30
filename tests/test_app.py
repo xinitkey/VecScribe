@@ -9,12 +9,12 @@ import urllib.request
 
 import pytest
 
-from plotscribe import __version__, cli, update
-from plotscribe.device.grbl import ControllerError
-from plotscribe.device.guard import NotReadyError
-from plotscribe.geometry import OutOfBoundsError
-from plotscribe.profile import ProfileStore
-from plotscribe.studio import Studio, StudioError
+from vexscribe import __version__, cli, update
+from vexscribe.device.grbl import ControllerError
+from vexscribe.device.guard import NotReadyError
+from vexscribe.geometry import OutOfBoundsError
+from vexscribe.profile import ProfileStore, _own_home
+from vexscribe.studio import Studio, StudioError
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def test_program_matches_the_sheet_for_every_wiring(studio):
     for corner, x_dir, y_dir in [("top-left", "right", "down"), ("bottom-left", "right", "up"),
                                  ("top-right", "down", "left"), ("bottom-right", "up", "right")]:
         studio.update_profile({"axes": {"corner": corner, "x_dir": x_dir, "y_dir": y_dir}})
-        from plotscribe.plotting import program_to_sheet
+        from vexscribe.plotting import program_to_sheet
         p = studio.program([[(10, 20), (40, 20), (40, 60)]], 165, 205)
         strokes = program_to_sheet(p.gcode, 165, 205, studio.profiles.get())
         assert sorted(tuple(round(c, 2) for c in q) for s in strokes for q in s.points) == [
@@ -229,7 +229,7 @@ def test_profile_query_and_fonts(capsys):
 @pytest.fixture
 def http():
     import uvicorn
-    from plotscribe.server import create_app
+    from vexscribe.server import create_app
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -277,6 +277,29 @@ def test_updates_over_http(http, monkeypatch):
     assert http("POST", "/api/update/install", Origin="https://evil.example")[0] == 403
 
 
+def test_the_former_settings_are_taken_over_once(tmp_path):
+    former, home = tmp_path / ".plotscribe", tmp_path / ".vexscribe"
+    (former / "fonts").mkdir(parents=True)
+    (former / "fonts" / "mine.strokefont").write_text("{}")
+    ProfileStore(former / "profile.json").update({"travel_x": 143, "pen": {"calibrated": True}})
+    assert _own_home(tmp_path) == home
+    assert ProfileStore(home / "profile.json").get().travel_x == 143 and (home / "fonts" / "mine.strokefont").exists()
+    ProfileStore(home / "profile.json").update({"travel_x": 150})
+    assert _own_home(tmp_path) == home and ProfileStore(home / "profile.json").get().travel_x == 150
+    assert ProfileStore(former / "profile.json").get().travel_x == 143      # the old program still works
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".plotscribe", ".vexscribe"]
+
+
+def test_a_new_user_has_nothing_to_take_over(tmp_path):
+    assert _own_home(tmp_path) == tmp_path / ".vexscribe" and not list(tmp_path.iterdir())
+
+
+def test_settings_that_cannot_be_copied_stay_in_use(tmp_path, monkeypatch):
+    (tmp_path / ".plotscribe").mkdir()
+    monkeypatch.setattr("vexscribe.profile.shutil.copytree", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    assert _own_home(tmp_path) == tmp_path / ".plotscribe"
+
+
 def test_the_successor_waits_for_the_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -298,7 +321,7 @@ def multipart(filename, data, options):
 
 def test_http_note_to_program(http):
     status, page = http("GET", "/")
-    assert status == 200 and b"PlotScribe" in page
+    assert status == 200 and b"VexScribe" in page
     assert {s["name"] for s in http("GET", "/api/presets")[1]["sheets"]} >= {"notebook", "a4"}
     status, note = http("POST", "/api/note", {"text": "Привет", "overrides": {"width": 170},
                                               "style": {"x_height": 3}})

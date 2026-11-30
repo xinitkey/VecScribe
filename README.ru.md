@@ -1,14 +1,14 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="docs/logo-light.svg" alt="PlotScribe" height="92">
+    <img src="docs/logo-light.svg" alt="VexScribe" height="92">
   </picture>
 </p>
 
 <p align="center">Рукописные конспекты на перьевом плоттере с Grbl</p>
 
 <p align="center">
-  <a href="https://github.com/xinitkey/PlotScribe/actions/workflows/tests.yml"><img src="https://github.com/xinitkey/PlotScribe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <a href="https://github.com/xinitkey/VexScribe/actions/workflows/tests.yml"><img src="https://github.com/xinitkey/VexScribe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1d46c4" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-1d46c4" alt="Python 3.10+">
 </p>
@@ -36,12 +36,12 @@
 ## Установка
 
 Скачайте файл для Windows, macOS или Linux из
-[релизов](https://github.com/xinitkey/PlotScribe/releases/latest) и запустите. Или с Python
+[релизов](https://github.com/xinitkey/VexScribe/releases/latest) и запустите. Или с Python
 3.10 и новее:
 
 ```
-pip install git+https://github.com/xinitkey/PlotScribe
-plotscribe
+pip install git+https://github.com/xinitkey/VexScribe
+vexscribe
 ```
 
 Страница откроется на `http://localhost:8765`. Плоттера ещё нет? Выберите порт `demo`.
@@ -98,12 +98,12 @@ PDF можно переписать почерком или скопироват
 
 В комплекте Bad Script, Caveat, Neucha, Pangolin и Shantell Sans, превращённые в одну
 линию, все под лицензией SIL OFL. Свой TTF или OTF добавляется в интерфейсе (или
-`plotscribe fonts --add файл.ttf`) и остаётся на вашем компьютере. Формат шрифта открытый,
-обычный JSON: [strokefont.py](src/plotscribe/fonts/strokefont.py).
+`vexscribe fonts --add файл.ttf`) и остаётся на вашем компьютере. Формат шрифта открытый,
+обычный JSON: [strokefont.py](src/vexscribe/fonts/strokefont.py).
 
 ## Плоттер на другом компьютере
 
-`src/plotscribe/bridge.py` состоит из одного файла и требует только pyserial. Скопируйте
+`src/vexscribe/bridge.py` состоит из одного файла и требует только pyserial. Скопируйте
 его на компьютер с плоттером:
 
 ```
@@ -118,10 +118,10 @@ py bridge.py --port COM3 --listen АДРЕС_ЭТОГО_ПК:7000
 ## Командная строка
 
 ```
-plotscribe write lecture.md --dry-run       G-code и картинка, без плоттера
-plotscribe write lecture.pdf --pages 1-3 --port COM3
-plotscribe query --port COM3                статус и настройки, только чтение
-plotscribe profile --set pen.z_down=3.5
+vexscribe write lecture.md --dry-run       G-code и картинка, без плоттера
+vexscribe write lecture.pdf --pages 1-3 --port COM3
+vexscribe query --port COM3                статус и настройки, только чтение
+vexscribe profile --set pen.z_down=3.5
 ```
 
 ## Как устроена безопасность
@@ -138,7 +138,7 @@ plotscribe profile --set pen.z_down=3.5
 ## Разработка
 
 ```
-git clone https://github.com/xinitkey/PlotScribe && cd PlotScribe
+git clone https://github.com/xinitkey/VexScribe && cd VexScribe
 pip install -e ".[dev]"
 pytest
 ```
@@ -150,5 +150,5 @@ pytest
 
 Код: [MIT](LICENSE). Шрифты в комплекте: SIL OFL 1.1, тексты лежат рядом.
 
-PlotScribe вырос из работы над [CNCDraw](https://github.com/jiangmuran/CNCDraw) автора
+До версии 0.3.0 VexScribe назывался PlotScribe. Он вырос из работы над [CNCDraw](https://github.com/jiangmuran/CNCDraw) автора
 jiangmuran. Его кода и шрифтов здесь нет.

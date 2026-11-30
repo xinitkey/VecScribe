@@ -7,7 +7,7 @@ venv/
 /build/
 /dist/
 *.spec
-plotscribe-out/
+vexscribe-out/
 .DS_Store
 .idea/
 .vscode/

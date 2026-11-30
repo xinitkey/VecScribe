@@ -22,7 +22,7 @@ from .transport import is_network_url
 
 _SETTING = re.compile(r"^\$(\d+)=([-\d.]+)")
 _VECTOR = re.compile(r"^\[(G5[4-9]|G28|G30|G92):([-\d.,]+)\]")
-_BRIDGE = re.compile(r"^\[PLOTSCRIBE:bridge v=\d+ rx=(\d+)\]")
+_BRIDGE = re.compile(r"^\[VEXSCRIBE:bridge v=\d+ rx=(\d+)\]")
 _WAITING = {"Hold", "Door", "Home"}     # states in which nothing is acknowledged
 
 Progress = Callable[[int, int], None]
@@ -130,7 +130,7 @@ class GrblController:
         self._await_quiet()
         self.reset_count = 0
         if self._network:               # a plain comment for anything but our bridge
-            self.run(";plotscribe:hello")
+            self.run(";vexscribe:hello")
         for query in ("$I", "$$", "$#"):
             self.run(query)
 
@@ -190,9 +190,9 @@ class GrblController:
         bridge, vector = _BRIDGE.match(line), _VECTOR.match(line)
         if bridge:
             self.bridge_rx = int(bridge.group(1))
-        elif line == "[PLOTSCRIBE:busy]":
+        elif line == "[VEXSCRIBE:busy]":
             self._busy = True
-        elif line == "[PLOTSCRIBE:flushed]":
+        elif line == "[VEXSCRIBE:flushed]":
             self._flushed.set()
         elif vector:
             self.offsets[vector.group(1)] = [float(v) for v in vector.group(2).split(",")]
@@ -279,7 +279,7 @@ class GrblController:
         if not self._needs_flush:
             return
         self._flushed.clear()
-        self.link.write(b";plotscribe:flush\n")
+        self.link.write(b";vexscribe:flush\n")
         if self._flushed.wait(10.0):
             self._needs_flush = False
             self._fail_all("flushed")
@@ -300,7 +300,7 @@ class GrblController:
                 self.resume()           # a held controller acknowledges nothing
             return self._drained(timeout)
         self._flushed.clear()
-        self.link.write(b";plotscribe:flush\n")
+        self.link.write(b";vexscribe:flush\n")
         if held:                        # after the flush, so the queue never runs
             self.resume()
         self._needs_flush = not self._flushed.wait(timeout)

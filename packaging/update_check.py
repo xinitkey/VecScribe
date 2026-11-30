@@ -25,19 +25,19 @@ old, new = (Path(a).resolve() for a in sys.argv[1:3])
 home = Path(tempfile.mkdtemp())
 folder = home / "Plot Scribe (1)"
 folder.mkdir()
-program = folder / ("PlotScribe-windows-x64.exe" if WINDOWS else "PlotScribe")
+program = folder / ("VexScribe-windows-x64.exe" if WINDOWS else "VexScribe")
 shutil.copy(old, program)
 version = subprocess.run([new, "--version"], capture_output=True, text=True, check=True).stdout.split()[-1]
 
 # -- what GitHub would answer
 arm = platform.machine().lower() in ("arm64", "aarch64")
 if WINDOWS:
-    name, data = "PlotScribe-windows-x64.exe", new.read_bytes()
+    name, data = "VexScribe-windows-x64.exe", new.read_bytes()
 else:
     system = "macos" if sys.platform == "darwin" else "linux"
-    name, buffer = f"PlotScribe-{system}-{'arm64' if arm else 'x64'}.tar.gz", io.BytesIO()
+    name, buffer = f"VexScribe-{system}-{'arm64' if arm else 'x64'}.tar.gz", io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz", compresslevel=1) as tar:
-        tar.add(new, "PlotScribe")
+        tar.add(new, "VexScribe")
     data = buffer.getvalue()
 
 
@@ -45,7 +45,7 @@ class GitHub(BaseHTTPRequestHandler):
     def do_GET(self):
         body = data
         if self.path == "/latest":
-            page = "https://github.com/xinitkey/PlotScribe/releases/tag/v" + version
+            page = "https://github.com/xinitkey/VexScribe/releases/tag/v" + version
             body = json.dumps({"tag_name": "v" + version, "html_url": page, "assets": [{
                 "name": name, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
                 "browser_download_url": f"{feed}/{name}"}]}).encode()
@@ -85,7 +85,7 @@ def until(what, limit=180):
     raise AssertionError(f"timed out: {last}")
 
 
-env = {**os.environ, "PLOTSCRIBE_HOME": str(home / "data"), "PLOTSCRIBE_TEST_FEED": feed + "/latest"}
+env = {**os.environ, "VEXSCRIBE_HOME": str(home / "data"), "VEXSCRIBE_TEST_FEED": feed + "/latest"}
 process = subprocess.Popen([program, "serve", "--no-browser", "--port", str(PORT)], env=env)
 try:
     until(lambda u: u["current"] == "0.0.1")

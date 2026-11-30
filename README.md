@@ -1,14 +1,14 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="docs/logo-light.svg" alt="PlotScribe" height="92">
+    <img src="docs/logo-light.svg" alt="VexScribe" height="92">
   </picture>
 </p>
 
 <p align="center">Hand-written notes on a Grbl pen plotter</p>
 
 <p align="center">
-  <a href="https://github.com/xinitkey/PlotScribe/actions/workflows/tests.yml"><img src="https://github.com/xinitkey/PlotScribe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <a href="https://github.com/xinitkey/VexScribe/actions/workflows/tests.yml"><img src="https://github.com/xinitkey/VexScribe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1d46c4" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-1d46c4" alt="Python 3.10+">
 </p>
@@ -36,12 +36,12 @@ Let the plotter write it.
 ## Install
 
 Download a file for Windows, macOS or Linux from
-[Releases](https://github.com/xinitkey/PlotScribe/releases/latest) and start it. Or, with
+[Releases](https://github.com/xinitkey/VexScribe/releases/latest) and start it. Or, with
 Python 3.10 or newer:
 
 ```
-pip install git+https://github.com/xinitkey/PlotScribe
-plotscribe
+pip install git+https://github.com/xinitkey/VexScribe
+vexscribe
 ```
 
 The page opens at `http://localhost:8765`. No plotter yet? Choose `demo` as the port.
@@ -96,12 +96,12 @@ only be traced.
 
 Bundled: Bad Script, Caveat, Neucha, Pangolin and Shantell Sans, traced to single
 lines, all under the SIL Open Font License. Add any TTF or OTF in the interface (or
-`plotscribe fonts --add file.ttf`); it stays on your computer. Stroke fonts are plain
-JSON, see [strokefont.py](src/plotscribe/fonts/strokefont.py).
+`vexscribe fonts --add file.ttf`); it stays on your computer. Stroke fonts are plain
+JSON, see [strokefont.py](src/vexscribe/fonts/strokefont.py).
 
 ## Plotter on another computer
 
-`src/plotscribe/bridge.py` is one file that needs only pyserial. Copy it to the
+`src/vexscribe/bridge.py` is one file that needs only pyserial. Copy it to the
 computer the plotter is plugged into:
 
 ```
@@ -116,10 +116,10 @@ and works with other Grbl senders too. It has no password: listen on a VPN addre
 ## Command line
 
 ```
-plotscribe write lecture.md --dry-run       g-code and a picture, no plotter
-plotscribe write lecture.pdf --pages 1-3 --port COM3
-plotscribe query --port COM3                read-only status and settings
-plotscribe profile --set pen.z_down=3.5
+vexscribe write lecture.md --dry-run       g-code and a picture, no plotter
+vexscribe write lecture.pdf --pages 1-3 --port COM3
+vexscribe query --port COM3                read-only status and settings
+vexscribe profile --set pen.z_down=3.5
 ```
 
 ## How it keeps things safe
@@ -136,7 +136,7 @@ plotscribe profile --set pen.z_down=3.5
 ## Development
 
 ```
-git clone https://github.com/xinitkey/PlotScribe && cd PlotScribe
+git clone https://github.com/xinitkey/VexScribe && cd VexScribe
 pip install -e ".[dev]"
 pytest
 ```
@@ -149,5 +149,5 @@ All tests run without hardware, against a simulator that behaves like the real b
 
 Code: [MIT](LICENSE). Bundled fonts: SIL OFL 1.1, texts next to the fonts.
 
-PlotScribe grew out of work on [CNCDraw](https://github.com/jiangmuran/CNCDraw) by
+VexScribe was called PlotScribe before 0.3.0. It grew out of work on [CNCDraw](https://github.com/jiangmuran/CNCDraw) by
 jiangmuran. It contains no code or fonts from it.

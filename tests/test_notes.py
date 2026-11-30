@@ -6,15 +6,15 @@ import zipfile
 
 import pytest
 
-from plotscribe.document import (Align, DocumentError, Kind, load_document, parse_markdown,
+from vexscribe.document import (Align, DocumentError, Kind, load_document, parse_markdown,
                               parse_plain)
-from plotscribe.document.mathtext import math_spans
-from plotscribe.document.pdf import parse_pdf, trace_page
-from plotscribe.layout.hyphenation import break_points
-from plotscribe.layout.notebook import layout_note
-from plotscribe.layout.sheets import SHEETS, HandStyle, SheetError, make_sheet, make_style
-from plotscribe.fonts import FontLibrary
-from plotscribe.layout.typeface import MAX_KERN, Typeface, kern
+from vexscribe.document.mathtext import math_spans
+from vexscribe.document.pdf import parse_pdf, trace_page
+from vexscribe.layout.hyphenation import break_points
+from vexscribe.layout.notebook import layout_note
+from vexscribe.layout.sheets import SHEETS, HandStyle, SheetError, make_sheet, make_style
+from vexscribe.fonts import FontLibrary
+from vexscribe.layout.typeface import MAX_KERN, Typeface, kern
 
 FONT = FontLibrary().get("bad-script")
 CALM = HandStyle(jitter=0.0)

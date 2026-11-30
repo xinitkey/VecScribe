@@ -3,11 +3,11 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "plotscribe"
+name = "vexscribe"
 description = "Hand-written notes on a Grbl pen plotter: Markdown, Word and PDF to single-line handwriting, with software safety rules."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE", "src/plotscribe/data/fonts/*.OFL.txt"]
+license-files = ["LICENSE", "src/vexscribe/data/fonts/*.OFL.txt"]
 requires-python = ">=3.10"
 dynamic = ["version"]
 keywords = ["pen plotter", "grbl", "handwriting", "gcode", "notes", "single-line font"]
@@ -34,13 +34,13 @@ dependencies = [
 dev = ["matplotlib>=3.8", "pytest>=8.0"]
 
 [project.scripts]
-plotscribe = "plotscribe.cli:main"
+vexscribe = "vexscribe.cli:main"
 
 [tool.hatch.version]
-path = "src/plotscribe/__init__.py"
+path = "src/vexscribe/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/plotscribe"]
+packages = ["src/vexscribe"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

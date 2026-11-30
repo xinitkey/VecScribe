@@ -2,7 +2,7 @@
 
 import sys
 
-from plotscribe.cli import main
+from vexscribe.cli import main
 
 if __name__ == "__main__":
     code = main()

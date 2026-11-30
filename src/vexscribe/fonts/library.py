@@ -31,7 +31,7 @@ class FontInfo:
 class FontLibrary:
     def __init__(self, user_dir: Optional[Path] = None) -> None:
         self.user_dir = user_dir or home_dir() / "fonts"
-        self.bundled_dir = Path(str(resources.files("plotscribe") / "data" / "fonts"))
+        self.bundled_dir = Path(str(resources.files("vexscribe") / "data" / "fonts"))
         self._lock = threading.Lock()
         self._cache: Dict[Path, Tuple[Tuple[int, int], StrokeFont]] = {}
 

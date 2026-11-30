@@ -35,15 +35,17 @@ from urllib.parse import urlsplit
 
 from . import __version__
 
-FEED = "https://api.github.com/repos/xinitkey/PlotScribe/releases/latest"
-PROJECT = "https://github.com/xinitkey/PlotScribe/"
+# by number: it survives another renaming of the repository
+FEED = "https://api.github.com/repositories/1477244313/releases/latest"
+PROJECT = "https://github.com/xinitkey/VexScribe/"
+PAGES = re.compile(r"https://github\.com/xinitkey/[\w.-]+/releases/")
 MAX_FEED = 1024 * 1024
 MAX_DOWNLOAD = 400 * 1024 * 1024
 TIMEOUT = 30.0
 CHECK_EVERY = 6 * 3600.0
 RETRY_AFTER = 15 * 60.0
 START_TIMEOUT = 180.0           # the first start of a new file is scanned by the antivirus
-PREFIX = ".plotscribe-update-"
+PREFIX = ".vexscribe-update-"
 OLD = ".old"
 
 
@@ -85,11 +87,11 @@ def build_name() -> Optional[str]:
     """The release file for this system, as packed by release.yml."""
     arm = platform.machine().lower() in ("arm64", "aarch64")
     if sys.platform == "win32":
-        return "PlotScribe-windows-x64.exe"         # Windows on ARM runs it too
+        return "VexScribe-windows-x64.exe"         # Windows on ARM runs it too
     if sys.platform == "darwin":
-        return f"PlotScribe-macos-{'arm64' if arm else 'x64'}.tar.gz"
+        return f"VexScribe-macos-{'arm64' if arm else 'x64'}.tar.gz"
     if sys.platform.startswith("linux"):
-        return f"PlotScribe-linux-{'arm64' if arm else 'x64'}.tar.gz"
+        return f"VexScribe-linux-{'arm64' if arm else 'x64'}.tar.gz"
     return None
 
 
@@ -97,7 +99,7 @@ def parse_release(data: Dict[str, Any], wanted: Optional[str]) -> Release:
     try:
         version = data["tag_name"].lstrip("v")
         page = data["html_url"]
-        if parse_version(version) is None or not page.startswith(PROJECT):
+        if parse_version(version) is None or not PAGES.match(page):
             raise ValueError("unexpected release")
         asset = None
         for a in data["assets"]:
@@ -133,7 +135,7 @@ def _open(url: str):
     except (ImportError, OSError):
         pass
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _Redirects)
-    request = urllib.request.Request(url, headers={"User-Agent": "PlotScribe"})
+    request = urllib.request.Request(url, headers={"User-Agent": "VexScribe"})
     try:
         return opener.open(request, timeout=TIMEOUT)
     except urllib.error.HTTPError as e:
@@ -180,13 +182,13 @@ def unpack(archive: Path, target: Path) -> None:
     """Take the one program out of a release archive; nothing else is written."""
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
-            if member.isfile() and member.name in ("PlotScribe", "./PlotScribe"):
+            if member.isfile() and member.name in ("VexScribe", "./VexScribe"):
                 source = tar.extractfile(member)
                 assert source is not None
                 with source, target.open("wb") as out:
                     shutil.copyfileobj(source, out)
                 return
-    raise UpdateError("the archive does not contain PlotScribe")
+    raise UpdateError("the archive does not contain VexScribe")
 
 
 def child_env() -> Dict[str, str]:
@@ -359,7 +361,7 @@ class Updater:
             self._state = "checking"
             new = file
             if asset.name.endswith(".tar.gz"):
-                new = folder / "PlotScribe"
+                new = folder / "VexScribe"
                 unpack(file, new)
                 file.unlink()
                 new.chmod(0o755)

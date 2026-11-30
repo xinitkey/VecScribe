@@ -74,7 +74,7 @@ class SerialTransport:
 
 
 class TcpTransport:
-    """Raw TCP stream, as served by ``plotscribe.bridge`` or any serial-to-TCP tool."""
+    """Raw TCP stream, as served by ``vexscribe.bridge`` or any serial-to-TCP tool."""
 
     def __init__(self, host: str, port: int, timeout: float = 5.0) -> None:
         self._sock = socket.create_connection((host, port), timeout=timeout)

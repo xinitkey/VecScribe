@@ -594,7 +594,7 @@ function wireCalibration() {
 }
 
 // ---- updates ------------------------------------------------------------------
-const DRAFT = "plotscribe-after-update";
+const DRAFT = "vexscribe-after-update";
 const SILENCE = 45000;      // ms; a restart takes a few seconds, more under an antivirus
 const installing = (u) => ["downloading", "checking", "restarting", "lost"].includes(u.state);
 

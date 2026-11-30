@@ -9,7 +9,7 @@ from pathlib import Path
 exe, pdf = str(Path(sys.argv[1]).resolve()), str(Path(sys.argv[2]).resolve())
 home = tempfile.mkdtemp()
 r = subprocess.run([exe, "write", pdf, "--trace", "--dry-run", "--out", "out"], cwd=home,
-                   env={**os.environ, "PLOTSCRIBE_HOME": home}, capture_output=True, text=True,
+                   env={**os.environ, "VEXSCRIBE_HOME": home}, capture_output=True, text=True,
                    encoding="utf-8", errors="replace", timeout=300)
 assert r.returncode == 0, (r.stdout, r.stderr)
 print("pdf check passed")

@@ -92,7 +92,7 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     """hosts: names the interface may be opened under; empty allows any."""
     st = studio or Studio()
     up = updater or Updater(running_program())
-    app = FastAPI(title="PlotScribe", docs_url="/api/docs", openapi_url="/api/openapi.json",
+    app = FastAPI(title="VexScribe", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   redoc_url=None)
     app.state.studio = st
 
@@ -247,7 +247,7 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
             raise StudioError("the plotter is drawing", code="busy")
         return up.install(st.release)
 
-    web = Path(str(resources.files("plotscribe") / "web"))
+    web = Path(str(resources.files("vexscribe") / "web"))
     # 0.1.0 let browsers keep its files: a new version asks for them by a new name
     page = (web / "index.html").read_text("utf-8").replace("?v=dev", "?v=" + __version__)
 

@@ -10,22 +10,22 @@ import time
 
 import pytest
 
-from plotscribe import update
-from plotscribe.preferences import Preferences
-from plotscribe.studio import Studio, StudioError
-from plotscribe.update import Asset, Release, UpdateError, Updater
+from vexscribe import update
+from vexscribe.preferences import Preferences
+from vexscribe.studio import Studio, StudioError
+from vexscribe.update import Asset, Release, UpdateError, Updater
 
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="the fake program is a shell script")
 
 
 def script(version):
-    return f"#!/bin/sh\necho plotscribe {version}\n".encode()
+    return f"#!/bin/sh\necho vexscribe {version}\n".encode()
 
 
-def archive(content, name="PlotScribe"):
+def archive(content, name="VexScribe"):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
-        for n, data in (("PlotScribe-bridge", b"bridge"), (name, content)):
+        for n, data in (("VexScribe-bridge", b"bridge"), (name, content)):
             info = tarfile.TarInfo(n)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
@@ -53,7 +53,7 @@ def github(monkeypatch):
     return answers
 
 
-def publish(github, monkeypatch, data, version="9.9.9", sha=None, name="PlotScribe-x.tar.gz", size=None):
+def publish(github, monkeypatch, data, version="9.9.9", sha=None, name="VexScribe-x.tar.gz", size=None):
     url = update.PROJECT + "releases/download/" + name
     github[url] = data
     asset = Asset(name, url, len(data) if size is None else size, sha or hashlib.sha256(data).hexdigest())
@@ -64,7 +64,7 @@ def publish(github, monkeypatch, data, version="9.9.9", sha=None, name="PlotScri
 def updater(tmp_path):
     folder = tmp_path / "Plot Scribe [1]"
     folder.mkdir()
-    program = folder / "PlotScribe"
+    program = folder / "VexScribe"
     program.write_bytes(script("0.0.1"))
     program.chmod(0o755)
     up = Updater(program, "0.0.1")
@@ -95,9 +95,9 @@ def test_only_a_higher_release_is_offered(candidate, current, newer):
 
 
 @pytest.mark.parametrize("system, machine, name", [
-    ("win32", "AMD64", "PlotScribe-windows-x64.exe"), ("darwin", "arm64", "PlotScribe-macos-arm64.tar.gz"),
-    ("darwin", "x86_64", "PlotScribe-macos-x64.tar.gz"), ("linux", "x86_64", "PlotScribe-linux-x64.tar.gz"),
-    ("linux", "aarch64", "PlotScribe-linux-arm64.tar.gz"), ("freebsd14", "amd64", None)])
+    ("win32", "AMD64", "VexScribe-windows-x64.exe"), ("darwin", "arm64", "VexScribe-macos-arm64.tar.gz"),
+    ("darwin", "x86_64", "VexScribe-macos-x64.tar.gz"), ("linux", "x86_64", "VexScribe-linux-x64.tar.gz"),
+    ("linux", "aarch64", "VexScribe-linux-arm64.tar.gz"), ("freebsd14", "amd64", None)])
 def test_the_file_for_each_system(monkeypatch, system, machine, name):
     monkeypatch.setattr(sys, "platform", system)
     monkeypatch.setattr(update.platform, "machine", lambda: machine)
@@ -110,8 +110,8 @@ def test_release_files_are_the_ones_the_workflow_packs():
         text = f.read()
     for name in ("windows-x64", "macos-arm64", "macos-x64", "linux-x64", "linux-arm64"):
         assert f"name: {name}," in text
-    assert "out/PlotScribe-${{ matrix.name }}.tar.gz" in text
-    assert "out/PlotScribe-${{ matrix.name }}.exe" in text
+    assert "out/VexScribe-${{ matrix.name }}.tar.gz" in text
+    assert "out/VexScribe-${{ matrix.name }}.exe" in text
 
 
 def test_a_release_is_read():
@@ -127,7 +127,8 @@ def test_a_file_without_a_checksum_is_not_installed(changes):
 @pytest.mark.parametrize("data", [
     {}, [], {"tag_name": "nightly", "html_url": update.PROJECT, "assets": []},
     {"tag_name": "v9.9.9", "html_url": "javascript:alert(1)", "assets": []},
-    {"tag_name": "v9.9.9", "html_url": "https://example.com/", "assets": []}])
+    {"tag_name": "v9.9.9", "html_url": "https://example.com/", "assets": []},
+    {"tag_name": "v9.9.9", "html_url": "https://github.com/someone/VexScribe/releases/x", "assets": []}])
 def test_strange_answers_are_refused(data):
     with pytest.raises(UpdateError):
         update.parse_release(data, "x")
@@ -162,7 +163,7 @@ def test_a_new_version_is_prepared_then_swapped(updater, github, monkeypatch):
     path, args, env = started[0]
     assert path == str(updater.program) and args == [path, "serve", "--after-update"]
     assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
-    assert subprocess.run([path], capture_output=True, text=True).stdout == "plotscribe 9.9.9\n"
+    assert subprocess.run([path], capture_output=True, text=True).stdout == "vexscribe 9.9.9\n"
     assert leftovers(updater) == []
 
 
@@ -175,7 +176,7 @@ def test_a_new_version_is_prepared_then_swapped(updater, github, monkeypatch):
     (archive(script("0.0.1")), {}, "update_broken"),
     (archive(b"#!/bin/sh\nexit 3\n"), {}, "update_broken"),
     (archive(b"not a program"), {}, "update_broken"),
-    (archive(script("9.9.9"), name="../PlotScribe"), {}, "update_failed"),
+    (archive(script("9.9.9"), name="../VexScribe"), {}, "update_failed"),
     (b"not an archive", {}, "update_failed")])
 def test_a_bad_download_changes_nothing(updater, github, monkeypatch, data, changes, code):
     publish(github, monkeypatch, data, **changes)

@@ -12,10 +12,10 @@ stops mid-stroke.  This bridge keeps its own queue next to the plotter and
 feeds it without network delay; "ok" replies are passed through unchanged.
 Any client that speaks raw Grbl (calib.py, UGS, ...) works as before.
 
-PlotScribe additionally uses lines that are comments for Grbl:
-    ;plotscribe:hello           -> "[PLOTSCRIBE:bridge v=1 rx=<bytes>]" + "ok"
-    ;plotscribe:safe=<a>|<b>    -> "ok"; lines to run if the client disappears
-    ;plotscribe:flush           -> drops queued lines, then "[PLOTSCRIBE:flushed]"
+VexScribe additionally uses lines that are comments for Grbl:
+    ;vexscribe:hello           -> "[VEXSCRIBE:bridge v=1 rx=<bytes>]" + "ok"
+    ;vexscribe:safe=<a>|<b>    -> "ok"; lines to run if the client disappears
+    ;vexscribe:flush           -> drops queued lines, then "[VEXSCRIBE:flushed]"
 
 After an error, an alarm or a reset the queue is dropped and stays closed until
 the client flushes, so nothing runs on top of a failed line.
@@ -36,7 +36,7 @@ log = logging.getLogger("bridge")
 
 QUEUE_BYTES = 8192        # what the client may have unacknowledged
 CONTROLLER_BYTES = 120    # what the controller may have unacknowledged
-CLIENT_TIMEOUT = 10.0     # a PlotScribe client polls twice a second; silence = gone
+CLIENT_TIMEOUT = 10.0     # a VexScribe client polls twice a second; silence = gone
 REALTIME = b"?!~\x18"
 
 
@@ -93,8 +93,8 @@ class LineRelay:
 
     def _client_line(self, line: bytes) -> None:
         text = line.strip()
-        if text.startswith(b";plotscribe:"):
-            return self._control(text[len(b";plotscribe:"):])
+        if text.startswith(b";vexscribe:"):
+            return self._control(text[len(b";vexscribe:"):])
         if self._halted:
             return
         self._used = self._used or bool(text)
@@ -103,7 +103,7 @@ class LineRelay:
     def _control(self, command: bytes) -> None:
         if command == b"hello":
             self.smart = True
-            self._write_client(b"[PLOTSCRIBE:bridge v=1 rx=%d]\r\nok\r\n" % QUEUE_BYTES)
+            self._write_client(b"[VEXSCRIBE:bridge v=1 rx=%d]\r\nok\r\n" % QUEUE_BYTES)
         elif command.startswith(b"safe="):
             self._safe = [part + b"\n" for part in command[5:].split(b"|") if part]
             self._write_client(b"ok\r\n")
@@ -116,7 +116,7 @@ class LineRelay:
     def _finish_flush(self) -> None:
         if self._flush_after == 0:
             self._flush_after = None
-            self._write_client(b"[PLOTSCRIBE:flushed]\r\n")
+            self._write_client(b"[VEXSCRIBE:flushed]\r\n")
 
     def client_lost(self) -> bool:
         """Drop the queue and make the plotter safe; True if it had to act."""
@@ -240,7 +240,7 @@ class BridgeServer:
         if not self._client_lock.acquire(blocking=False):
             log.warning("refused %s:%d, another client is connected", *peer)
             try:
-                client.sendall(b"[PLOTSCRIBE:busy]\r\n")
+                client.sendall(b"[VEXSCRIBE:busy]\r\n")
             except OSError:
                 pass
             client.close()
