@@ -4,8 +4,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-build/
-dist/
+/build/
+/dist/
+*.spec
 plotscribe-out/
 .DS_Store
 .idea/

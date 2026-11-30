@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import sys
 import time
 from pathlib import Path
@@ -65,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):      # a console that cannot show a letter must not crash us
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     if not args.command:
         args = build_parser().parse_args(["serve"])
@@ -106,6 +110,20 @@ def _clock(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def _free_port(host: str, port: int, tries: int = 20) -> int:
+    """The wanted port, or the next one nobody listens on."""
+    for candidate in range(port, port + tries):
+        with socket.socket() as s:
+            if sys.platform != "win32":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((host, candidate))
+                return candidate
+            except OSError:
+                continue
+    raise StudioError(f"ports {port} to {port + tries - 1} are all in use")
+
+
 def _connect(studio: Studio, port: Optional[str]) -> None:
     link = studio.profiles.get().link
     if not (port or link.port):
@@ -116,6 +134,7 @@ def _connect(studio: Studio, port: Optional[str]) -> None:
 # -- commands ----------------------------------------------------------------------- #
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
+    args.port = _free_port(args.host, args.port)
     url = f"http://localhost:{args.port}"
     print(f"PlotScribe is at {url}  (Ctrl+C to quit)")
     if args.host not in ("127.0.0.1", "localhost", "::1"):

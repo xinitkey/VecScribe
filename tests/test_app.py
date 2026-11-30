@@ -167,6 +167,14 @@ def test_errors_are_reported_plainly(tmp_path, monkeypatch, capsys, argv):
     assert capsys.readouterr().err.startswith("error: ")
 
 
+def test_a_busy_port_is_skipped():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        taken = s.getsockname()[1]
+        assert cli._free_port("127.0.0.1", taken) == taken + 1 or cli._free_port("127.0.0.1", taken) > taken
+
+
 def test_profile_query_and_fonts(capsys):
     assert cli.main(["profile", "--set", "pen.z_down=3.5", "--set", "axes.corner=bottom-left"]) == 0
     assert '"z_down": 3.5' in capsys.readouterr().out

@@ -35,7 +35,9 @@
 
 ## Установка
 
-Нужен Python 3.10 или новее.
+Скачайте файл для Windows, macOS или Linux из
+[релизов](https://github.com/xinitkey/PlotScribe/releases/latest) и запустите. Или с Python
+3.10 и новее:
 
 ```
 pip install git+https://github.com/xinitkey/PlotScribe

@@ -35,7 +35,9 @@ Let the plotter write it.
 
 ## Install
 
-Python 3.10 or newer.
+Download a file for Windows, macOS or Linux from
+[Releases](https://github.com/xinitkey/PlotScribe/releases/latest) and start it. Or, with
+Python 3.10 or newer:
 
 ```
 pip install git+https://github.com/xinitkey/PlotScribe
