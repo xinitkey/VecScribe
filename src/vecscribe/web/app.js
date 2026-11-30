@@ -329,6 +329,11 @@ function renderFacts() {
   const scale = note.scale ? " · " + t("factsScale", { scale: ratio(note.scale) }) : "";
   $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale : "";
   $("download").hidden = !r;
+  const [x0, y0, x1, y1] = note.reach;
+  const out = state.profile && state.profile.axes.calibrated && (note.width - (x1 - x0) > 5 || note.height - (y1 - y0) > 5);
+  $("beyond").hidden = !out;
+  $("beyond").parentElement.classList.toggle("noted", !!out);
+  if (out) $("beyondText").textContent = t("beyond", { w: Math.round(x1 - x0), h: Math.round(y1 - y0), sw: note.width, sh: note.height });
   $("missing").hidden = !note.missing.length;
   $("missing").textContent = t("missing", { list: note.missing.slice(0, 30).join(" ") });
   $("write").textContent = t("writeSheet", { i: state.page + 1 });
@@ -389,7 +394,12 @@ function applyStatus(status) {
   $("connect").classList.toggle("primary", !status.connected);
   $("alarm").hidden = !alarm;
   $("alarmText").textContent = t(status.stopped ? "alarmStopped" : "alarmState");
-  $("motors").hidden = !(status.motors_release && $("mechanism").value === "z");
+  const onZ = $("mechanism").value === "z";
+  $("motors").hidden = !(status.motors === "released" && onZ);
+  $("motorsHeld").hidden = !(status.motors === "held" && onZ);
+  $("motorsAlways").hidden = !(status.motors === "always" && onZ);
+  $("motorsLeft").hidden = !status.motors_left_on;
+  $("quit").disabled = !!status.job.running;
   $("stopTop").hidden = !status.connected;
   $("install").disabled = !!status.job.running;
   let next = null;
@@ -599,8 +609,19 @@ function wireCompose() {
   $("download").addEventListener("click", download);
 }
 
+async function quit() {
+  if (state.status.connected && !window.confirm(t("quitConfirm"))) return;
+  const { motors_left_on: left } = await api("POST", "quit");
+  clearInterval(state.polling);
+  $("offText").textContent = t(left ? "motorsLeft" : "offText");
+  $("off").addEventListener("cancel", (e) => e.preventDefault());
+  for (const open of all("dialog[open]")) open.close();
+  $("off").showModal();
+}
+
 function wirePlotter() {
   on("connect", "click", toggleConnection);
+  on("quit", "click", quit);
   for (const b of all("[data-stop]")) b.addEventListener("click", () => act(null, () => command("stop")));
   on("unlock", "click", () => command("unlock"));
   for (const b of all("[data-jog]")) {
@@ -784,7 +805,7 @@ async function start() {
   setInterval(() => { if (!state.status.connected) loadPorts().catch(() => {}); }, 3000);
   await layout();
   await refresh();
-  setInterval(refresh, 700);
+  state.polling = setInterval(refresh, 700);
   window.addEventListener("resize", placeNib);
   if (state.prefs.tutorial !== "done") welcome();
   await startUpdates();

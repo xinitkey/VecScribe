@@ -143,11 +143,11 @@ def _wait_for_port(host: str, port: int, limit: float = 30.0) -> None:
             time.sleep(0.3)
 
 
-def _connect(studio: Studio, port: Optional[str]) -> None:
+def _connect(studio: Studio, port: Optional[str], hold: bool = True) -> None:
     link = studio.profiles.get().link
     if not (port or link.port):
         raise StudioError("no port: use --port")
-    studio.connect(port or link.port, link.baudrate)
+    studio.connect(port or link.port, link.baudrate, hold)
 
 
 # -- commands ----------------------------------------------------------------------- #
@@ -226,8 +226,7 @@ def _draw(studio: Studio, port: Optional[str], programs: Dict[int, str]) -> int:
                 return 1
         return 0
     finally:
-        if not studio.drawing:
-            studio.disconnect()
+        studio.close()
 
 
 def _draw_one(studio: Studio, gcode: str, label: str) -> bool:
@@ -252,7 +251,7 @@ def _draw_one(studio: Studio, gcode: str, label: str) -> bool:
 
 def cmd_query(args: argparse.Namespace) -> int:
     studio = Studio()
-    _connect(studio, args.port)
+    _connect(studio, args.port, hold=False)
     try:
         st, c = studio.status(), studio.controller
         print(f"firmware  {st['version']}\nbridge    {'buffering' if st['bridge'] else 'plain or none'}")

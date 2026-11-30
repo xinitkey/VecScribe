@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import signal
+import sys
+import threading
+import time
 from importlib import resources
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -30,6 +34,7 @@ from .studio import Studio, StudioError, report_dict
 from .update import UpdateError, Updater, running_program, tidy_in_background
 
 MAX_UPLOAD = 64 * 1024 * 1024
+ABANDONED = 600.0       # seconds without a page; hidden ones still ask once a minute
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 # expected refusals: the message is for the person, the code for the interface
@@ -97,6 +102,7 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     app = FastAPI(title="VecScribe", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   redoc_url=None)
     app.state.studio = st
+    app.state.seen = time.monotonic()       # when a page was last heard of
 
     @app.middleware("http")
     async def same_site_only(request: Request, call_next):
@@ -208,6 +214,7 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
 
     @app.get("/api/status")
     def status():
+        app.state.seen = time.monotonic()
         return {**st.status(), "job": st.job_status().to_dict()}
 
     @app.post("/api/connect")
@@ -244,6 +251,15 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
         if action not in ("pause", "resume", "cancel"):
             raise StudioError(f"unknown action: {action}")
         return st.job_control(action).to_dict()
+
+    # -- the end -------------------------------------------------------------------- #
+    @app.post("/api/quit")
+    def leave():
+        if st.drawing:
+            raise StudioError("the plotter is drawing", code="busy")
+        st.release()
+        threading.Timer(0.5, up.stop_server).start()        # after this answer
+        return st.status()
 
     # -- updates ------------------------------------------------------------------ #
     @app.get("/api/update")
@@ -283,15 +299,53 @@ def serve(host: str = "127.0.0.1", port: int = 8765, allowed: Sequence[str] = ()
     updater = Updater(running_program())
     if updater.program:
         tidy_in_background(updater.program)
+    studio = Studio()
+    app = create_app(studio, hosts, updater)
     server = uvicorn.Server(uvicorn.Config(
-        create_app(hosts=hosts, updater=updater), host=host, port=port, log_level="warning",
-        timeout_graceful_shutdown=3))
+        app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3))
 
     def stop() -> None:
         server.should_exit = True
     updater.stop_server = stop
+    _when_told_to_end(stop)
+    kept = _when_the_window_closes(lambda: studio.close(patience=0))
+    threading.Thread(target=watch, args=(app, studio), name="abandoned", daemon=True).start()
     try:
         server.run()
     except KeyboardInterrupt:
         pass
+    finally:
+        studio.close()      # motors off
+        del kept
     return updater
+
+
+def watch(app: FastAPI, studio: Studio, every: float = 15.0) -> None:
+    """Let the plotter go when every page was closed: nobody needs warm motors then."""
+    while not studio.closed:
+        time.sleep(every)
+        if time.monotonic() - app.state.seen > ABANDONED:
+            studio.abandon()
+
+
+def _when_told_to_end(stop: Callable[[], None]) -> None:
+    """Closing a terminal sends SIGHUP.  uvicorn takes SIGTERM while it runs and passes it on afterwards."""
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name) and threading.current_thread() is threading.main_thread():
+            signal.signal(getattr(signal, name), lambda *_: stop())
+
+
+def _when_the_window_closes(action: Callable[[], None]) -> Any:
+    """Windows ends a program about five seconds after its window is closed, with no signal."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+    def handler(event: int) -> int:
+        if event not in (2, 5, 6):      # window closed, logging off, shutting down
+            return 0
+        action()
+        return 1
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, 1)
+    return handler                      # alive for as long as Windows may call it

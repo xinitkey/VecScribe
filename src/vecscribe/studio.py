@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from .device.grbl import GrblController
@@ -76,6 +77,7 @@ class Studio:
         self._plan: Optional[SheetPlan] = None      # of the job; None if it cannot be changed
         self._job_count = 0
         self._closing = False
+        self._motors_left = False       # the last plotter was lost with its motors on
 
     # -- notes --------------------------------------------------------------- #
     @staticmethod
@@ -146,7 +148,8 @@ class Studio:
         """The plotter belongs to the job; during a pause it does not."""
         return bool(self._job and self._job.running and not self._job.paused)
 
-    def connect(self, port: str, baudrate: int = 115200) -> Dict[str, Any]:
+    def connect(self, port: str, baudrate: int = 115200, hold: bool = True) -> Dict[str, Any]:
+        """hold: switch the motors on if that was chosen; without it nothing is written."""
         with self._device_lock:
             if self.drawing:
                 raise _busy()
@@ -158,6 +161,8 @@ class Studio:
             self.controller = controller
             self.guard = PlotterGuard(controller, self.profiles, simulated=is_simulator(port))
             self._port = port
+            if hold:
+                self.guard.hold_motors()
             if not is_simulator(port):
                 self.profiles.update({"link": {"port": port, "baudrate": baudrate}})
             return self.status()
@@ -175,16 +180,48 @@ class Studio:
             self.disconnect()
             self._closing = True
 
+    @property
+    def closed(self) -> bool:
+        return self._closing
+
+    def abandon(self) -> None:
+        """Nobody looks at the plotter any more: disconnect it if its motors are held."""
+        with self._device_lock:
+            if self.guard and self.guard.holding and not self.drawing:
+                self._drop()
+
+    def close(self, patience: float = 10.0) -> None:
+        """The program ends.  A job is cancelled, or stopped when there is no time for that."""
+        job = self._job
+        if job and job.running:
+            job.cancel()
+            deadline = time.monotonic() + patience
+            while job.running and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if job.running:
+                job.stop()
+        # a request may still hold the lock; motors that stay on are worse than a race
+        locked = self._device_lock.acquire(timeout=2.0)
+        try:
+            self._closing = True
+            self._drop()
+        finally:
+            if locked:
+                self._device_lock.release()
+
     def _drop(self) -> None:
-        if self.controller:
-            self.controller.close()
+        c, g = self.controller, self.guard
+        if c and g:
+            self._motors_left = not g.let_go() if c.connected else g.holding
+        if c:
+            c.close()
         self.controller = self.guard = None
 
     def status(self) -> Dict[str, Any]:
         c, g = self.controller, self.guard
         if not (c and g and c.connected):
-            return {"connected": False, "port": self._port,
-                    "message": c.last_message if c else ""}
+            return {"connected": False, "port": self._port, "message": c.last_message if c else "",
+                    "motors_left_on": g.holding if g else self._motors_left}
         return {"connected": True, "port": self._port, "machine": c.state,
                 "message": c.last_message, **g.status()}
 
@@ -223,7 +260,8 @@ class Studio:
             "pen_up": lambda: g.pen(False), "pen_down": lambda: g.pen(True),
             "pen_probe": lambda: g.pen_probe(mechanism, value), "pen_off": g.pen_off,
             "zero": g.zero, "zero_z": g.zero_z, "pen_is_up": g.pen_is_up, "go_home": g.go_to_origin,
-            "unlock": g.unlock, "keep_motors_on": g.keep_motors_on, "restore_g54": g.restore_g54,
+            "unlock": g.unlock, "keep_motors_on": g.keep_motors_on,
+            "free_motors": g.free_motors, "restore_g54": g.restore_g54,
         }
         if action not in actions:
             raise StudioError(f"unknown action: {action}")

@@ -63,7 +63,10 @@ function go(screen, changes = {}) {
 function openWizard(stage) {
   if (!state.status.connected) return toast(t("e.no_device"), true);
   Object.assign(wizard, { stage, busy: false, opened: wizard.opened + 1, distance: 60, agreed: false, step: 10, probing: false });
-  go(stage === "pen" ? "penKind" : "middle");
+  if (stage === "field") {            // the directions are known, only the size is wrong
+    const { x_dir, y_dir, corner } = state.profile.axes;
+    go("corner", { axes: { x_dir, y_dir }, corner, field: null });
+  } else go(stage === "pen" ? "penKind" : "middle");
   $("wizard").append($("toasts"));
   $("wizard").showModal();
   renderWizard();
@@ -110,7 +113,7 @@ function renderWizard() {
   const body = $("wBody"), foot = $("wFoot");
   body.replaceChildren();
   foot.replaceChildren();
-  $("wTitle").textContent = t(wizard.stage === "pen" ? "wPen" : "wAxes");
+  $("wTitle").textContent = t({ pen: "wPen", axes: "wAxes", field: "wReach" }[wizard.stage]);
   SCREENS[wizard.screen](body, foot);
   if (wizard.busy) for (const e of dialog.querySelectorAll("#wBody button, #wBody input, #wBody select, #wFoot button")) e.disabled = true;
   moveDot(state.status);
@@ -154,7 +157,7 @@ async function penFinished() {
 }
 
 function motorsNote(body) {
-  if (!state.status.motors_release || state.profile.pen.mechanism !== "z") return;
+  if (state.status.motors !== "released" || state.profile.pen.mechanism !== "z") return;
   body.append(el("div", { class: "note warn" }, t("motorsHint"),
     choice(t("keepMotors"), async () => { if (confirm(t("motorsConfirm"))) await command("keep_motors_on"); })));
 }
@@ -468,7 +471,7 @@ const SCREENS = {
 
   far(body, foot) {
     const goal = FAR_CORNER[wizard.corner], corner = cornerName(goal);
-    body.append(el("p", { class: "count" }, t("wCornerCount", { i: 1 })), line("wFar", { corner }, "ask"),
+    body.append(el("p", { class: "count" }, t("wCornerCount", { i: 1 })), line("wFar", { corner }, "ask"), line("wFarNotSheet", {}, "note"),
       compass(nudge, { goal }), el("label", { class: "inline" }, el("span", {}, t("step")), stepPicker()),
       line("wFarHint", {}, "hint"));
     foot.append(choice(t("wTypeField"), () => go("typed")),

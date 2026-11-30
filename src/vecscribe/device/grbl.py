@@ -441,6 +441,36 @@ class GrblController:
             self.link.write(b"!")       # decelerate first: it loses fewer steps
             self.link.write(b"\x18")
 
+    def power_down(self, setting: str) -> None:
+        """Store a setting and restart the controller: the last thing before ``close``.
+
+        Works in any state, also after an emergency stop.  Nothing moves, and what
+        still moves is stopped.  Grbl looks at $1 only when the motors come to rest,
+        so without the restart a changed one would not switch them off.
+        """
+        self._stop_polling.set()        # its answers would keep the line from being quiet
+        with self._sender:
+            try:
+                self.run(setting, timeout=2.0)
+            except ControllerError:     # stopped, held or moving
+                self._restart()
+                self.run(setting, timeout=2.0)
+            self._restart()
+
+    def _restart(self) -> None:
+        seen = self.reset_count
+        with self._cond:
+            self.halted = False
+            self.link.write(b"\x18")
+        deadline = time.monotonic() + 2.0
+        while self.reset_count == seen and time.monotonic() < deadline and self.link.is_open:
+            time.sleep(0.02)
+        if self.reset_count == seen:
+            raise ControllerError("the controller did not restart")
+        self._await_quiet()
+        with self._cond:
+            self._fault = None
+
     def unlock(self) -> None:
         self._await_quiet()             # the reset banner and its alarm
         with self._cond:

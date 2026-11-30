@@ -68,6 +68,7 @@ class GrblSimulator:
         self.fail_on: Dict[str, str] = {}   # line -> reply instead of executing it
         self.silent = False                 # stop answering, like a pulled cable
         self.settings = dict(SETTINGS)
+        self.motors_on = False
         self._reset_state()
         self.mpos = [0.0, 0.0, 0.0]
         self.g54 = [0.0, -397.3, 0.0]
@@ -194,9 +195,11 @@ class GrblSimulator:
         feed = self.feed if self.motion == 1 else 5000.0
         seconds = math.dist(start, target) / max(feed, 1.0) * 60.0
         work = [t - self.g54[i] - self.g92[i] for i, t in enumerate(target)]
+        self.motors_on = True
         self.trace.append((work[0], work[1], work[2], self.s if self.spindle else 0))
         if self.speed is None:
             self.mpos = target
+            self._come_to_rest()
         else:
             self._planner.append(_Block(target, seconds))
 
@@ -218,6 +221,8 @@ class GrblSimulator:
             self.absolute, self.feed, self.motion = absolute, feed, motion
             self._jogging = bool(self._planner)
         elif re.fullmatch(r"\$\d+=[-\d.]+", line):
+            if self._planner or self._held:
+                return self._reply("error:8")
             number, _, value = line[1:].partition("=")
             self.settings[int(number)] = value
         elif line == "$$":
@@ -241,11 +246,17 @@ class GrblSimulator:
             return self._reply("error:5")
         self._reply("ok")
 
+    def _come_to_rest(self) -> None:
+        """Only here the board looks at $1; a new value does nothing by itself."""
+        if not self._planner and self.settings[1] != "255":
+            self.motors_on = False
+
     def _soft_reset(self) -> None:
         self._tick()
         moving = bool(self._planner) and not self._held
         self._rx.clear()
         self._planner.clear()
+        self._come_to_rest()
         self._dwell_until = None
         self._held = self._jogging = False
         self._reset_state()
@@ -272,6 +283,7 @@ class GrblSimulator:
         if self._dwell_until is not None and now >= self._dwell_until:
             self._dwell_until = None
             self._reply("ok")
+        ran = bool(self._planner)
         while self._planner and elapsed > 0:
             block = self._planner[0]
             used = min(elapsed, block.left)
@@ -285,6 +297,8 @@ class GrblSimulator:
             else:
                 break
         self._jogging = self._jogging and bool(self._planner)
+        if ran and not self._planner:
+            self._come_to_rest()
 
     # -- replies ----------------------------------------------------------- #
     def _status(self) -> str:

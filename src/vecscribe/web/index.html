@@ -136,6 +136,7 @@
       <button id="download" class="quiet" data-t="download"></button>
     </div>
     <p id="missing" class="note warn" hidden></p>
+    <p id="beyond" class="note" hidden><span id="beyondText"></span> <button data-wizard="field" data-t="measureField"></button></p>
   </section>
 
   <section class="panel plotter" aria-labelledby="hPlotter">
@@ -188,6 +189,9 @@
       </div>
     </div>
     <p class="hint" id="offlineHint" data-t="offlineHint"></p>
+    <p class="note warn" id="motorsLeft" data-t="motorsLeft" hidden></p>
+    <p class="note warn" id="motorsAlways" hidden><span data-t="motorsAlways"></span> <button data-do="keep_motors_on" data-t="motorsOnlyHere"></button></p>
+    <button id="quit" class="quiet wide" data-t="quit"></button>
   </section>
 </main>
 
@@ -197,6 +201,7 @@
     <h3>1. <span data-t="calPen"></span></h3>
     <button class="quiet" data-wizard="pen" data-t="byStepsPen"></button>
     <p class="note warn" id="motors" hidden><span data-t="motorsHint"></span> <button data-do="keep_motors_on" data-confirm="motorsConfirm" data-t="keepMotors"></button></p>
+    <p class="hint" id="motorsHeld" hidden><span data-t="motorsHeld"></span> <button class="quiet" data-do="free_motors" data-t="freeMotors"></button></p>
     <p class="hint" data-t="calPenHint"></p>
     <div class="row">
       <label><span data-t="mechanism"></span><select id="mechanism">
@@ -220,6 +225,7 @@
   <section>
     <h3>2. <span data-t="calAxes"></span></h3>
     <button class="quiet" data-wizard="axes" data-t="byStepsAxes"></button>
+    <button class="quiet" data-wizard="field" data-t="measureField"></button>
     <p class="hint" data-t="calAxesHint"></p>
     <div class="row">
       <button data-axis="x" class="end">X+ 10</button><label><span data-t="went"></span><select id="xDir" class="dir"></select></label>
@@ -253,6 +259,11 @@
   <div class="head"><h2 id="wTitle"></h2><button type="button" class="stop" data-stop data-t="stop"></button><button type="button" class="quiet" id="wClose" data-t="close"></button></div>
   <div id="wBody" aria-live="polite"></div>
   <div id="wFoot" class="foot"></div>
+</dialog>
+
+<dialog id="off" class="welcome" aria-labelledby="offTitle">
+  <h2 id="offTitle" data-t="offTitle"></h2>
+  <p id="offText"></p>
 </dialog>
 
 <dialog id="welcome" class="welcome" aria-labelledby="welcomeTitle">

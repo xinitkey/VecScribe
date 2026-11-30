@@ -66,10 +66,11 @@ keep a hand near the power switch.
 
 1. **Pen.** It moves 1 mm and you say which way it went. Then lower it step by step until
    it writes. If it hops back up by itself, the board releases its motors: press *Keep
-   motors on*.
+   the motors on*. They then hold the pen while the program is connected; disconnecting or
+   *Quit the program* puts the board's setting back and lets them cool down.
 2. **Axes.** Put the carriage in the middle of the sheet. It moves 6 cm to each side and
    back, and every time you answer where it went; answers that disagree are asked again.
-   Then drive it to two corners with the arrows, which measures the area. Nothing here
+   Then drive it to two corners with the arrows, which measures the area: what the plotter reaches, not the sheet. Nothing here
    trusts `$3` or `$130`/`$131`.
 3. **Zero.** Park the carriage at the sheet corner, pen up, *Set here*. Repeat after
    every connect. *Trace outline* follows the sheet with the pen up.

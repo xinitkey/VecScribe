@@ -157,6 +157,7 @@ class MachineProfile:
     # found on the first connect, so they can be put back for other software
     original_g54: Optional[list] = None
     original_idle_delay: Optional[int] = None    # $1
+    hold_motors: bool = False       # $1=255 while connected, the original otherwise
 
     def __post_init__(self) -> None:
         _require_finite(self)

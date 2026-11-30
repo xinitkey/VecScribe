@@ -1,8 +1,14 @@
 """Streaming, guard, jobs and the buffering bridge, all against the simulator."""
 
+import json
+import os
+import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
+import urllib.request
 
 import pytest
 
@@ -549,12 +555,107 @@ def test_a_line_racing_with_the_stop_is_refused(machine):
     assert "G0X0Y0" not in sim(machine).received_lines
 
 
-def test_keep_motors_on_remembers_the_old_setting(machine, store):
+# ---- motors: on while connected, off afterwards ---------------------------------------------- #
+def test_motors_are_held_until_let_go(machine, store):
     g = PlotterGuard(machine, store, simulated=False)
-    assert g.status()["motors_release"]
+    assert g.status()["motors"] == "released"
+    machine.run("G1X1F1000")
+    assert not sim(machine).motors_on
     g.keep_motors_on()
-    assert sim(machine).settings[1] == "255" and not g.status()["motors_release"]
-    assert store.get().original_idle_delay == 25
+    assert sim(machine).settings[1] == "255" and g.status()["motors"] == "held"
+    assert store.get().hold_motors and store.get().original_idle_delay == 25
+    machine.run("G1X2F1000")
+    assert sim(machine).motors_on
+    where = list(sim(machine).mpos)
+    assert g.let_go() and not g.holding
+    assert sim(machine).settings[1] == "25" and not sim(machine).motors_on and sim(machine).mpos == where
+
+
+def test_the_setting_alone_does_not_switch_the_motors_off(machine):
+    machine.run("$1=255")
+    machine.run("G1X1F1000")
+    machine.run("$1=25")
+    time.sleep(0.7)
+    assert sim(machine).motors_on         # why let_go restarts the controller
+
+
+@pytest.mark.parametrize("prepare", [
+    lambda m: m.emergency_stop(), lambda m: m.hold(),
+    lambda m: m.run("$J=G91X50F500"), lambda m: (m.run("$J=G91X50F500"), m.hold()),
+    lambda m: (m.run("G1X50F500"), m.emergency_stop())])
+def test_motors_are_let_go_in_any_state(slow, store, prepare):
+    g = PlotterGuard(slow, store, simulated=False)
+    g.keep_motors_on()
+    prepare(slow)
+    began = time.monotonic()
+    assert g.let_go() and time.monotonic() - began < 4.5         # Windows gives five seconds
+    assert sim(slow).settings[1] == "25" and not sim(slow).motors_on
+
+
+def test_nothing_is_let_go_that_was_not_held(machine, store, lines):
+    g = PlotterGuard(machine, store, simulated=False)
+    resets = machine.reset_count
+    assert g.let_go() and not lines and machine.reset_count == resets
+
+
+def test_letting_go_of_a_silent_plotter_fails_soon(machine, store):
+    g = PlotterGuard(machine, store, simulated=False)
+    g.keep_motors_on()
+    sim(machine).silent = True
+    began = time.monotonic()
+    assert not g.let_go() and g.holding and time.monotonic() - began < 5
+
+
+def board(store, machine, delay, hold, original):
+    machine.run(f"$1={delay}")
+    machine.run("$$")
+    store.update({"hold_motors": hold, "original_idle_delay": original})
+    g = PlotterGuard(machine, store, simulated=False)
+    g.hold_motors()
+    return g.motors, sim(machine).settings[1], store.get().hold_motors
+
+
+def test_connecting_holds_the_motors_if_that_was_chosen(machine, store):
+    assert board(store, machine, 25, True, 25) == ("held", "255", True)
+    assert board(store, machine, 25, False, 25) == ("released", "25", False)
+    # written for good by an earlier version, which had noted what was there before
+    assert board(store, machine, 255, False, 25) == ("held", "255", True)
+    # somebody else wanted it so
+    assert board(store, machine, 255, False, 255) == ("always", "255", False)
+
+
+def test_connecting_does_not_wait_for_a_held_controller(slow, store):
+    store.update({"hold_motors": True})
+    slow.run("$J=G91X50F500")
+    slow.hold()
+    assert wait_for(lambda: slow.state.get("state") == "Hold")
+    g = PlotterGuard(slow, store, simulated=False)
+    began = time.monotonic()
+    g.hold_motors()
+    assert time.monotonic() - began < 0.5 and g.motors == "released"
+
+
+def test_always_on_motors_can_be_let_go_from_now_on(machine, store):
+    machine.run("$1=255")
+    machine.run("$$")
+    g = PlotterGuard(machine, store, simulated=False)
+    assert g.motors == "always" and g.let_go() and sim(machine).settings[1] == "255"
+    g.keep_motors_on()
+    assert g.motors == "held" and g.let_go() and sim(machine).settings[1] == "25"
+
+
+def test_motors_need_not_be_held(machine, store):
+    g = PlotterGuard(machine, store, simulated=False)
+    g.keep_motors_on()
+    g.free_motors()
+    assert sim(machine).settings[1] == "25" and g.motors == "released" and not store.get().hold_motors
+
+
+def test_the_simulator_does_not_change_the_choice(machine, store):
+    g = PlotterGuard(machine, store, simulated=True)
+    g.hold_motors()
+    g.keep_motors_on()
+    assert g.motors == "held" and not store.get().hold_motors
 
 
 def test_limits_of_a_new_machine_are_taken_from_it(tmp_path):
@@ -764,3 +865,138 @@ def test_second_client_is_told_the_bridge_is_busy(bridge):
     time.sleep(1.5)
     second.connect(url)
     second.close()
+
+
+# ---- motors, the whole way --------------------------------------------------------------------- #
+@pytest.fixture
+def plotter(bridge, tmp_path):
+    """A studio and a board that was set up to be held."""
+    from vecscribe.studio import Studio
+    url, board_ = bridge
+    studio = Studio(profiles=ProfileStore(tmp_path / "p.json"))
+    studio.profiles.update({"pen": {"calibrated": True}, "axes": {"calibrated": True}, "hold_motors": True})
+    yield studio, url, board_
+    studio.close(patience=0)
+
+
+def off(board_):
+    return board_.settings[1] == "25" and not board_.motors_on
+
+
+def test_motors_follow_the_connection(plotter):
+    studio, url, board_ = plotter
+    assert studio.connect(url)["motors"] == "held" and board_.settings[1] == "255"
+    studio.command("zero")
+    studio.command("jog", dx=5)
+    assert wait_for(lambda: board_.motors_on)
+    assert not studio.disconnect()["motors_left_on"] and off(board_)
+    time.sleep(0.5)
+    assert studio.connect(url)["motors"] == "held" and board_.settings[1] == "255"
+    studio.release()
+    assert off(board_) and studio.closed
+
+
+def test_looking_changes_nothing(plotter):
+    studio, url, board_ = plotter
+    lines_ = len(board_.received_lines)
+    studio.connect(url, hold=False)
+    studio.disconnect()
+    assert board_.settings[1] == "25" and not [ln for ln in board_.received_lines[lines_:] if "=" in ln]
+
+
+def test_a_lost_plotter_may_have_its_motors_on(plotter):
+    studio, url, board_ = plotter
+    studio.connect(url)
+    studio.controller.link.transport.close()
+    assert wait_for(lambda: not studio.status()["connected"])
+    assert studio.status()["motors_left_on"]
+    time.sleep(0.5)
+    studio.connect(url)
+    assert not studio.disconnect()["motors_left_on"] and off(board_)
+
+
+def test_quitting_while_drawing_lifts_the_pen_and_lets_go(plotter):
+    studio, url, board_ = plotter
+    studio.connect(url)
+    studio.command("zero")
+    p = studio.program([[(10, 10), (90, 10)], [(10, 20), (90, 20)]], 140, 180)
+    studio.draw(p.gcode, "x", 140, 180)
+    studio.close()
+    assert off(board_) and not studio.drawing
+    assert board_.trace[-1][2] == pytest.approx(studio.profiles.get().pen.z_up)
+
+
+def test_a_closing_window_stops_at_once(plotter):
+    studio, url, board_ = plotter
+    board_.speed = 1.0
+    studio.connect(url)
+    studio.command("zero")
+    p = studio.program([[(10, 10 + i), (130, 10 + i)] for i in range(30)], 140, 180)
+    studio.draw(p.gcode, "x", 140, 180)
+    assert wait_for(lambda: board_.motors_on)
+    began = time.monotonic()
+    studio.close(patience=0)
+    assert time.monotonic() - began < 4.5 and off(board_)
+    where = list(board_.mpos)
+    time.sleep(0.4)
+    assert board_.mpos == where
+
+
+def test_a_plotter_nobody_looks_at_is_let_go(plotter):
+    studio, url, board_ = plotter
+    studio.connect(url)
+    studio.abandon()
+    assert off(board_) and not studio.status()["connected"]
+    time.sleep(0.5)
+    studio.connect("demo")
+    studio.abandon()                    # no motors, no reason
+    assert studio.status()["connected"]
+
+
+def serve_process(tmp_path, url):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    ProfileStore(tmp_path / "profile.json").update({"hold_motors": True})
+    process = subprocess.Popen([sys.executable, "-m", "vecscribe", "serve", "--no-browser", "--port", str(port)],
+                               env={**os.environ, "VECSCRIBE_HOME": str(tmp_path)})
+
+    def call(path, body):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/api/{path}", json.dumps(body).encode(),
+                                         {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=30) as r:
+            return json.load(r)
+    assert wait_for(lambda: _can_connect(port), 60)
+    assert call("connect", {"port": url})["motors"] == "held"
+    return process, call
+
+
+@pytest.mark.parametrize("ending", ["quit", "SIGINT", "SIGTERM", "SIGHUP"])
+def test_the_motors_go_off_with_the_program(bridge, tmp_path, ending):
+    if ending != "quit" and os.name == "nt":
+        pytest.skip("Windows has other ways")
+    url, board_ = bridge
+    process, call = serve_process(tmp_path, url)
+    try:
+        assert board_.settings[1] == "255"
+        if ending == "quit":
+            assert call("quit", {}) == {"connected": False, "port": url, "message": "", "motors_left_on": False}
+        else:
+            process.send_signal(getattr(signal, ending))
+        process.wait(30)
+        assert off(board_)
+    finally:
+        process.kill()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a console window of Windows")
+def test_closing_the_console_window():
+    import ctypes
+    from vecscribe.server import _when_the_window_closes
+    done = []
+    handler = _when_the_window_closes(lambda: done.append(1))
+    try:
+        assert handler(0) == 0 and not done         # Ctrl+C is not ours
+        assert handler(2) == 1 and done
+    finally:
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, 0)

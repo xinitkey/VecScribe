@@ -13,7 +13,7 @@ from ..gcode.pen import fmt, pen_move, safe_finish
 from ..gcode.program import PROLOGUE
 from ..geometry.orientation import Envelope, Orientation, jog_vector, travel_envelope
 from ..profile import Direction, MachineProfile, PenMechanism, ProfileStore
-from .grbl import GrblController
+from .grbl import ControllerError, GrblController
 
 MAX_JOG_XY = 50.0
 MAX_JOG_Z = 2.0
@@ -21,6 +21,8 @@ MAX_AXIS_TEST = 60.0        # from the middle of the sheet
 AXIS_TEST_FEED = 1000.0     # mm/min: slow enough to see it and hit the stop button
 FRAME_FEED = 1000.0         # mm/min
 COMMAND_TIMEOUT = 30.0      # a long travel may run before the reply
+ALWAYS_ON = 255             # $1: the motors are never released
+USUAL_IDLE_DELAY = 25       # $1 of Grbl out of the box
 
 
 class NotReadyError(RuntimeError):
@@ -38,6 +40,7 @@ class PlotterGuard:
         self._simulated = simulated
         self._origin_resets: Optional[int] = None   # reset counter when zero was set
         self._z_resets: Optional[int] = None        # ... when the pen height was set
+        self.holding = False                        # the motors, until ``let_go``
         self._learn()
 
     @property
@@ -269,14 +272,69 @@ class PlotterGuard:
         self._origin_resets = self._z_resets = None
         self._c.unlock()
 
-    def keep_motors_on(self) -> None:
-        """$1=255: never release the motors between moves.
+    # -- motors -------------------------------------------------------------- #
+    # With the usual 25 ms a spring-loaded pen pops up as soon as it stops, with
+    # 255 the motors stay warm for as long as the plotter has power.  The setting
+    # lives in the controller, so it is switched on and off with the connection.
+    def hold_motors(self) -> None:
+        """Right after connecting: as the person chose; not when it has to wait."""
+        c, p = self._c, self.profile
+        now = c.settings.get(1)
+        if self._simulated or now is None:
+            return
+        if not p.hold_motors and now == ALWAYS_ON and (p.original_idle_delay or ALWAYS_ON) < ALWAYS_ON:
+            p = self._store.update({"hold_motors": True})       # an earlier version wrote it for good
+        if not p.hold_motors:
+            return
+        self.holding = True
+        if now != ALWAYS_ON and c.state.get("state") in ("Idle", "Alarm"):
+            try:
+                self._write_delay(ALWAYS_ON)
+            except ControllerError:
+                pass                    # the page still offers it
 
-        With the usual 25 ms a spring-loaded pen pops up as soon as it stops.
-        The setting lives in the controller; the profile keeps the old value.
-        """
+    def keep_motors_on(self) -> None:
+        """Hold the motors between moves from now on, until ``let_go``."""
         self.require_still()
-        self._run("$1=255", "$$")
+        if not self._simulated:
+            self._store.update({"hold_motors": True})
+            self.holding = True
+        if self._c.settings.get(1) != ALWAYS_ON:
+            self._write_delay(ALWAYS_ON)
+
+    def free_motors(self) -> None:
+        """Back to releasing them after every move."""
+        self.require_still()
+        self._write_delay(self._idle_delay)
+        if not self._simulated:
+            self._store.update({"hold_motors": False})
+        self.holding = False
+
+    def let_go(self) -> bool:
+        """Before disconnecting: the old setting, motors off.  False if they may still be on."""
+        if not self.holding:
+            return True
+        try:
+            self._c.power_down(f"$1={self._idle_delay}")
+        except ControllerError:
+            return False
+        self.holding = False
+        return True
+
+    @property
+    def _idle_delay(self) -> int:
+        original = self.profile.original_idle_delay
+        return USUAL_IDLE_DELAY if original is None or original >= ALWAYS_ON else original
+
+    def _write_delay(self, value: int) -> None:
+        self._run(f"$1={value}", "$$")
+
+    @property
+    def motors(self) -> str:
+        """"released" after each move, "held" until disconnecting, or "always" on."""
+        if self._c.settings.get(1, ALWAYS_ON) < ALWAYS_ON:
+            return "released"
+        return "held" if self.holding or self._simulated else "always"
 
     def _learn(self) -> None:
         """Remember what other software relies on; take limits from a new machine."""
@@ -302,4 +360,4 @@ class PlotterGuard:
         return {"readiness": self.readiness(), "bridge": bool(self._c.bridge_rx),
                 "version": self._c.version, "stopped": self._c.halted,
                 "simulated": self._simulated,
-                "motors_release": self._c.settings.get(1, 255) < 255}
+                "motors": self.motors}
