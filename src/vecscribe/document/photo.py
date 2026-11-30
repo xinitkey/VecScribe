@@ -26,6 +26,7 @@ Stroke = List[Tuple[float, float]]
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff")
 MODES = ("lines", "waves", "hatch")
 DETAILS = ("coarse", "normal", "fine")
+FITS = ("whole", "fill", "stretch")     # all of the picture, its edges cut off, its shape changed
 MAX_PIXELS = 80_000_000
 SHADE_PX = 5.0                  # pixels per millimetre of paper for tones
 LINE_PX = {"coarse": 6.0, "normal": 9.0, "fine": 12.0}
@@ -45,9 +46,11 @@ class PhotoOptions:
     dark: float = 0.0           # -50..50: lighter or darker
     size: float = 100.0         # percent of the room on the sheet
     rotate: int = 0             # degrees, clockwise
+    fit: str = "whole"
 
     def __post_init__(self) -> None:
-        if self.mode not in MODES or self.detail not in DETAILS or self.rotate not in (0, 90, 180, 270):
+        if (self.mode not in MODES or self.detail not in DETAILS or self.fit not in FITS
+                or self.rotate not in (0, 90, 180, 270)):
             raise DocumentError("unknown photo setting")
         if not (-50 <= self.dark <= 50 and 10 <= self.size <= 100):
             raise DocumentError("photo: darkness must be within -50..50, size within 10..100 %")
@@ -75,8 +78,12 @@ def draw_photo(data: bytes, options: PhotoOptions, width: float, height: float
     image = open_photo(data)
     if options.rotate:
         image = image.rotate(-options.rotate, expand=True)
-    scale = min(width / image.width, height / image.height) * options.size / 100.0
-    w, h = image.width * scale, image.height * scale
+    w, h = width * options.size / 100.0, height * options.size / 100.0
+    if options.fit == "whole":
+        scale = min(w / image.width, h / image.height)
+        w, h = image.width * scale, image.height * scale
+    elif options.fit == "fill":
+        image = _cropped(image, w / h)
     draw = {"lines": _lines, "waves": _waves, "hatch": _hatch}[options.mode]
     strokes = [_clip(s, w, h) for s in draw(image, options, w, h) if s]
     if not strokes:
@@ -102,6 +109,14 @@ def open_photo(data: bytes):
         raise
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
         raise DocumentError(f"cannot read the photo: {e}", "photo_unreadable") from None
+
+
+def _cropped(image, shape: float):
+    """The middle of the picture with this width to height."""
+    w = min(image.width, max(1, round(image.height * shape)))
+    h = min(image.height, max(1, round(image.width / shape)))
+    x, y = (image.width - w) // 2, (image.height - h) // 2
+    return image.crop((x, y, x + w, y + h))
 
 
 def _clip(stroke: Stroke, w: float, h: float) -> Stroke:

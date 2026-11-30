@@ -138,6 +138,56 @@ def test_rotation(rotate, size):
     assert dark > 0.55              # the dark right side went where a clockwise turn takes it
 
 
+def halves():
+    """White with a black bar on the left and right edge, twice as wide as high."""
+    a = np.full((300, 600), 255, np.uint8)
+    a[:, :30] = a[:, -30:] = 0
+    return Image.fromarray(a)
+
+
+@pytest.mark.parametrize("mode", ["waves", "hatch"])
+def test_a_photo_can_fill_the_sheet(mode):
+    def size(fit, percent=100):
+        strokes, w, h = draw_photo(encoded(halves()), PhotoOptions(mode, fit=fit, size=percent), 100, 140)
+        xs = [x for s in strokes for x, _ in s]
+        ys = [y for s in strokes for _, y in s]
+        assert min(xs) >= 0 and max(xs) <= w + 1e-9 and min(ys) >= 0 and max(ys) <= h + 1e-9
+        return round(w), round(h), xs, ys
+    assert size("whole")[:2] == (100, 50)
+    w, h, xs, ys = size("stretch")
+    assert (w, h) == (100, 140) and max(ys) - min(ys) > 130 and min(xs) < 5 and max(xs) > 95     # both bars, pulled long
+    assert size("stretch", 50)[:2] == (50, 70)
+    with pytest.raises(DocumentError):
+        size("fill")                    # the bars are cut off and nothing is left
+
+
+def test_filling_cuts_the_edges_and_keeps_the_shape():
+    a = np.full((300, 600), 255, np.uint8)
+    yy, xx = np.mgrid[0:300, 0:600]
+    a[np.hypot(yy - 150, xx - 300) < 80] = 0
+    strokes, w, h = draw_photo(encoded(Image.fromarray(a)), PhotoOptions("hatch", fit="fill"), 100, 100)
+    xs, ys = zip(*(p for s in strokes for p in s))
+    assert (round(w), round(h)) == (100, 100)
+    assert max(xs) - min(xs) == pytest.approx(max(ys) - min(ys), abs=3) and max(xs) - min(xs) > 45     # still round
+
+
+@pytest.mark.parametrize("fit", ["whole", "fill", "stretch"])
+def test_every_fit_stays_within_reach(studio, fit):
+    for mode in ("lines", "waves", "hatch"):
+        note = studio.note_file(encoded(drawing()), "a.jpg", photo={"mode": mode, "fit": fit})
+        assert studio.program(note.sheets[0], note.spec.width, note.spec.height).report.ok
+
+
+@pytest.mark.parametrize("ends", [(100, 900, 900, 100), (100, 100, 900, 900), (120, 870, 890, 100), (100, 500, 900, 480)])
+@pytest.mark.parametrize("width", [3, 5, 6, 7])
+def test_slanted_lines_are_not_eaten_from_their_ends(ends, width):
+    image = Image.new("L", (1000, 1000), 255)
+    ImageDraw.Draw(image).line(ends, fill=0, width=width)
+    strokes, w, _ = draw_photo(encoded(image, "JPEG", quality=90), PhotoOptions("lines"), 148, 148)
+    drawn = sum(math.dist(a, b) for s in strokes for a, b in zip(s, s[1:]))
+    assert drawn == pytest.approx(math.dist(ends[:2], ends[2:]) * w / 1000, rel=0.04)
+
+
 def test_the_phone_held_sideways_is_understood():
     exif = Image.Exif()
     exif[0x0112] = 6                # the top of the picture is on the right

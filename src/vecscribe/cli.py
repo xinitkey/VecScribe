@@ -46,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--trace", action="store_true", help="copy the look of a PDF page")
     p.add_argument("--photo", dest="photo", action="append", default=[], metavar="NAME=VALUE",
                    help="for a photo: mode=lines|waves|hatch, detail=coarse|normal|fine, dark=-50..50, "
-                        "size=10..100, rotate=0|90|180|270")
+                        "size=10..100, rotate=0|90|180|270, fit=whole|fill|stretch")
     p.add_argument("--drawing", action="append", metavar="NAME=VALUE",
                    help="for a drawing (DXF, SVG; with this option also PDF): scale=0.5 (0: fit the sheet), "
                         "rotate=0|90|180|270, thick=true|false, lettering=technical|chosen")

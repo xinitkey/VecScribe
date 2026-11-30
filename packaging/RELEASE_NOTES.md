@@ -2,10 +2,16 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.5**
+**New in 0.3.6**
 
-- Bad Script is gone: its figure 3 looked like the letter "з". Caveat is the font to begin with.
-- Points and commas between figures stand clear: 01.11.2026 no longer looks like 0111.2026.
+- **Photos over the whole sheet.** The whole picture, the sheet filled with the edges cut off,
+  or the picture stretched over the sheet.
+- **Changes are seen while a sheet is written.** The page shows the new version and a button
+  goes back to what is being written. Before, the picture stayed as it was.
+- **Lines of a photo are not lost.** Slanted lines could be eaten up from their ends or vanish;
+  tracing them is also several times quicker now.
+
+**0.3.5** replaced Bad Script by Caveat and keeps points clear of figures.
 
 **0.3.4** brought tables from Excel, OpenDocument, CSV, Word and PDF, and a table editor.
 

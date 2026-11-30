@@ -12,6 +12,8 @@ const state = {
   page: 0,
   program: null,         // program of the sheet on screen
   ink: { id: 0, strokes: [] },       // what the running job draws
+  look: "job",                       // while it runs: "job" or "note", a version made since
+  jobNote: null,                     // the note that was on screen when it began
   status: { connected: false, job: { state: "idle", running: false } },
   probe: null,           // calibration: last raw pen position sent
 };
@@ -111,11 +113,12 @@ function layoutSoon(delay = 350) {
 async function layout() {
   const run = ++layoutRun;
   // the first drawing takes seconds: the fonts of the system are read for it
-  const slow = setTimeout(() => { $("facts").textContent = t("layingOut"); $("download").hidden = true; }, 500);
+  const slow = setTimeout(() => { $("facts").textContent = t("layingOut"); $("download").hidden = true; $("sheetBox").classList.add("pending"); }, 300);
   try {
     await layOut(run);
   } finally {
     clearTimeout(slow);
+    if (run === layoutRun) $("sheetBox").classList.remove("pending");
     if (run === layoutRun) { state.note ? renderFacts() : ($("facts").textContent = ""); }
   }
 }
@@ -133,6 +136,7 @@ async function layOut(run) {
   }
   if (run !== layoutRun) return;      // something newer is on its way
   state.note = note;
+  if (state.status.job.running && state.jobNote) state.look = "note";      // who changes something wants to see it
   await showPage(Math.min(state.page, note.sheets.length - 1));
 }
 
@@ -275,7 +279,7 @@ function drawSheet() {
   const strokes = note.sheets[state.page];
   $("empty").hidden = strokes.length > 0;
   const job = state.status.job;
-  if (!job.running || job.label !== sheetLabel() || state.ink.id !== job.id) return strokeAll(c, strokes, INK);
+  if (!job.running || state.look === "note" || job.label !== sheetLabel() || state.ink.id !== job.id) return strokeAll(c, strokes, INK);
   // while writing: the plan in pencil, what is already on paper in ink
   strokeAll(c, state.ink.strokes.slice(job.drawn), PENCIL);
   strokeAll(c, state.ink.strokes.slice(0, job.drawn), INK);
@@ -294,7 +298,18 @@ function strokeAll(c, strokes, color) {
 
 // Program lines acknowledged so far, if the sheet on screen is being written.
 // The job keeps its own strokes: the text on the page may be another one by now.
+// While a sheet is written the page may already show the next version of it.
+function renderLook() {
+  const job = state.status.job, changed = job.running && state.jobNote && state.jobNote !== state.note && job.label === sheetLabel();
+  $("look").hidden = !changed;
+  if (!changed) return;
+  const fresh = state.look === "note";
+  $("lookText").textContent = t(fresh ? "lookNew" : "lookJob");
+  $("lookOther").textContent = t(fresh ? "lookNewButton" : "lookJobButton");
+}
+
 async function loadInk(job) {
+  Object.assign(state, { look: "job", jobNote: state.note });
   state.ink = { id: job.id, strokes: [] };
   state.ink = await api("GET", "job/ink");
   if (state.note) drawSheet();
@@ -307,7 +322,7 @@ function placeNib() {
   const nib = $("nib");
   const m = state.status.machine || {};
   const known = state.status.connected && state.status.readiness && state.status.readiness.origin;
-  nib.hidden = !(known && m.wpos && state.note && state.profile);
+  nib.hidden = !(known && m.wpos && state.note && state.profile) || (state.status.job.running && state.look === "note");
   if (nib.hidden) return;
   const unit = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
   const { corner, x_dir: xd, y_dir: yd } = state.profile.axes;
@@ -357,6 +372,7 @@ function renderFacts() {
   $("beyond").hidden = !out;
   $("beyond").parentElement.classList.toggle("noted", !!out);
   if (out) $("beyondText").textContent = t("beyond", { w: Math.round(x1 - x0), h: Math.round(y1 - y0), sw: note.width, sh: note.height });
+  renderLook();
   $("missing").hidden = !note.missing.length;
   $("missing").textContent = t("missing", { list: note.missing.slice(0, 30).join(" ") });
   $("write").textContent = t("writeSheet", { i: state.page + 1 });
@@ -661,6 +677,12 @@ function wirePlotter() {
   on("outline", "click", async () => {
     await api("POST", "outline", { width: state.note.width, height: state.note.height });
     await refresh();
+  });
+  on("lookOther", "click", () => {
+    state.look = state.look === "note" ? "job" : "note";
+    drawSheet();
+    placeNib();
+    renderLook();
   });
   on("write", "click", async () => {
     await api("POST", "draw", { gcode: state.program.gcode, label: sheetLabel(), width: state.note.width, height: state.note.height });

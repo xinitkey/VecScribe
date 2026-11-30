@@ -60,6 +60,7 @@
           <option value="coarse" data-t="detailCoarse"></option><option value="normal" data-t="detailNormal" selected></option><option value="fine" data-t="detailFine"></option></select></label>
         <label><span data-t="photoRotate"></span><select data-photo="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
       </div>
+      <label><span data-t="photoFit"></span><select data-photo="fit"><option value="whole" data-t="fitWhole"></option><option value="fill" data-t="fitFill"></option><option value="stretch" data-t="fitStretch"></option></select></label>
       <div class="row">
         <label><span data-t="photoDark"></span><input type="range" data-photo="dark" min="-50" max="50" step="5" value="0"></label>
         <label><span data-t="photoSize"></span><input type="range" data-photo="size" min="10" max="100" step="5" value="100"></label>
@@ -138,6 +139,7 @@
       <span id="facts"></span>
       <button id="download" class="quiet" data-t="download"></button>
     </div>
+    <p id="look" class="note" hidden><span id="lookText"></span> <button id="lookOther"></button></p>
     <p id="missing" class="note warn" hidden></p>
     <p id="beyond" class="note" hidden><span id="beyondText"></span> <button data-wizard="field" data-t="measureField"></button></p>
   </section>

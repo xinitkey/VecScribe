@@ -104,6 +104,7 @@ details > * + * { margin-top: .65rem; }
 .desk { min-width: 0; }
 .stage { display: flex; justify-content: center; padding: .4rem 0 0; }
 .sheet { position: relative; line-height: 0; border-radius: 3px; box-shadow: var(--paper-shadow); background: #fefefe; max-width: 100%; width: min(var(--wide, 100%), max(calc((100dvh - var(--rest, 170px)) * var(--shape, .7)), 200px)); }
+.sheet.pending canvas { opacity: .4; } .sheet canvas { transition: opacity .2s; }
 .desk.noted { --rest: 285px; }       /* the sheet makes room for the note under it */
 canvas { width: 100%; height: auto; border-radius: 3px; display: block; }
 #nib { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border-radius: 50%; border: 2px solid var(--red); background: rgb(192 39 31 / .18); transition: transform .65s linear; pointer-events: none; }

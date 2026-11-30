@@ -102,7 +102,8 @@ A PDF can be re-written by hand, traced as it looks, or taken as a drawing. A sc
 text, so it can only be traced.
 
 **Photos.** *Lines* for drawings, diagrams and handwriting, *waves* and *hatching* for
-portraits. *Read the text* turns a photo of a page into text you can correct and have
+portraits; the whole picture, or the sheet filled by cutting its edges or stretching it.
+*Read the text* turns a photo of a page into text you can correct and have
 written by hand. The computer reads it itself, nothing is uploaded: macOS and Windows
 bring the reader along, on Linux install `tesseract-ocr`.
 
