@@ -50,7 +50,8 @@ class PlotterGuard:
     # -- readiness --------------------------------------------------------- #
     @property
     def origin_set(self) -> bool:
-        return self._origin_resets is not None and self._origin_resets == self._c.reset_count
+        """Not after a stop either, whose reset the board may not have reported yet."""
+        return not self._c.halted and self._origin_resets is not None and self._origin_resets == self._c.reset_count
 
     @property
     def height_known(self) -> bool:

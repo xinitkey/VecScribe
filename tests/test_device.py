@@ -548,6 +548,14 @@ def test_nothing_is_sent_after_an_emergency_stop(slow, store, when):
     g.jog(1, 0, 0)
 
 
+def test_the_zero_is_gone_the_moment_of_the_stop(machine, store, monkeypatch):
+    g = ready_guard(machine, store)
+    monkeypatch.setattr(machine, "_on_line", lambda line: None)         # the board has not answered yet
+    machine.link._on_line = lambda line: None
+    machine.emergency_stop()
+    assert not g.origin_set and not g.readiness()["origin"]
+
+
 def test_a_line_racing_with_the_stop_is_refused(machine):
     machine.emergency_stop()
     with pytest.raises(ControllerError, match="unlock"):
