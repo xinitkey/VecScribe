@@ -118,10 +118,12 @@ def test_text_files_in_old_encodings():
 @pytest.fixture(scope="module")
 def pdf_bytes():
     pytest.importorskip("pypdfium2")
+    from matplotlib import rc_context
     from matplotlib.backends.backend_pdf import PdfPages
     from matplotlib.figure import Figure
     buf = io.BytesIO()
-    with PdfPages(buf) as out:
+    # type 42: older matplotlib draws Cyrillic as pictures in its default type 3
+    with rc_context({"pdf.fonttype": 42}), PdfPages(buf) as out:
         for n in (1, 2):
             fig = Figure(figsize=(8.27, 11.69))
             fig.text(0.1, 0.92, f"Страница {n}", size=22)
