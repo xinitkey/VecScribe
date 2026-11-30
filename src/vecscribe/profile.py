@@ -3,7 +3,7 @@
 The profile is plain data (frozen dataclasses) that the other layers read:
 geometry uses ``axes`` and the travel, the g-code generator uses ``pen`` and
 ``motion``, the transport uses ``link``.  Calibration results are saved to
-``~/.vexscribe/profile.json`` (or under ``VEXSCRIBE_HOME``).
+``~/.vecscribe/profile.json`` (or under ``VECSCRIBE_HOME``).
 """
 
 from __future__ import annotations
@@ -232,20 +232,20 @@ _home_lock = threading.Lock()
 
 def home_dir() -> Path:
     """Where the profile and the user's own fonts live."""
-    home = os.environ.get("VEXSCRIBE_HOME")
+    home = os.environ.get("VECSCRIBE_HOME")
     return Path(home) if home else _own_home(Path.home())
 
 
 def _own_home(user: Path) -> Path:
-    """``~/.vexscribe``; the first time with what PlotScribe, the former name, kept.
+    """``~/.vecscribe``; the first time with what PlotScribe, the former name, kept.
 
     A calibration must not be lost, so until the copy is complete the old folder is used.
     """
-    home, former = user / ".vexscribe", user / ".plotscribe"
+    home, former = user / ".vecscribe", user / ".plotscribe"
     with _home_lock:
         if home.exists() or not former.is_dir():
             return home
-        part = user / ".vexscribe.part"
+        part = user / ".vecscribe.part"
         try:
             shutil.rmtree(part, ignore_errors=True)
             shutil.copytree(former, part)

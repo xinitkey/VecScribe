@@ -2,7 +2,7 @@
 
 import sys
 
-from vexscribe.cli import main
+from vecscribe.cli import main
 
 if __name__ == "__main__":
     code = main()

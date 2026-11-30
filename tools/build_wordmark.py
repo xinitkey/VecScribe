@@ -10,12 +10,12 @@ import re
 from pathlib import Path
 from typing import List, Tuple
 
-from vexscribe.fonts import FontLibrary
-from vexscribe.layout.typeface import Typeface, kern
+from vecscribe.fonts import FontLibrary
+from vecscribe.layout.typeface import Typeface, kern
 
-NAME = "VexScribe"
+NAME = "VecScribe"
 ROOT = Path(__file__).resolve().parent.parent
-WEB = ROOT / "src" / "vexscribe" / "web"
+WEB = ROOT / "src" / "vecscribe" / "web"
 SIZE, GAP, SLANT, PAD = 20.0, 0.2, 0.06, 2.5
 PEN = 'stroke-linecap="round" stroke-linejoin="round"'
 BLUE, LIGHT_BLUE = "#1d46c4", "#a9c1ff"

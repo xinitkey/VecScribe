@@ -12,9 +12,9 @@ import io
 import sys
 from pathlib import Path
 
-from vexscribe.fonts.convert import convert_ttf
+from vecscribe.fonts.convert import convert_ttf
 
-OUT = Path(__file__).resolve().parent.parent / "src" / "vexscribe" / "data" / "fonts"
+OUT = Path(__file__).resolve().parent.parent / "src" / "vecscribe" / "data" / "fonts"
 
 # id: (directory, file, variable-font axes, display name)
 FONTS = {

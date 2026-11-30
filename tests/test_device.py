@@ -6,15 +6,15 @@ import time
 
 import pytest
 
-from vexscribe.bridge import BridgeServer, CONTROLLER_BYTES, LineRelay
-from vexscribe.device.guard import NotReadyError, PlotterGuard
-from vexscribe.device.grbl import ControllerError, GrblController
-from vexscribe.device.job import Job, JobSpec
-from vexscribe.device.simulator import GrblSimulator
-from vexscribe.device.transport import TransportError, open_transport, parse_tcp_url
-from vexscribe.gcode.check import UnsafeProgramError
-from vexscribe.gcode.program import build_program
-from vexscribe.profile import ProfileStore
+from vecscribe.bridge import BridgeServer, CONTROLLER_BYTES, LineRelay
+from vecscribe.device.guard import NotReadyError, PlotterGuard
+from vecscribe.device.grbl import ControllerError, GrblController
+from vecscribe.device.job import Job, JobSpec
+from vecscribe.device.simulator import GrblSimulator
+from vecscribe.device.transport import TransportError, open_transport, parse_tcp_url
+from vecscribe.gcode.check import UnsafeProgramError
+from vecscribe.gcode.program import build_program
+from vecscribe.profile import ProfileStore
 
 STROKES = [[(10 + i, 10), (10 + i, 20), (12 + i, 22)] for i in range(0, 60, 3)]
 
@@ -523,8 +523,8 @@ def test_bridge_is_transparent_for_plain_clients():
 
 def test_bridge_feeds_the_controller_within_its_buffer():
     r = Relay()
-    r.send(b";vexscribe:hello\n")
-    assert b"[VEXSCRIBE:bridge v=1 rx=8192]" in r.out
+    r.send(b";vecscribe:hello\n")
+    assert b"[VECSCRIBE:bridge v=1 rx=8192]" in r.out
     r.out.clear()
     r.send(b"G21\nG90\nG1F900\n" + b"".join(b"X%dY%d\n" % (i, i) for i in range(400)))
     r.step(2000)
@@ -541,7 +541,7 @@ def test_bridge_realtime_bytes_jump_the_queue():
 
 def test_bridge_drops_the_queue_after_an_error_until_flushed():
     r = Relay()
-    r.send(b";vexscribe:hello\n")
+    r.send(b";vecscribe:hello\n")
     r.sim.fail_on["X50Y50"] = "error:33"
     r.send(b"G21\nG90\nG1F900\n" + b"".join(b"X%dY%d\n" % (i, i) for i in range(400)))
     r.step(2000)
@@ -550,14 +550,14 @@ def test_bridge_drops_the_queue_after_an_error_until_flushed():
     r.send(b"G1Z0F500\n")               # still closed
     r.step()
     assert b"ok" not in r.out
-    r.send(b";vexscribe:flush\nG1Z0F500\n")
+    r.send(b";vecscribe:flush\nG1Z0F500\n")
     r.step()
-    assert r.out.index(b"[VEXSCRIBE:flushed]") < r.out.index(b"ok")
+    assert r.out.index(b"[VECSCRIBE:flushed]") < r.out.index(b"ok")
 
 
 def test_bridge_lifts_the_pen_when_the_client_vanishes():
     r = Relay()
-    r.send(b";vexscribe:hello\n;vexscribe:safe=G90|G1Z0F500\n")
+    r.send(b";vecscribe:hello\n;vecscribe:safe=G90|G1Z0F500\n")
     r.send(b"G21\nG90\nG1Z2F500\n" + b"".join(b"G1X%dF900\n" % i for i in range(300)))
     assert r.relay.client_lost() is True
     r.step(2000)

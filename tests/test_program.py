@@ -6,13 +6,13 @@ import random
 
 import pytest
 
-from vexscribe.gcode.check import UnsafeProgramError, check_program, clean_lines, require_safe
-from vexscribe.gcode.program import build_program
-from vexscribe.geometry import (Envelope, Orientation, OutOfBoundsError, order_strokes,
+from vecscribe.gcode.check import UnsafeProgramError, check_program, clean_lines, require_safe
+from vecscribe.gcode.program import build_program
+from vecscribe.geometry import (Envelope, Orientation, OutOfBoundsError, order_strokes,
                                  prepare_strokes, simplify)
-from vexscribe.geometry.orientation import jog_vector, travel_envelope
-from vexscribe.geometry.strokes import join_strokes, travel_length
-from vexscribe.profile import (AxesConfig, Corner, Direction, MachineProfile, MotionConfig,
+from vecscribe.geometry.orientation import jog_vector, travel_envelope
+from vecscribe.geometry.strokes import join_strokes, travel_length
+from vecscribe.profile import (AxesConfig, Corner, Direction, MachineProfile, MotionConfig,
                                 PenConfig, PenMechanism, ProfileError, ProfileStore)
 
 AREA = Envelope(0, 300, 0, 300)

@@ -19,8 +19,8 @@ EXPECTED = (*REFUSALS, OSError)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="vexscribe", description="Hand-written notes on a pen plotter.")
-    parser.add_argument("--version", action="version", version=f"vexscribe {__version__}")
+    parser = argparse.ArgumentParser(prog="vecscribe", description="Hand-written notes on a pen plotter.")
+    parser.add_argument("--version", action="version", version=f"vecscribe {__version__}")
     sub = parser.add_subparsers(dest="command")
 
     p = sub.add_parser("serve", help="open the web interface (default)")
@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("file", nargs="?", help=".txt, .md, .docx or .pdf")
     src.add_argument("--text", help="text to write (Markdown)")
-    p.add_argument("--font", help="font id, see 'vexscribe fonts'")
+    p.add_argument("--font", help="font id, see 'vecscribe fonts'")
     p.add_argument("--sheet", default="notebook", choices=sorted(SHEETS))
     p.add_argument("--set", dest="values", action="append", default=[], metavar="NAME=VALUE",
                    help="sheet or style value, e.g. --set line_step=5 --set x_height=2.2")
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--only", type=int, help="write only this sheet (1-based)")
     p.add_argument("--dry-run", action="store_true",
                    help="no device: save the g-code and a picture of what it draws")
-    p.add_argument("--out", default="vexscribe-out", help="directory for --dry-run files")
+    p.add_argument("--out", default="vecscribe-out", help="directory for --dry-run files")
     p.add_argument("--port", help="COM3, /dev/cu.*, socket://host:7000, demo (default: the last used)")
     p.set_defaults(func=cmd_write)
 
@@ -152,7 +152,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         _wait_for_port(args.host, wanted)
     args.port = _free_port(args.host, wanted)
     url = f"http://localhost:{args.port}"
-    print(f"VexScribe is at {url}  (Ctrl+C to quit)")
+    print(f"VecScribe is at {url}  (Ctrl+C to quit)")
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("warning: anyone who can reach this address can drive the plotter", file=sys.stderr)
     # after an update the page is open already, unless the port had to change

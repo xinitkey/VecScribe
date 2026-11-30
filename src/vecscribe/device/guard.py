@@ -110,7 +110,7 @@ class PlotterGuard:
         """Tell a buffering bridge how to lift the pen if this client vanishes."""
         if self._c.bridge_rx:
             lines = "|".join(["G90", *pen_move(self.profile.pen, down=False)]) if armed else ""
-            self._c.run(f";vexscribe:safe={lines}")
+            self._c.run(f";vecscribe:safe={lines}")
 
     def frame_program(self, width: float, height: float) -> str:
         """Trace the sheet's reachable outline with the pen up, to check the alignment."""

@@ -37,7 +37,7 @@ from . import __version__
 
 # by number: it survives another renaming of the repository
 FEED = "https://api.github.com/repositories/1477244313/releases/latest"
-PROJECT = "https://github.com/xinitkey/VexScribe/"
+PROJECT = "https://github.com/xinitkey/VecScribe/"
 PAGES = re.compile(r"https://github\.com/xinitkey/[\w.-]+/releases/")
 MAX_FEED = 1024 * 1024
 MAX_DOWNLOAD = 400 * 1024 * 1024
@@ -45,7 +45,7 @@ TIMEOUT = 30.0
 CHECK_EVERY = 6 * 3600.0
 RETRY_AFTER = 15 * 60.0
 START_TIMEOUT = 180.0           # the first start of a new file is scanned by the antivirus
-PREFIX = ".vexscribe-update-"
+PREFIX = ".vecscribe-update-"
 OLD = ".old"
 
 
@@ -87,11 +87,11 @@ def build_name() -> Optional[str]:
     """The release file for this system, as packed by release.yml."""
     arm = platform.machine().lower() in ("arm64", "aarch64")
     if sys.platform == "win32":
-        return "VexScribe-windows-x64.exe"         # Windows on ARM runs it too
+        return "VecScribe-windows-x64.exe"         # Windows on ARM runs it too
     if sys.platform == "darwin":
-        return f"VexScribe-macos-{'arm64' if arm else 'x64'}.tar.gz"
+        return f"VecScribe-macos-{'arm64' if arm else 'x64'}.tar.gz"
     if sys.platform.startswith("linux"):
-        return f"VexScribe-linux-{'arm64' if arm else 'x64'}.tar.gz"
+        return f"VecScribe-linux-{'arm64' if arm else 'x64'}.tar.gz"
     return None
 
 
@@ -135,7 +135,7 @@ def _open(url: str):
     except (ImportError, OSError):
         pass
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _Redirects)
-    request = urllib.request.Request(url, headers={"User-Agent": "VexScribe"})
+    request = urllib.request.Request(url, headers={"User-Agent": "VecScribe"})
     try:
         return opener.open(request, timeout=TIMEOUT)
     except urllib.error.HTTPError as e:
@@ -182,13 +182,13 @@ def unpack(archive: Path, target: Path) -> None:
     """Take the one program out of a release archive; nothing else is written."""
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
-            if member.isfile() and member.name in ("VexScribe", "./VexScribe"):
+            if member.isfile() and member.name in ("VecScribe", "./VecScribe"):
                 source = tar.extractfile(member)
                 assert source is not None
                 with source, target.open("wb") as out:
                     shutil.copyfileobj(source, out)
                 return
-    raise UpdateError("the archive does not contain VexScribe")
+    raise UpdateError("the archive does not contain VecScribe")
 
 
 def child_env() -> Dict[str, str]:
@@ -361,7 +361,7 @@ class Updater:
             self._state = "checking"
             new = file
             if asset.name.endswith(".tar.gz"):
-                new = folder / "VexScribe"
+                new = folder / "VecScribe"
                 unpack(file, new)
                 file.unlink()
                 new.chmod(0o755)

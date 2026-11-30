@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-import vexscribe
-from vexscribe.geometry.orientation import Orientation, jog_vector
-from vexscribe.profile import AxesConfig, Corner, Direction, MachineProfile
+import vecscribe
+from vecscribe.geometry.orientation import Orientation, jog_vector
+from vecscribe.profile import AxesConfig, Corner, Direction, MachineProfile
 
-WEB = Path(vexscribe.__file__).parent / "web"
+WEB = Path(vecscribe.__file__).parent / "web"
 SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "app.js")
 AXES = [(x, y) for x, y in itertools.product(Direction, Direction) if x.horizontal != y.horizontal]
 

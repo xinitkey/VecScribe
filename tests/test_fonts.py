@@ -7,10 +7,10 @@ import math
 import numpy as np
 import pytest
 
-from vexscribe.fonts import FontError, FontLibrary, StrokeFont
-from vexscribe.fonts.centerline import trace_centerline
-from vexscribe.fonts.convert import RUSSIAN, convert_ttf
-from vexscribe.fonts.thinning import half_width, thin
+from vecscribe.fonts import FontError, FontLibrary, StrokeFont
+from vecscribe.fonts.centerline import trace_centerline
+from vecscribe.fonts.convert import RUSSIAN, convert_ttf
+from vecscribe.fonts.thinning import half_width, thin
 
 
 def bar(w=60, h=200, x=20, width=12):
@@ -26,7 +26,7 @@ def ring(n=200, r=70, width=12):
 
 
 def components(m):
-    from vexscribe.fonts.convert import _components
+    from vecscribe.fonts.convert import _components
     return sum(1 for _ in _components(m))
 
 
