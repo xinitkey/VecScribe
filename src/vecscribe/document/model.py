@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import List, Optional
+from typing import Any, List, Optional
 
 
 class DocumentError(ValueError):
-    """The source cannot be read as a note."""
+    """The source cannot be read as a note; code and values are for translations."""
+
+    def __init__(self, message: str, code: Optional[str] = None, **values: Any) -> None:
+        super().__init__(message)
+        self.code, self.values = code, values
 
 
 class Align(str, Enum):

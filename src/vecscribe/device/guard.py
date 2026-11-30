@@ -106,6 +106,12 @@ class PlotterGuard:
     def finish_lines(self) -> List[str]:
         return safe_finish(self.profile.pen)
 
+    def give_up_lines(self) -> List[str]:
+        """End a cancelled job.  Without a zero nobody knows the way home: only lift the pen."""
+        if self.origin_set:
+            return self.finish_lines()
+        return ["G90", *pen_move(self.profile.pen, down=False)] if self.height_known else []
+
     def arm_bridge(self, armed: bool) -> None:
         """Tell a buffering bridge how to lift the pen if this client vanishes."""
         if self._c.bridge_rx:

@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from vecscribe.fonts import FontError, FontLibrary, StrokeFont
+from vecscribe.fonts import TECHNICAL_FONT, FontError, FontLibrary, StrokeFont
 from vecscribe.fonts.centerline import trace_centerline
 from vecscribe.fonts.convert import RUSSIAN, convert_ttf
 from vecscribe.fonts.thinning import half_width, thin
@@ -152,9 +152,12 @@ def test_bundled_fonts_are_free_and_write_russian():
     assert len(fonts) >= 5 and all(f.bundled and f.russian for f in fonts)
     library = FontLibrary()
     for f in fonts:
-        assert f.license == "SIL Open Font License 1.1" and f.source.startswith("https://")
-        text = (library.bundled_dir / f"{f.id}.OFL.txt").read_text("utf-8")
-        assert "SIL Open Font License" in text
+        if f.id == TECHNICAL_FONT:          # drawn here, see tools
+            assert f.license == "MIT"
+        else:
+            assert f.license == "SIL Open Font License 1.1" and f.source.startswith("https://")
+            text = (library.bundled_dir / f"{f.id}.OFL.txt").read_text("utf-8")
+            assert "SIL Open Font License" in text
         assert all(c in library.get(f.id).glyphs for c in RUSSIAN + "0123456789.,:;!?-")
 
 

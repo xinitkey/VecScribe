@@ -82,6 +82,8 @@ button.busy { opacity: .6; pointer-events: none; }
 .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .file span { margin: 0; }
 .file:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="range"] { padding: 0; height: 2.2rem; accent-color: var(--accent); background: none; border: none; }
+.photo > * + * { margin-top: .65rem; }
 .check { display: flex; gap: .55rem; align-items: center; color: var(--ink); font-size: .9rem; }
 .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); flex: none; } .check span { margin: 0; }
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6rem; }
@@ -101,8 +103,8 @@ details > * + * { margin-top: .65rem; }
 
 .desk { min-width: 0; }
 .stage { display: flex; justify-content: center; padding: .4rem 0 0; }
-.sheet { position: relative; line-height: 0; border-radius: 3px; box-shadow: var(--paper-shadow); background: #fefefe; max-width: 100%; }
-canvas { max-width: 100%; max-height: calc(100dvh - 170px); width: auto; height: auto; border-radius: 3px; display: block; }
+.sheet { position: relative; line-height: 0; border-radius: 3px; box-shadow: var(--paper-shadow); background: #fefefe; max-width: 100%; width: min(var(--wide, 100%), max(calc((100dvh - 170px) * var(--shape, .7)), 200px)); }
+canvas { width: 100%; height: auto; border-radius: 3px; display: block; }
 #nib { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px; border-radius: 50%; border: 2px solid var(--red); background: rgb(192 39 31 / .18); transition: transform .65s linear; pointer-events: none; }
 #empty { position: absolute; inset: 38% 8% auto; margin: 0; text-align: center; line-height: 1.5; color: #5c6a75; }
 .under { display: flex; align-items: center; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-top: .9rem; font-size: .88rem; color: var(--soft); min-height: 2.3rem; }
@@ -121,7 +123,7 @@ canvas { max-width: 100%; max-height: calc(100dvh - 170px); width: auto; height:
 .steps button { padding: .35rem .7rem; font-size: .84rem; }
 .steps li.ok:not([data-ready="origin"]) button { display: none; }
 .job { margin-top: 1rem; }
-.job .row { margin-top: .6rem; }
+.job .row { margin-top: .6rem; } #pausedSettings { margin-top: .7rem; }
 .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: .8rem; }
 .progress i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform .5s linear; }
 .progress i.held { background: var(--amber); }

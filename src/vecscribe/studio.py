@@ -11,12 +11,15 @@ from .device.grbl import GrblController
 from .device.guard import PlotterGuard
 from .device.job import Job, JobSpec, JobStatus
 from .device.transport import is_simulator
-from .fonts import FontLibrary
+from .document.drawing import DrawingOptions, is_drawing
+from .document.photo import PhotoOptions
+from .document.scan import read_photo
+from .fonts import TECHNICAL_FONT, FontLibrary
 from .gcode.check import ProgramReport
 from .geometry import Stroke
 from .layout.sheets import SHEETS, HandStyle, SheetSpec
 from .notes import Note, NoteOptions, note_from_file, note_from_text, parse_page_list
-from .plotting import Program, make_program, program_to_sheet
+from .plotting import Program, job_part, make_program, program_to_sheet, rest_of_sheet
 from .preferences import Preferences
 from .preview import render_sheet
 from .profile import ProfileStore
@@ -32,6 +35,14 @@ class StudioError(Exception):
 
 def _busy() -> StudioError:
     return StudioError("the plotter is drawing", code="busy")
+
+
+@dataclasses.dataclass(frozen=True)
+class SheetPlan:
+    """What a job puts on the paper, independent of pen, speeds and axes."""
+    strokes: List[Stroke]
+    width: float
+    height: float
 
 
 def _restarting() -> StudioError:
@@ -62,6 +73,8 @@ class Studio:
         self._port = ""
         self._device_lock = threading.RLock()
         self._job: Optional[Job] = None
+        self._plan: Optional[SheetPlan] = None      # of the job; None if it cannot be changed
+        self._job_count = 0
         self._closing = False
 
     # -- notes --------------------------------------------------------------- #
@@ -82,9 +95,19 @@ class Studio:
     def note_file(self, data: bytes, filename: str, font: Optional[str] = None,
                   sheet: str = "notebook", overrides: Optional[Dict[str, Any]] = None,
                   style: Optional[Dict[str, Any]] = None, pages: str = "",
-                  trace: bool = False) -> Note:
+                  trace: bool = False, photo: Optional[Dict[str, Any]] = None,
+                  drawing: Optional[Dict[str, Any]] = None) -> Note:
+        lines = None
+        if is_drawing(filename, drawing is not None):
+            lines = DrawingOptions.build(drawing or {})
+            font = TECHNICAL_FONT if lines.lettering == "technical" else font
         return note_from_file(data, filename, self._options(font, sheet, overrides, style),
-                              parse_page_list(pages), trace)
+                              parse_page_list(pages), trace, PhotoOptions.build(photo or {}), lines)
+
+    @staticmethod
+    def photo_text(data: bytes, rotate: int = 0) -> str:
+        """What is written on a photo, to be corrected before it is written again."""
+        return read_photo(data, rotate)
 
     def program(self, strokes: Sequence[Stroke], width: float, height: float,
                 optimize: bool = True) -> Program:
@@ -102,18 +125,26 @@ class Studio:
 
     # -- profile --------------------------------------------------------------- #
     def update_profile(self, patch: Dict[str, Any]) -> Dict[str, Any]:
-        if self.drawing:
-            raise _busy()
-        before = self.profiles.get()
-        after = self.profiles.update(patch)
-        if self.guard and after.axes != before.axes:
-            self.guard.forget_origin()      # the corner may be another one now
-        return after.to_dict()
+        """Also while a sheet is paused: the rest of it is drawn with the new values."""
+        with self._device_lock:
+            if self.moving:
+                raise _busy()
+            before = self.profiles.get()
+            after = self.profiles.update(patch)
+            if self.guard and after.axes != before.axes:
+                self.guard.forget_origin()      # the corner may be another one now
+            return after.to_dict()
 
     # -- plotter ----------------------------------------------------------------- #
     @property
     def drawing(self) -> bool:
+        """A job has begun and not ended; it may be paused."""
         return bool(self._job and self._job.running)
+
+    @property
+    def moving(self) -> bool:
+        """The plotter belongs to the job; during a pause it does not."""
+        return bool(self._job and self._job.running and not self._job.paused)
 
     def connect(self, port: str, baudrate: int = 115200) -> Dict[str, Any]:
         with self._device_lock:
@@ -175,11 +206,16 @@ class Studio:
 
     def command(self, action: str, dx: float = 0.0, dy: float = 0.0, dz: float = 0.0,
                 mechanism: str = "z", direction: str = "", value: float = 0.0) -> None:
-        g = self._ready()
-        if action == "stop":            # works in any state, also mid-job
+        if action == "stop":            # works in any state, also mid-job, and waits for nobody
             return self.emergency_stop()
-        if self.drawing:
-            raise _busy()
+        with self._device_lock:         # a job must not begin or go on in the middle of it
+            if self.moving:
+                raise _busy()
+            self._command(self._ready(), action, dx, dy, dz, mechanism, direction, value)
+
+    @staticmethod
+    def _command(g: PlotterGuard, action: str, dx: float, dy: float, dz: float,
+                 mechanism: str, direction: str, value: float) -> None:
         actions: Dict[str, Callable[[], None]] = {
             "jog": lambda: g.jog(dx, dy, dz),
             "jog_page": lambda: g.jog_page(direction, value),
@@ -195,10 +231,10 @@ class Studio:
 
     def position(self) -> Dict[str, float]:
         """Wait until the carriage stands still and tell where."""
-        g = self._ready()
-        if self.drawing:
-            raise _busy()
-        return g.position()
+        with self._device_lock:
+            if self.moving:
+                raise _busy()
+            return self._ready().position()
 
     def emergency_stop(self) -> None:
         self._ready()
@@ -208,17 +244,46 @@ class Studio:
             self.controller.emergency_stop()
 
     # -- drawing --------------------------------------------------------------- #
-    def draw(self, gcode: str, label: str = "") -> JobStatus:
-        """Start a job.  It lives here, not in a browser tab."""
+    def draw(self, gcode: str, label: str = "", width: Optional[float] = None,
+             height: Optional[float] = None) -> JobStatus:
+        """Start a job.  It lives here, not in a browser tab.
+
+        With the sheet size known, pen, speeds and axes can be changed while it is paused.
+        """
         with self._device_lock:
             g = self._ready()
             if self.drawing:
                 raise _busy()
             report = g.authorize(gcode)
-            spec = JobSpec(gcode, g.finish_lines(), label, round(report.seconds),
+            profile = self.profiles.get()
+            part = job_part(gcode, report, profile)
+            self._plan = None
+            if width and height:
+                ink = program_to_sheet(gcode, width, height, profile)
+                self._plan = SheetPlan([s.points for s in ink], width, height)
+            self._job_count += 1
+            spec = JobSpec(part, g.give_up_lines, label, self._job_count, hold=self._plan is None,
                            before=lambda: g.arm_bridge(True), after=lambda: g.arm_bridge(False))
             self._job = Job(self.controller, spec).start()
             return self._job.status()
+
+    def _resume(self) -> None:
+        """Draw what is left, the way the profile says now."""
+        with self._device_lock:
+            job, plan = self._job, self._plan
+            if job:
+                job.let_go()
+            if not (job and plan and job.paused):
+                return
+            g, profile = self._ready(), self.profiles.get()
+            rest = plan.strokes[job.status().drawn:]
+            gcode = rest_of_sheet(rest, plan.width, plan.height, profile).gcode
+            job.resume(job_part(gcode, g.authorize(gcode), profile))
+
+    def job_ink(self) -> Dict[str, Any]:
+        """The strokes of the job in drawing order, on the sheet: [x, y, x, y, ...]."""
+        strokes = self._plan.strokes if self._plan and self._job else []
+        return {"id": self._job_count, "strokes": [[round(v, 2) for p in s for v in p] for s in strokes]}
 
     def trace_outline(self, width: float, height: float) -> JobStatus:
         """Follow the sheet's reachable outline with the pen up."""
@@ -229,5 +294,5 @@ class Studio:
 
     def job_control(self, action: str) -> JobStatus:
         if self._job:
-            {"pause": self._job.pause, "resume": self._job.resume, "cancel": self._job.cancel}[action]()
+            {"pause": self._job.pause, "resume": self._resume, "cancel": self._job.cancel}[action]()
         return self.job_status()

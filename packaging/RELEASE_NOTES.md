@@ -2,16 +2,20 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.1**
+**New in 0.3.2**
 
-- Measuring the area: the two corners are told apart, the one to drive to is marked on the
-  sheet, the measured size is shown, and the button waits until the carriage has really
-  moved. Before, a second click looked like an error about the far corner.
-- A double click no longer presses the button of the next calibration screen.
-- Browsers no longer translate the page (names of fonts, states).
+- **Engineering drawings.** DXF, SVG and vector PDF, true to scale: line types, thick lines
+  in two passes, filled arrow heads, hatching, dimensions. Lettering in a new technical font
+  after GOST 2.304.
+- **Photos.** Drawn as lines, waves or hatching.
+- **Text of a photo.** A photo of a page becomes text to correct and to write by hand. The
+  computer reads it itself, nothing is uploaded.
+- **Pause.** It finishes the stroke and lifts the pen. While paused the pen heights, speeds
+  and axes can be changed and the zero set anew; what is left is planned again with them.
+- The sheet on screen is no longer stretched in a low window.
 
-Version 0.3.0 updates itself: press *Update*. PlotScribe (before 0.3.0) does not find this
-version: download it once, your calibration and settings are taken over.
+Version 0.3.0 and later update themselves: press *Update*. PlotScribe (before 0.3.0) does not
+find this version: download it once, your calibration and settings are taken over.
 
 | System | File |
 |---|---|

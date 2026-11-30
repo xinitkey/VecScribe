@@ -79,6 +79,7 @@ class _Checker:
         self.feed = 0.0
         self.mm = self.absolute = False
         self.ink: List[InkStroke] = []
+        self.up: List[bool] = []        # after each line
         self._n = 0
         self._line = ""
 
@@ -86,6 +87,7 @@ class _Checker:
         self.report.lines = len(lines)
         for self._n, self._line in enumerate(lines, 1):
             self._check_line(self._line)
+            self.up.append(self.pen_down is False)
         if not lines:
             self._bad("the program is empty")
         elif self.pen_down is not False:
@@ -244,6 +246,15 @@ def trace_program(gcode: str, profile: MachineProfile,
     checker = _Checker(profile, envelope, 100)
     checker.run(clean_lines(gcode))
     return [s for s in checker.ink if s.points]
+
+
+def pen_up_lines(gcode: str, profile: MachineProfile, envelope: Envelope) -> List[bool]:
+    """After each line: is the pen up, with its dwell over?"""
+    lines = clean_lines(gcode)
+    checker = _Checker(profile, envelope, 100)
+    checker.run(lines)
+    settled = [not line.startswith("G4") for line in lines[1:]] + [True]
+    return [up and done for up, done in zip(checker.up, settled)]
 
 
 def require_safe(gcode: str, profile: MachineProfile, envelope: Envelope,

@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Sequence
 
-from .gcode.check import InkStroke, ProgramReport, require_safe, trace_program
+from .device.job import JobPart
+from .gcode.check import InkStroke, ProgramReport, pen_up_lines, require_safe, trace_program
 from .gcode.program import build_program
-from .geometry import Orientation, Stroke, prepare_strokes
+from .geometry import Orientation, Stroke, prepare_strokes, travel_envelope
 from .profile import MachineProfile
 
 
@@ -33,3 +34,20 @@ def program_to_sheet(gcode: str, width: float, height: float,
     o = Orientation(profile, width, height)
     return [InkStroke(s.first, s.last, [o.to_page(x, y) for x, y in s.points])
             for s in trace_program(gcode, profile, o.travel)]
+
+
+def rest_of_sheet(strokes: Sequence[Stroke], width: float, height: float,
+                  profile: MachineProfile) -> Program:
+    """The strokes not drawn yet, with whatever pen, speeds and axes the profile has now.
+
+    They come from a program, so they are neither reordered nor simplified again.
+    """
+    orientation = Orientation(profile, width, height)
+    gcode = build_program(orientation.strokes_to_machine(strokes), profile)
+    return Program(gcode, require_safe(gcode, profile, orientation.reach))
+
+
+def job_part(gcode: str, report: ProgramReport, profile: MachineProfile) -> JobPart:
+    envelope = travel_envelope(profile.axes, profile.travel_x, profile.travel_y)
+    return JobPart(gcode, pen_up_lines(gcode, profile, envelope),
+                   [s.last for s in trace_program(gcode, profile, envelope)], round(report.seconds))

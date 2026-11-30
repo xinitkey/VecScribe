@@ -1,5 +1,6 @@
 """The application, its HTTP API and its command line (simulator only)."""
 
+import io
 import json
 import socket
 import threading
@@ -124,6 +125,144 @@ def test_stop_works_with_and_without_a_job(studio):
     assert not studio.status()["stopped"]
     studio.command("stop")
     assert studio.status()["stopped"]
+
+
+# ---- changes during a pause ---------------------------------------------------------- #
+PAUSE_STROKES = [[(x, y), (x + 4, y), (x + 4, y + 4)] for y in range(20, 60, 10) for x in range(20, 80, 8)]
+
+
+def paused_sheet(studio, drawn=5):
+    studio.connect("demo")
+    studio.command("zero")
+    p = studio.program(PAUSE_STROKES, 140, 180, optimize=False)
+    studio.draw(p.gcode, "sheet 1", 140, 180)
+    wait_until(lambda: studio.job_status().drawn >= drawn)
+    studio.job_control("pause")
+    wait_until(lambda: studio.job_status().state == "paused")
+    return studio.controller.link.transport
+
+
+def wait_until(cond, timeout=20):
+    deadline = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def pen_path(trace, down):
+    points = [(x, y) for x, y, z, _ in trace if z == down]
+    return [p for n, p in enumerate(points) if not n or points[n - 1] != p]
+
+
+def test_pen_and_speeds_can_be_changed_during_a_pause(studio):
+    sim = paused_sheet(studio)
+    drawn, before = studio.job_status().drawn, len(sim.trace)
+    assert 0 < drawn < len(PAUSE_STROKES)
+    n = len(sim.received_lines)
+    studio.update_profile({"pen": {"z_down": 3.5, "delay_down": 0.07}, "motion": {"draw_feed": 1234}})
+    studio.job_control("resume")
+    st = finish(studio, 60)
+    assert st.state == "done" and st.drawn == st.strokes == len(PAUSE_STROKES) and st.sent == st.total
+    flat = [tuple(float(v) for v in p) for s in PAUSE_STROKES for p in s]
+    assert pen_path(sim.trace[:before], 2.0) + pen_path(sim.trace[before:], 3.5) == flat
+    rest = sim.received_lines[n:]
+    assert any("F1234" in line for line in rest) and not any("F2000" in line for line in rest)
+    assert "G4P0.07" in rest and "G1Z2F500" not in rest
+
+
+def test_axes_can_be_changed_during_a_pause_but_need_a_new_zero(studio):
+    sim = paused_sheet(studio)
+    drawn = studio.job_status().drawn
+    studio.update_profile({"axes": {"x_dir": "left", "y_dir": "down"}})
+    with pytest.raises(NotReadyError) as e:
+        studio.job_control("resume")
+    assert e.value.code == "origin" and studio.job_status().state == "paused"
+    studio.command("zero")
+    before = len(sim.trace)
+    studio.job_control("resume")
+    assert finish(studio, 60).state == "done"
+    assert pen_path(sim.trace[before:], 2.0) == [(-float(x), float(y)) for s in PAUSE_STROKES[drawn:] for x, y in s]
+
+
+def test_a_pause_lets_the_carriage_be_moved_and_zeroed(studio):
+    sim = paused_sheet(studio)
+    drawn = studio.job_status().drawn
+    studio.command("pen_down")
+    studio.command("pen_up")
+    studio.command("jog_page", direction="right", value=3)
+    studio.position()
+    studio.command("zero")                          # the sheet has slipped
+    before = len(sim.trace)
+    studio.job_control("resume")
+    assert finish(studio, 60).state == "done"
+    assert pen_path(sim.trace[before:], 2.0) == [tuple(map(float, p)) for s in PAUSE_STROKES[drawn:] for p in s]
+
+
+def test_a_rest_that_no_longer_fits_stays_paused(studio):
+    paused_sheet(studio)
+    studio.update_profile({"travel_x": 40})
+    with pytest.raises(OutOfBoundsError):
+        studio.job_control("resume")
+    assert studio.job_status().state == "paused"
+    studio.update_profile({"travel_x": 140})
+    studio.job_control("resume")
+    assert finish(studio, 60).state == "done"
+
+
+def test_a_paused_sheet_is_still_a_job(studio):
+    paused_sheet(studio)
+    program = studio.program([[(1, 1), (5, 5)]], 140, 180)
+    for refused in (lambda: studio.draw(program.gcode), lambda: studio.trace_outline(140, 180),
+                    lambda: studio.connect("mock"), studio.disconnect, studio.release):
+        with pytest.raises(StudioError) as e:
+            refused()
+        assert e.value.code == "busy"
+    ink = studio.job_ink()
+    assert ink["id"] == studio.job_status().id and len(ink["strokes"]) == len(PAUSE_STROKES)
+    assert ink["strokes"][0] == [20, 20, 24, 20, 24, 24]
+
+
+def test_nothing_is_changed_while_the_plotter_writes(studio):
+    paused_sheet(studio)
+    studio.job_control("resume")
+    for refused in (lambda: studio.update_profile({"pen": {"z_down": 3}}), lambda: studio.command("pen_up"),
+                    lambda: studio.command("jog", dx=1), studio.position):
+        with pytest.raises(StudioError) as e:
+            refused()
+        assert e.value.code == "busy"
+
+
+def test_a_stop_during_a_pause(studio):
+    sim = paused_sheet(studio)
+    studio.command("stop")
+    assert finish(studio).state == "stopped"
+    lines = len(sim.received_lines)
+    studio.job_control("resume")
+    time.sleep(0.3)
+    assert len(sim.received_lines) == lines
+
+
+def test_cancel_after_the_axes_were_changed_does_not_drive_home(studio):
+    sim = paused_sheet(studio)
+    where = sim.mpos[:2]
+    studio.update_profile({"axes": {"x_dir": "left"}})
+    studio.job_control("cancel")
+    assert finish(studio).state == "cancelled" and sim.mpos[:2] == where
+
+
+def test_an_outline_is_held_where_it_is_and_cannot_be_changed(studio):
+    studio.connect("demo")
+    studio.command("zero")
+    studio.trace_outline(140, 180)
+    wait_until(lambda: studio.controller.link.transport.mpos[0] > 5)
+    studio.job_control("pause")
+    assert studio.job_status().state == "held"
+    for refused in (lambda: studio.update_profile({"travel_x": 50}), lambda: studio.command("pen_up")):
+        with pytest.raises(StudioError):
+            refused()
+    studio.job_control("resume")
+    assert finish(studio, 60).state == "done"
+    assert studio.controller.link.transport.mpos[:2] == [0.0, 0.0]
 
 
 def test_only_real_ports_are_remembered(studio):
@@ -340,6 +479,39 @@ def test_http_files_and_fonts(http):
         assert status == 400 and err["error"], name
     assert http("POST", "/api/fonts", **multipart("x.ttf", b"nope", {}))[0] == 400
     assert http("DELETE", "/api/fonts/bad-script")[0] == 400
+
+
+SVG_PART = (b'<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="90mm" viewBox="0 0 300 90">'
+            b'<rect x="0" y="0" width="300" height="90" fill="none" stroke="black"/></svg>')
+
+
+def test_http_drawings(http):
+    status, note = http("POST", "/api/note/file", **multipart("p.svg", SVG_PART, {"drawing": {"scale": 0.5, "thick": False}}))
+    assert status == 200 and note["scale"] == 0.5 and note["sheets"][0] and not note["missing"]
+    status, note = http("POST", "/api/note/file", **multipart("p.svg", SVG_PART, {}))
+    assert status == 200 and 0.4 < note["scale"] < 0.7
+    status, err = http("POST", "/api/note/file", **multipart("p.svg", SVG_PART, {"drawing": {"scale": 1}}))
+    assert status == 400 and err["code"] == "drawing_large" and err["values"]["size"] == "300×90"
+    for options in ({"drawing": [1]}, {"drawing": {"rotate": 1}}):
+        assert http("POST", "/api/note/file", **multipart("p.svg", SVG_PART, options))[0] == 400
+    assert http("POST", "/api/note", {"text": "x"})[1]["scale"] is None
+
+
+def test_http_reads_the_text_of_a_photo(http, monkeypatch):
+    from vecscribe.document import scan
+    monkeypatch.setattr(scan, "_recognise", lambda image: [scan.Line("Ток течёт", 10, 10, 90, 30)])
+    assert http("POST", "/api/photo/text", **multipart("a.png", png(), {}))[1] == {"text": "Ток течёт"}
+    monkeypatch.setattr(scan, "_recognise", lambda image: [])
+    status, err = http("POST", "/api/photo/text", **multipart("a.png", png(), {}))
+    assert status == 400 and err["code"] == "text_none"
+    assert http("POST", "/api/photo/text", **multipart("a.png", b"no photo", {}))[1]["code"] == "photo_unreadable"
+
+
+def png():
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("L", (200, 100), 255).save(out, "PNG")
+    return out.getvalue()
 
 
 def test_http_preferences_are_kept_and_bounded(http):

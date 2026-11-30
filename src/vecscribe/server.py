@@ -72,6 +72,8 @@ class CommandRequest(BaseModel):
 class DrawRequest(BaseModel):
     gcode: str
     label: str = ""
+    width: Optional[float] = Field(default=None, gt=0, le=1000)     # of the sheet, to allow
+    height: Optional[float] = Field(default=None, gt=0, le=1000)    # changes during a pause
 
 
 class OutlineRequest(BaseModel):
@@ -83,7 +85,7 @@ def note_dict(note: Note) -> Dict[str, Any]:
     s = note.spec
     return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
                        for sheet in note.sheets],
-            "missing": note.missing, "width": s.width, "height": s.height, "reach": note.reach,
+            "missing": note.missing, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
             "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
 
 
@@ -116,7 +118,8 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
 
     async def refuse(request: Request, exc: Exception) -> JSONResponse:
         code = getattr(exc, "code", None) or type(exc).__name__
-        return JSONResponse({"error": str(exc), "code": code}, 400)
+        values = getattr(exc, "values", None)
+        return JSONResponse({"error": str(exc), "code": code, **({"values": values} if values else {})}, 400)
 
     for kind in REFUSALS:
         app.add_exception_handler(kind, refuse)
@@ -148,7 +151,7 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     async def note_file(file: UploadFile = File(...), options: str = Form("{}")):
         try:
             o = json.loads(options)
-            if not isinstance(o, dict):
+            if not isinstance(o, dict) or not all(isinstance(o.get(k) or {}, dict) for k in ("photo", "drawing")):
                 raise ValueError("expected an object")
         except ValueError as e:
             raise StudioError(f"bad options: {e}") from None
@@ -156,7 +159,15 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
         # tracing a PDF page takes seconds; keep the event loop free
         return note_dict(await run_in_threadpool(
             st.note_file, data, file.filename or "", o.get("font"), o.get("sheet", "notebook"),
-            o.get("overrides"), o.get("style"), str(o.get("pages", "")), bool(o.get("trace"))))
+            o.get("overrides"), o.get("style"), str(o.get("pages", "")), bool(o.get("trace")),
+            o.get("photo") or {}, o.get("drawing")))
+
+    @app.post("/api/photo/text")
+    async def photo_text(file: UploadFile = File(...), rotate: int = Form(0)):
+        if rotate not in (0, 90, 180, 270):
+            raise StudioError("rotate by 0, 90, 180 or 270 degrees")
+        data = await upload(file)
+        return {"text": await run_in_threadpool(st.photo_text, data, rotate)}
 
     @app.post("/api/program")
     def program(r: ProgramRequest):
@@ -218,11 +229,15 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
 
     @app.post("/api/draw")
     def draw(r: DrawRequest):
-        return st.draw(r.gcode, r.label).to_dict()
+        return st.draw(r.gcode, r.label, r.width, r.height).to_dict()
 
     @app.post("/api/outline")
     def outline(r: OutlineRequest):
         return st.trace_outline(r.width, r.height).to_dict()
+
+    @app.get("/api/job/ink")
+    def job_ink():
+        return st.job_ink()
 
     @app.post("/api/job/{action}")
     def job(action: str):

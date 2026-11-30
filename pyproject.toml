@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vecscribe"
-description = "Hand-written notes on a Grbl pen plotter: Markdown, Word and PDF to single-line handwriting, with software safety rules."
+description = "Hand-written notes, photos and engineering drawings on a Grbl pen plotter, with software safety rules."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "src/vecscribe/data/fonts/*.OFL.txt"]
@@ -20,6 +20,7 @@ classifiers = [
 ]
 dependencies = [
     "certifi>=2024.2",
+    "ezdxf>=1.4,<2",
     "fastapi>=0.110",
     "fonttools>=4.40",
     "numpy>=1.24",
@@ -27,7 +28,16 @@ dependencies = [
     "pypdfium2>=4.30",
     "pyserial>=3.5",
     "python-multipart>=0.0.9",
+    "svgelements>=1.9.6,<2",
     "uvicorn>=0.27",
+    # text recognition of Windows
+    "winrt-runtime>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
+    "winrt-Windows.Foundation>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
+    "winrt-Windows.Foundation.Collections>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
+    "winrt-Windows.Globalization>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
+    "winrt-Windows.Graphics.Imaging>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
+    "winrt-Windows.Media.Ocr>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
+    "winrt-Windows.Storage.Streams>=3.0; sys_platform == 'win32' and python_version >= '3.11'",
 ]
 
 [project.optional-dependencies]

@@ -15,6 +15,7 @@ from .convert import RUSSIAN, convert_ttf
 from .strokefont import EXTENSION, FontError, StrokeFont
 
 DEFAULT_FONT = "bad-script"
+TECHNICAL_FONT = "technical"        # lettering of drawings; never stands in for handwriting
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,7 @@ class FontLibrary:
         bundled = sorted(p.stem for p in self.bundled_dir.glob("*" + EXTENSION))
         if DEFAULT_FONT in bundled:
             bundled.insert(0, bundled.pop(bundled.index(DEFAULT_FONT)))
-        ids += [b for b in bundled if b not in ids]
+        ids += [b for b in bundled if b not in (*ids, TECHNICAL_FONT)]
         fonts = [self.get(i) for i in ids]
         if not fonts:
             raise FontError("no fonts are installed")

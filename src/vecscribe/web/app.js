@@ -11,6 +11,7 @@ const state = {
   note: null,            // last /api/note answer
   page: 0,
   program: null,         // program of the sheet on screen
+  ink: { id: 0, strokes: [] },       // what the running job draws
   status: { connected: false, job: { state: "idle", running: false } },
   probe: null,           // calibration: last raw pen position sent
 };
@@ -32,7 +33,7 @@ async function api(method, path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const known = data.code && STRINGS["e." + data.code];
-    throw Object.assign(new Error(known ? t("e." + data.code) : data.error || `HTTP ${response.status}`), { code: data.code });
+    throw Object.assign(new Error(known ? t("e." + data.code, data.values) : data.error || `HTTP ${response.status}`), { code: data.code });
   }
   return data;
 }
@@ -94,6 +95,11 @@ function noteOptions() {
   };
 }
 
+const PHOTO = /\.(jpe?g|png|webp|bmp|gif|tiff?|heic|heif)$/i;
+const isDrawing = (file) => /\.(dxf|svg)$/i.test(file.name) || (/\.pdf$/i.test(file.name) && $("pdfMode").value === "drawing");
+const drawingOptions = () => Object.fromEntries(all("[data-drawing]").map((e) => [e.dataset.drawing, e.type === "checkbox" ? e.checked : e.value]));
+const photoOptions = () => Object.fromEntries(all("[data-photo]").map((e) => [e.dataset.photo, e.value]));
+
 let layoutTimer = null;
 let layoutRun = 0;
 
@@ -104,12 +110,23 @@ function layoutSoon(delay = 350) {
 
 async function layout() {
   const run = ++layoutRun;
+  // the first drawing takes seconds: the fonts of the system are read for it
+  const slow = setTimeout(() => { $("facts").textContent = t("layingOut"); $("download").hidden = true; }, 500);
+  try {
+    await layOut(run);
+  } finally {
+    clearTimeout(slow);
+    if (run === layoutRun) { state.note ? renderFacts() : ($("facts").textContent = ""); }
+  }
+}
+
+async function layOut(run) {
   const options = noteOptions();
   let note;
   if (state.file) {
     const form = new FormData();
     form.append("file", state.file);
-    form.append("options", JSON.stringify({ ...options, pages: $("pdfPages").value, trace: $("pdfMode").value === "trace" }));
+    form.append("options", JSON.stringify({ ...options, pages: $("pdfPages").value, trace: $("pdfMode").value === "trace", photo: photoOptions(), ...(isDrawing(state.file) ? { drawing: drawingOptions() } : {}) }));
     note = await api("POST", "note/file", form);
   } else {
     note = await api("POST", "note", { ...options, text: $("text").value, format: $("format").value });
@@ -170,8 +187,29 @@ function setFile(file) {
   $("clearFile").hidden = !file;
   $("clearFile").textContent = file ? `${t("clearFile")}: ${file.name}` : "";
   $("pdfRow").hidden = !file || !/\.pdf$/i.test(file.name);
+  $("photoRow").hidden = !file || !PHOTO.test(file.name);
+  $("drawingRow").hidden = !file || !isDrawing(file);
   $("text").disabled = !!file;
   if (!file) $("file").value = "";
+}
+
+// The text of a photo goes to the text field, where it can be corrected.
+async function readPhotoText() {
+  const form = new FormData();
+  form.append("file", state.file);
+  form.append("rotate", photoOptions().rotate);
+  $("readText").textContent = t("readingText");
+  try {
+    const { text } = await api("POST", "photo/text", form);
+    setFile(null);
+    $("text").value = text;
+    $("format").value = "plain";        // what was read is not Markdown
+    toast(t("readTextDone"));
+    await layout();
+    $("text").focus();
+  } finally {
+    $("readText").textContent = t("readText");
+  }
 }
 
 async function addFont(file) {
@@ -201,8 +239,8 @@ function drawSheet() {
   const k = Math.max(1, window.devicePixelRatio || 1) * 4.6;     // pixels per millimetre
   canvas.width = Math.round(note.width * k);
   canvas.height = Math.round(note.height * k);
-  canvas.style.aspectRatio = `${note.width} / ${note.height}`;
-  canvas.style.width = `${Math.round(note.width * 4.6)}px`;
+  canvas.parentElement.style.setProperty("--wide", `${Math.round(note.width * 4.6)}px`);
+  canvas.parentElement.style.setProperty("--shape", note.width / note.height);
   const c = canvas.getContext("2d");
   c.setTransform(k, 0, 0, k, 0, 0);
   c.fillStyle = PAPER;
@@ -213,29 +251,30 @@ function drawSheet() {
   c.lineCap = c.lineJoin = "round";
   const strokes = note.sheets[state.page];
   $("empty").hidden = strokes.length > 0;
-  const written = writtenLines();
-  if (written === null || !state.program) return strokeAll(c, strokes, INK, 0);
+  const job = state.status.job;
+  if (!job.running || job.label !== sheetLabel() || state.ink.id !== job.id) return strokeAll(c, strokes, INK);
   // while writing: the plan in pencil, what is already on paper in ink
-  const ink = state.program.ink;
-  strokeAll(c, ink.filter((s) => s[1] > written), PENCIL, 2);
-  strokeAll(c, ink.filter((s) => s[1] <= written), INK, 2);
+  strokeAll(c, state.ink.strokes.slice(job.drawn), PENCIL);
+  strokeAll(c, state.ink.strokes.slice(0, job.drawn), INK);
 }
 
-function strokeAll(c, strokes, color, from) {
+function strokeAll(c, strokes, color) {
   c.strokeStyle = color;
   c.beginPath();
   for (const s of strokes) {
-    c.moveTo(s[from], s[from + 1]);
-    if (s.length === from + 2) c.lineTo(s[from] + 0.01, s[from + 1]);     // a dot
-    for (let i = from + 2; i < s.length; i += 2) c.lineTo(s[i], s[i + 1]);
+    c.moveTo(s[0], s[1]);
+    if (s.length === 2) c.lineTo(s[0] + 0.01, s[1]);     // a dot
+    for (let i = 2; i < s.length; i += 2) c.lineTo(s[i], s[i + 1]);
   }
   c.stroke();
 }
 
 // Program lines acknowledged so far, if the sheet on screen is being written.
-function writtenLines() {
-  const job = state.status.job;
-  return job.running && job.label === sheetLabel() ? job.sent : null;
+// The job keeps its own strokes: the text on the page may be another one by now.
+async function loadInk(job) {
+  state.ink = { id: job.id, strokes: [] };
+  state.ink = await api("GET", "job/ink");
+  if (state.note) drawSheet();
 }
 
 const sheetLabel = () => `sheet ${state.page + 1}`;
@@ -277,12 +316,18 @@ function drawReach(c, note) {          // shade what the carriage cannot get to
   c.fill("evenodd");
 }
 
+function ratio(scale) {
+  const n = (value) => String(Number(value.toFixed(2)));
+  return scale >= 1 ? `${n(scale)}:1` : `1:${n(1 / scale)}`;
+}
+
 function renderFacts() {
   const note = state.note;
   if (!note) return;
   renderPager(note.sheets.length);
   const r = state.program && state.program.report;
-  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) : "";
+  const scale = note.scale ? " · " + t("factsScale", { scale: ratio(note.scale) }) : "";
+  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale : "";
   $("download").hidden = !r;
   $("missing").hidden = !note.missing.length;
   $("missing").textContent = t("missing", { list: note.missing.slice(0, 30).join(" ") });
@@ -357,6 +402,7 @@ function applyStatus(status) {
   $("parkHint").hidden = !next || next.dataset.ready !== "origin";
   renderJob(status.job, before.job);
   renderFacts();
+  if (status.job.running && status.job.id !== state.ink.id) loadInk(status.job).catch(() => {});
   if (state.note && (status.job.running || before.job.running)) drawSheet();
   placeNib();
   wizardStatus(status);
@@ -367,12 +413,16 @@ function renderJob(job, before) {
   const ratio = job.running && job.total ? job.sent / job.total : 0;
   $("bar").style.transform = `scaleX(${ratio.toFixed(4)})`;
   $("progress").hidden = !job.running;
-  $("bar").classList.toggle("held", job.state === "paused");
+  const waiting = ["paused", "held"].includes(job.state);
+  $("bar").classList.toggle("held", waiting);
   $("jobButtons").hidden = !job.running;
-  $("pause").textContent = t(job.state === "paused" ? "resume" : "pause");
-  $("pause").disabled = !["running", "paused"].includes(job.state);
-  $("cancel").disabled = !["running", "paused"].includes(job.state);
-  $("outline").disabled = $("zero").disabled = job.running;
+  $("pause").textContent = t(waiting ? "resume" : "pause");
+  $("pause").classList.toggle("primary", waiting);
+  $("pause").disabled = !waiting && job.state !== "running";
+  $("cancel").disabled = !["running", "pausing", "paused", "held"].includes(job.state);
+  $("pausedSettings").hidden = job.state !== "paused";
+  $("outline").disabled = job.running;
+  $("zero").disabled = job.running && job.state !== "paused";
   const values = { sent: job.sent, total: job.total, time: clock(job.elapsed), estimate: clock(job.estimate || 0), error: job.error };
   $("jobText").textContent = job.state === "idle" ? "" : t("job" + job.state[0].toUpperCase() + job.state.slice(1), values);
   if (before && before.running && !job.running) jobEnded(job, values);
@@ -531,12 +581,14 @@ function wireCompose() {
   $("text").addEventListener("input", () => layoutSoon());
   $("file").addEventListener("change", (e) => { if (e.target.files[0]) { setFile(e.target.files[0]); layoutSoon(0); } });
   $("clearFile").addEventListener("click", () => { setFile(null); layoutSoon(0); });
-  for (const id of ["format", "pdfMode", "pdfPages"]) $(id).addEventListener("change", () => layoutSoon(0));
+  $("pdfMode").addEventListener("change", () => { $("drawingRow").hidden = !state.file || !isDrawing(state.file); });
+  for (const e of [$("format"), $("pdfMode"), $("pdfPages"), ...all("[data-photo], [data-drawing]")]) e.addEventListener("change", () => layoutSoon(0));
   $("sheet").addEventListener("change", applyPreset);
   $("font").addEventListener("change", renderFontTools);
   for (const e of [...all("[data-sheet], [data-style]"), $("sheet"), $("font"), $("fromZero")]) {
     e.addEventListener("change", () => { savePreferences(); layoutSoon(0); });
   }
+  on("readText", "click", readPhotoText);
   on("ttf", "change", async (e) => { if (e.target.files[0]) await addFont(e.target.files[0]); });
   on("removeFont", "click", async () => {
     await api("DELETE", "fonts/" + encodeURIComponent($("font").value));
@@ -565,10 +617,10 @@ function wirePlotter() {
     await refresh();
   });
   on("write", "click", async () => {
-    await api("POST", "draw", { gcode: state.program.gcode, label: sheetLabel() });
+    await api("POST", "draw", { gcode: state.program.gcode, label: sheetLabel(), width: state.note.width, height: state.note.height });
     await refresh();
   });
-  on("pause", "click", async () => { await api("POST", state.status.job.state === "paused" ? "job/resume" : "job/pause"); await refresh(); });
+  on("pause", "click", async () => { await api("POST", ["paused", "held"].includes(state.status.job.state) ? "job/resume" : "job/pause"); await refresh(); });
   on("cancel", "click", async () => { await api("POST", "job/cancel"); await refresh(); });
   for (const b of all("[data-do]")) {
     b.addEventListener("click", () => act(b, async () => {

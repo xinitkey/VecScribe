@@ -12,8 +12,9 @@ from vecscribe.device.grbl import ControllerError, GrblController
 from vecscribe.device.job import Job, JobSpec
 from vecscribe.device.simulator import GrblSimulator
 from vecscribe.device.transport import TransportError, open_transport, parse_tcp_url
-from vecscribe.gcode.check import UnsafeProgramError
-from vecscribe.gcode.program import build_program
+from vecscribe.gcode.check import ProgramReport, UnsafeProgramError, clean_lines
+from vecscribe.gcode.program import PROLOGUE, build_program
+from vecscribe.plotting import job_part
 from vecscribe.profile import ProfileStore
 
 STROKES = [[(10 + i, 10), (10 + i, 20), (12 + i, 22)] for i in range(0, 60, 3)]
@@ -61,8 +62,19 @@ def ready_guard(m, store):
     return g
 
 
+def job_of(m, gcode, guard, **kw):
+    return Job(m, JobSpec(job_part(gcode, ProgramReport(), guard.profile), guard.give_up_lines, **kw))
+
+
+def rest(job, profile):
+    """The lines a paused job has not run, as a program."""
+    at = job.position
+    gcode = "\n".join([*PROLOGUE, "G1Z0F500", *clean_lines(at.part.gcode)[at.lines:]])
+    return job_part(gcode, ProgramReport(), profile)
+
+
 def run_job(m, gcode, guard, **kw):
-    job = Job(m, JobSpec(gcode, guard.finish_lines(), **kw)).start()
+    job = job_of(m, gcode, guard, **kw).start()
     job.join(30)
     assert not job.running
     return job.status()
@@ -384,30 +396,95 @@ def test_job_runs_to_the_end_and_returns_home(machine, store):
     assert sim(machine).mpos == [0.0, 0.0, 0.0]
 
 
-def test_pause_freezes_and_resume_continues(slow, store):
+def test_a_pause_ends_the_stroke_lifts_the_pen_and_frees_the_plotter(slow, store):
     g = ready_guard(slow, store)
-    job = Job(slow, JobSpec(build_program(STROKES, store.get()), finish=g.finish_lines())).start()
+    gcode = build_program(STROKES, store.get())
+    job = job_of(slow, gcode, g).start()
+    assert wait_for(lambda: job.status().sent > 20)
+    job.pause()
+    assert job.status().state in ("pausing", "paused")
+    assert wait_for(lambda: job.paused)
+    st, where = job.status(), list(sim(slow).mpos)
+    assert slow.state["state"] == "Idle" and where[2] == 0.0 and 0 < st.drawn < st.strokes == len(STROKES)
+    assert tuple(where[:2]) == STROKES[st.drawn - 1][-1]        # at the end of a stroke
+    time.sleep(0.5)
+    assert sim(slow).mpos == where and job.status().elapsed == st.elapsed
+    g.pen(True)                                                 # an idle controller takes commands
+    g.pen(False)
+    g.jog(5, 5, 0)
+    g.require_still()
+    job.resume(rest(job, store.get()))
+    job.join(30)
+    st = job.status()
+    assert st.state == "done" and st.drawn == st.strokes == len(STROKES) and st.sent == st.total
+    assert sim(slow).mpos == [0.0, 0.0, 0.0]
+
+
+def test_a_pause_at_any_moment_loses_and_repeats_nothing(slow, store):
+    """The pen passes every point of every stroke exactly once, in order."""
+    g = ready_guard(slow, store)
+    gcode = build_program(STROKES, store.get())
+    job = job_of(slow, gcode, g).start()
+    pauses = 0
+    while job.running and pauses < 12:
+        time.sleep(0.07 * (pauses % 4))
+        job.pause()
+        if not wait_for(lambda: job.paused or not job.running):
+            break
+        if job.paused:
+            pauses += 1
+            job.resume(rest(job, store.get()))
+    job.join(30)
+    assert pauses >= 6 and job.status().state == "done" and job.status().drawn == len(STROKES)
+    pen = [(x, y) for x, y, z, _ in sim(slow).trace if z > 0]
+    path = [p for n, p in enumerate(pen) if not n or pen[n - 1] != p]
+    assert path == [tuple(float(v) for v in p) for s in STROKES for p in s]
+
+
+def test_a_paused_job_ends_when_the_connection_is_lost(slow, store):
+    g = ready_guard(slow, store)
+    job = job_of(slow, build_program(STROKES, store.get()), g).start()
+    assert wait_for(lambda: job.status().sent > 10)
+    job.pause()
+    assert wait_for(lambda: job.paused)
+    slow.close()
+    job.join(10)
+    assert job.status().state == "failed" and "connection" in job.status().error
+
+
+def test_giving_up_without_a_zero_only_lifts_the_pen(machine, store):
+    g = ready_guard(machine, store)
+    assert "G0X0Y0" in g.give_up_lines()
+    g.forget_origin()
+    assert g.give_up_lines() == ["G90", "G1Z0F500", "G4P0.2"]
+    g.unlock()
+    assert g.give_up_lines() == []      # not even the height is known
+
+
+def test_a_job_can_be_held_on_the_spot(slow, store):
+    g = ready_guard(slow, store)
+    job = job_of(slow, build_program(STROKES, store.get()), g, hold=True).start()
     assert wait_for(lambda: job.status().sent > 20)
     job.pause()
     assert wait_for(lambda: slow.state.get("state") == "Hold")
     time.sleep(0.3)
     frozen = list(sim(slow).mpos)
     time.sleep(0.5)
-    assert sim(slow).mpos == frozen and job.status().state == "paused"
-    job.resume()
+    assert sim(slow).mpos == frozen and job.status().state == "held" and not job.paused
+    job.let_go()
     job.join(30)
     assert job.status().state == "done"
 
 
-@pytest.mark.parametrize("paused", [False, True])
+@pytest.mark.parametrize("paused", ["", "paused", "held"])
 def test_cancel_lifts_the_pen_and_goes_home(slow, store, paused):
     g = ready_guard(slow, store)
-    job = Job(slow, JobSpec(build_program(STROKES * 3, store.get()),
-                                finish=g.finish_lines())).start()
+    job = job_of(slow, build_program(STROKES * 3, store.get()), g, hold=paused == "held").start()
     assert wait_for(lambda: job.status().sent > 20)
     if paused:
         job.pause()
-        time.sleep(0.8)
+        assert wait_for(lambda: job.status().state == paused)
+        time.sleep(0.3)
     job.cancel()
     job.join(30)
     st = job.status()
@@ -433,18 +510,19 @@ def test_job_in_alarm_warns_that_the_pen_may_be_down(machine, store):
 
 
 # ---- emergency stop ------------------------------------------------------------------- #
-@pytest.mark.parametrize("when", ["running", "paused", "cancelling", "dwelling"])
+@pytest.mark.parametrize("when", ["running", "pausing", "paused", "held", "cancelling", "dwelling"])
 def test_nothing_is_sent_after_an_emergency_stop(slow, store, when):
     g = ready_guard(slow, store)
     if when == "dwelling":      # standing still: the controller does not raise an alarm
         gcode = "G21\nG90\nG1Z0F500\n" + "G4P9\n" * 5 + "G0X9Y9\nG1Z0F500\n"
     else:
         gcode = build_program(STROKES * 3, store.get())
-    job = Job(slow, JobSpec(gcode, finish=g.finish_lines())).start()
+    job = job_of(slow, gcode, g, hold=when == "held").start()
     assert wait_for(lambda: job.status().sent > (3 if when == "dwelling" else 20))
-    if when == "paused":
+    if when in ("pausing", "paused", "held"):
         job.pause()
-        assert wait_for(lambda: slow.state.get("state") == "Hold")
+    if when == "paused":
+        assert wait_for(lambda: job.paused)
     if when == "cancelling":
         job.cancel()
     s = sim(slow)
@@ -630,6 +708,35 @@ def test_controller_through_the_bridge(bridge, store):
     s.fail_on["X22Y20"] = s.fail_on["X12Y22"] = "error:33"
     st = run_job(c, build_program(STROKES * 5, store.get()), g)
     assert st.state == "failed" and not st.warning and s.mpos == [0.0, 0.0, 0.0]
+    c.close()
+
+
+def test_pauses_through_the_bridge(bridge, store):
+    """Lines waiting in the bridge are taken back, so a pause does not draw them first."""
+    url, s = bridge
+    s.speed = 10.0
+    c = GrblController()
+    c.connect(url)
+    g = ready_guard(c, store)
+    gcode = build_program(STROKES * 4, store.get())
+    job = job_of(c, gcode, g, before=lambda: g.arm_bridge(True), after=lambda: g.arm_bridge(False)).start()
+    pauses = 0
+    while job.running and pauses < 5:
+        time.sleep(0.5)
+        job.pause()
+        began = time.monotonic()
+        if not wait_for(lambda: job.paused or not job.running, 10) or not job.running:
+            break
+        assert time.monotonic() - began < 3
+        pauses += 1
+        at = job.position
+        assert s.mpos[2] == 0.0 and at.lines < len(at.part.pen_up)
+        job.resume(rest(job, store.get()))
+    job.join(60)
+    assert pauses >= 3 and job.status().state == "done" and s.lost_bytes == 0
+    pen = [(x, y) for x, y, z, _ in s.trace if z > 0]
+    path = [p for n, p in enumerate(pen) if not n or pen[n - 1] != p]
+    assert path == [tuple(float(v) for v in p) for stroke in STROKES * 4 for p in stroke]
     c.close()
 
 

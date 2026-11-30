@@ -28,7 +28,7 @@ class _Line:
         return self.top - self.bottom
 
 
-def _open(data: bytes):
+def open_pdf(data: bytes):
     try:
         import pypdfium2 as pdfium
     except ImportError:
@@ -40,11 +40,11 @@ def _open(data: bytes):
 
 
 def page_count(data: bytes) -> int:
-    with _open(data) as doc:
+    with open_pdf(data) as doc:
         return len(doc)
 
 
-def _select(total: int, pages: Optional[Sequence[int]]) -> List[int]:
+def select_pages(total: int, pages: Optional[Sequence[int]]) -> List[int]:
     if not pages:
         return list(range(total))
     bad = [p for p in pages if not 1 <= p <= total]
@@ -56,8 +56,8 @@ def _select(total: int, pages: Optional[Sequence[int]]) -> List[int]:
 def parse_pdf(data: bytes, pages: Optional[Sequence[int]] = None) -> List[Block]:
     """Reflow the PDF's text into paragraphs; pages are 1-based."""
     blocks: List[Block] = []
-    with _open(data) as doc:
-        for index in _select(len(doc), pages):
+    with open_pdf(data) as doc:
+        for index in select_pages(len(doc), pages):
             blocks.extend(_reflow(_page_lines(doc[index])))
     if not any(b.text.strip() for b in blocks):
         raise DocumentError("the PDF has no text layer (a scan?): import it as a traced page")
@@ -151,8 +151,8 @@ def trace_page(data: bytes, page: int, width: float, height: float
 
     from ..fonts.centerline import trace_centerline
 
-    with _open(data) as doc:
-        index = _select(len(doc), [page])[0]
+    with open_pdf(data) as doc:
+        index = select_pages(len(doc), [page])[0]
         pdf_page = doc[index]
         w_pt, h_pt = pdf_page.get_size()
         bitmap = pdf_page.render(scale=_TRACE_DPI / 72, grayscale=True)

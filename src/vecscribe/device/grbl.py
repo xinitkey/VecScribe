@@ -41,6 +41,7 @@ class StreamResult:
     sent: int
     total: int
     cancelled: bool = False
+    paused: bool = False
     error: Optional[str] = None
 
 
@@ -309,8 +310,13 @@ class GrblController:
 
     # -- streaming ------------------------------------------------------------ #
     def stream(self, gcode: str, on_progress: Optional[Progress] = None,
-               should_cancel: Optional[Callable[[], bool]] = None) -> StreamResult:
+               should_cancel: Optional[Callable[[], bool]] = None,
+               should_pause: Optional[Callable[[], bool]] = None,
+               stop_after: Optional[Callable[[int], int]] = None) -> StreamResult:
         """Keep the receive buffer full, never over.
+
+        On ``should_pause`` the stream runs on to the line ``stop_after`` names
+        for the number of lines that can no longer be taken back, and ends there.
 
         The first error, alarm, reset or silence ends the stream.  A lost or
         rejected line must not be skipped: it may be the one lifting the pen.
@@ -325,19 +331,44 @@ class GrblController:
                 return StreamResult(0, len(lines), error="earlier commands were not acknowledged")
             with self._cond:
                 self._fault = None
-            return self._stream(lines, on_progress, should_cancel)
+            return self._stream(lines, on_progress, should_cancel, should_pause, stop_after)
+
+    def _take_back(self, window: Deque[_Pending]) -> int:
+        """Drop what a buffering bridge still holds; how many lines of the window ran."""
+        if not self.drop_queue():
+            raise ControllerError("the bridge did not drop its queue")
+        ran = 0
+        for item in window:
+            if item.error and item.error != "flushed":
+                raise ControllerError(f"{item.error} ({item.text})")
+            ran += item.done and not item.error
+        window.clear()
+        return ran
 
     def _stream(self, lines: List[str], on_progress: Optional[Progress],
-                should_cancel: Optional[Callable[[], bool]]) -> StreamResult:
-        total = len(lines)
+                should_cancel: Optional[Callable[[], bool]],
+                should_pause: Optional[Callable[[], bool]],
+                stop_after: Optional[Callable[[int], int]]) -> StreamResult:
+        total = limit = len(lines)
+        pausing = False
         window: Deque[_Pending] = deque()
         sent = done = in_flight = 0
         last_progress = time.monotonic()
-        while done < total:
+        while done < limit:
             if should_cancel and should_cancel():
                 self.drop_queue()
                 return StreamResult(done, total, cancelled=True)
-            while sent < total and (not window or
+            if should_pause and stop_after and not pausing and should_pause():
+                pausing = True
+                if self.bridge_rx and window:
+                    try:
+                        done += self._take_back(window)
+                    except ControllerError as e:
+                        return StreamResult(done, total, error=str(e))
+                    sent, in_flight = done, 0
+                limit = min(total, max(sent, stop_after(sent)))
+                continue
+            while sent < limit and (not window or
                                     in_flight + len(lines[sent]) + 1 <= self.rx_budget):
                 item = self._post(lines[sent])
                 if item is None:
@@ -366,7 +397,7 @@ class GrblController:
             if stalled:
                 self.drop_queue(1.0)
                 return StreamResult(done, total, error=stalled)
-        return StreamResult(total, total)
+        return StreamResult(done, total, paused=pausing and done < total)
 
     def _stalled(self, last_progress: float) -> Optional[str]:
         now = time.monotonic()

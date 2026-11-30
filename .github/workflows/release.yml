@@ -31,6 +31,7 @@ jobs:
         run: >
           pyinstaller --onefile --name VecScribe --collect-data vecscribe
           --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw
+          --collect-data ezdxf --collect-all winrt
           --exclude-module matplotlib --exclude-module tkinter packaging/launcher.py
       - name: Build the bridge
         run: pyinstaller --onefile --name VecScribe-bridge src/vecscribe/bridge.py
@@ -42,7 +43,7 @@ jobs:
           "dist/VecScribe-bridge${{ matrix.ext }}" --help
       - name: Let an old version replace itself with this one
         run: |
-          pyinstaller --onefile --name VecScribe-old --distpath old --collect-data vecscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw --exclude-module matplotlib --exclude-module tkinter packaging/old_version.py
+          pyinstaller --onefile --name VecScribe-old --distpath old --collect-data vecscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-data ezdxf --collect-all winrt --exclude-module matplotlib --exclude-module tkinter packaging/old_version.py
           python packaging/update_check.py "old/VecScribe-old${{ matrix.ext }}" "dist/VecScribe${{ matrix.ext }}"
       - name: Pack
         run: |

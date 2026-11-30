@@ -1,0 +1,179 @@
+"""Photos: what is drawn, how big, and what is refused."""
+
+import io
+import math
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+from vecscribe import cli
+from vecscribe.document import DocumentError
+from vecscribe.document.photo import HATCH_MM, MODES, ROW_MM, PhotoOptions, draw_photo
+from vecscribe.profile import ProfileStore
+from vecscribe.studio import Studio
+
+
+def encoded(image, fmt="PNG", **kw):
+    out = io.BytesIO()
+    image.save(out, fmt, **kw)
+    return out.getvalue()
+
+
+def drawing(size=(800, 600), light=True):
+    """Dark lines on paper that is lit unevenly and has a faint grid."""
+    x = np.linspace(0, 1, size[0])
+    paper = (np.tile(250 - 110 * x if light else 0 * x + 245, (size[1], 1))).astype(np.uint8)
+    image = Image.fromarray(paper)
+    grid = Image.new("L", size, 255)
+    d = ImageDraw.Draw(grid)
+    for k in range(0, size[0], 40):
+        d.line([(k, 0), (k, size[1])], fill=225, width=2)
+        d.line([(0, k), (size[0], k)], fill=225, width=2)
+    d.line([(100, 100), (700, 100)], fill=60, width=6)
+    d.line([(400, 200), (400, 500)], fill=60, width=6)
+    return Image.fromarray((np.asarray(image, float) * np.asarray(grid, float) / 255).astype(np.uint8))
+
+
+def gradient(size=(600, 300)):
+    return Image.fromarray(np.tile(np.linspace(255, 0, size[0]), (size[1], 1)).astype(np.uint8))
+
+
+def length(strokes):
+    return sum(math.dist(a, b) for s in strokes for a, b in zip(s, s[1:]))
+
+
+@pytest.fixture
+def studio(tmp_path):
+    s = Studio(profiles=ProfileStore(tmp_path / "p.json"))
+    s.update_profile({"travel_x": 143, "travel_y": 188})
+    return s
+
+
+def test_lines_follow_the_ink_and_not_the_grid_or_the_shade():
+    strokes, w, h = draw_photo(encoded(drawing()), PhotoOptions(), 120, 120)
+    assert (w, h) == (120, 90)
+    k = 120 / 800
+    assert length(strokes) == pytest.approx((600 + 300) * k, rel=0.04)
+    for s in strokes:
+        for x, y in s:
+            on_bar = abs(y - 100 * k) < 0.5 and 100 * k - 1 < x < 700 * k + 1
+            on_post = abs(x - 400 * k) < 0.5 and 200 * k - 1 < y < 500 * k + 1
+            assert on_bar or on_post
+
+
+@pytest.mark.parametrize("mode", ["waves", "hatch"])
+def test_dark_gets_more_ink_than_light(mode):
+    strokes, w, h = draw_photo(encoded(gradient()), PhotoOptions(mode=mode), 120, 120)
+    parts = [0.0] * 4
+    for s in strokes:
+        for a, b in zip(s, s[1:]):
+            steps = max(1, int(math.dist(a, b)))
+            for n in range(steps):
+                x = a[0] + (b[0] - a[0]) * (n + 0.5) / steps
+                parts[min(3, int(x / w * 4))] += math.dist(a, b) / steps
+    assert parts[0] < 0.6 * parts[1] and parts == sorted(parts) and parts[3] > 2 * parts[1]
+
+
+def test_white_stays_paper():
+    white = Image.new("L", (200, 200), 255)
+    ImageDraw.Draw(white).rectangle([0, 0, 40, 200], fill=0)
+    for mode in ("waves", "hatch"):
+        strokes, w, _ = draw_photo(encoded(white), PhotoOptions(mode=mode), 100, 100)
+        assert max(x for s in strokes for x, _ in s) < 0.2 * w + 4
+
+
+def test_waves_hardly_lift_the_pen():
+    strokes, _, h = draw_photo(encoded(gradient()), PhotoOptions(mode="waves"), 120, 120)
+    assert len(strokes) <= h / ROW_MM["normal"] + 1
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("detail", ["coarse", "normal", "fine"])
+def test_every_mode_fits_the_sheet_and_the_safety_check(studio, mode, detail):
+    for from_zero in (True, False):
+        note = studio.note_file(encoded(drawing()), "a.png", overrides={"from_zero": from_zero},
+                                photo={"mode": mode, "detail": detail})
+        p = studio.program(note.sheets[0], note.spec.width, note.spec.height)
+        assert p.report.ok and p.report.strokes > 0
+
+
+def test_finer_means_more_lines():
+    for mode, steps in (("waves", ROW_MM), ("hatch", HATCH_MM)):
+        ink = [length(draw_photo(encoded(gradient()), PhotoOptions(mode=mode, detail=d), 100, 100)[0])
+               for d in sorted(steps, key=steps.get, reverse=True)]
+        assert ink == sorted(ink)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_darker_draws_more(mode):
+    image = gradient()
+    if mode == "lines":
+        image = Image.new("L", (800, 600), 255)
+        for n, gray in enumerate((100, 178, 200)):      # clear, pale, very pale
+            ImageDraw.Draw(image).line([(100, 100 + 150 * n), (700, 100 + 150 * n)], fill=gray, width=10)
+    image = encoded(image)
+    ink = [length(draw_photo(image, PhotoOptions(mode=mode, dark=d), 100, 100)[0]) for d in (-40, 0, 40)]
+    assert ink[0] <= ink[1] <= ink[2] and ink[0] < ink[2]
+
+
+def test_size_and_place(studio):
+    for size in (50, 100):
+        strokes, w, h = draw_photo(encoded(gradient()), PhotoOptions(mode="hatch", size=size), 120, 120)
+        assert (w, h) == (1.2 * size, 0.6 * size)
+    corner, middle = (studio.note_file(encoded(gradient()), "a.png", overrides={"from_zero": z},
+                                       photo={"mode": "hatch", "size": 50}).sheets[0] for z in (True, False))
+    assert max(x for s in corner for x, _ in s) < 72
+    xs = [x for s in middle for x, _ in s]
+    assert min(xs) > 30 and max(xs) == pytest.approx(143 / 2 + 143 / 4, abs=1)
+
+
+@pytest.mark.parametrize("rotate, size", [(0, (120, 60)), (90, (60, 120)), (180, (120, 60)), (270, (60, 120))])
+def test_rotation(rotate, size):
+    strokes, w, h = draw_photo(encoded(gradient()), PhotoOptions(mode="hatch", rotate=rotate), 120, 120)
+    assert (w, h) == size
+    xs, ys = zip(*(p for s in strokes for p in s))
+    dark = {0: sum(xs) / len(xs) / w, 90: sum(ys) / len(ys) / h,
+            180: 1 - sum(xs) / len(xs) / w, 270: 1 - sum(ys) / len(ys) / h}[rotate]
+    assert dark > 0.55              # the dark right side went where a clockwise turn takes it
+
+
+def test_the_phone_held_sideways_is_understood():
+    exif = Image.Exif()
+    exif[0x0112] = 6                # the top of the picture is on the right
+    _, w, h = draw_photo(encoded(gradient(), "JPEG", exif=exif), PhotoOptions(mode="hatch"), 120, 120)
+    assert (w, h) == (60, 120)
+
+
+def test_transparent_means_paper():
+    image = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    ImageDraw.Draw(image).line([(50, 100), (150, 100)], fill=(0, 0, 0, 255), width=4)
+    strokes, _, _ = draw_photo(encoded(image), PhotoOptions(), 100, 100)
+    assert length(strokes) == pytest.approx(50, abs=3)
+
+
+@pytest.mark.parametrize("data", [b"", b"not a photo", encoded(gradient())[:200], b"\0\0\0\x18ftypheic" + b"\0" * 40])
+def test_what_is_not_a_photo_is_refused(data):
+    with pytest.raises(DocumentError):
+        draw_photo(data, PhotoOptions(), 100, 100)
+
+
+def test_an_empty_photo_is_refused():
+    for mode in MODES:
+        with pytest.raises(DocumentError, match="dark"):
+            draw_photo(encoded(Image.new("L", (100, 100), 250)), PhotoOptions(mode=mode), 100, 100)
+
+
+@pytest.mark.parametrize("options", [{"mode": "oil"}, {"detail": "huge"}, {"dark": 51}, {"size": 5}, {"rotate": 45},
+                                     {"dark": "much"}, {"dark": "nan"}, {"size": None}, {"colour": "red"}])
+def test_bad_settings_are_refused(options):
+    with pytest.raises(DocumentError):
+        PhotoOptions.build(options)
+
+
+def test_photo_from_the_command_line(tmp_path):
+    src = tmp_path / "drawing.jpg"
+    src.write_bytes(encoded(drawing(), "JPEG"))
+    assert cli.main(["write", str(src), "--dry-run", "--out", str(tmp_path / "o"), "--photo", "mode=waves",
+                     "--photo", "detail=coarse"]) == 0
+    assert (tmp_path / "o" / "drawing-1.gcode").read_text().startswith("G21")

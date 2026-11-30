@@ -18,13 +18,15 @@
 <p align="center"><img src="docs/demo.gif" alt="A note is typed, the plotter is connected and writes it; the sheet on screen fills with ink" width="920"></p>
 <p align="center"><sub>The interface while a sheet is written: the plan in pencil, finished strokes in ink, the red ring is the pen. Recorded with the built-in demo plotter, sped up.</sub></p>
 
-Type Markdown, or open a Word, PDF or text file. See it on your own notebook sheet.
-Let the plotter write it.
+Type Markdown, or open a Word, PDF or text file, a photo or an engineering drawing. See
+it on your own notebook sheet. Let the plotter write it.
 
 - **Looks written.** Single-line fonts, optical spacing, slant, small variations
   between letters, Russian and Latin hyphenation.
 - **Sits on the grid.** Baselines land on the printed lines of grid or ruled
   notebooks. Headings, lists, tables, quotes, formulas.
+- **Draws, too.** Photos as lines, waves or hatching. DXF, SVG and PDF drawings true to
+  scale, with line types, thick lines and technical lettering.
 - **Does not crash the carriage.** Cheap plotters have no limit switches, so every
   program is checked before it is sent, and the first error stops the job.
 - **Shows the pen live.** The sheet on screen fills with ink as the plotter writes.
@@ -89,13 +91,24 @@ it until you press Unlock. *Cancel* lifts the pen and goes home.
 | `-> text ->`, `-> text <-` | right, centred |
 | `\newpage` | next sheet |
 
-A PDF can be re-written by hand or traced as it looks. A scan has no text, so it can
-only be traced.
+A PDF can be re-written by hand, traced as it looks, or taken as a drawing. A scan has no
+text, so it can only be traced.
+
+**Photos.** *Lines* for drawings, diagrams and handwriting, *waves* and *hatching* for
+portraits. *Read the text* turns a photo of a page into text you can correct and have
+written by hand. The computer reads it itself, nothing is uploaded: macOS and Windows
+bring the reader along, on Linux install `tesseract-ocr`.
+
+**Drawings.** DXF, SVG and vector PDF, at a scale you choose (1:1, 1:2, …) or as large as
+the sheet allows. Dashes stay dashes, thick lines are drawn in two passes, arrow heads
+are filled. The lettering is written in a technical font after GOST 2.304.
+
+<p align="center"><img src="docs/drawing.png" alt="A flange in two views with dimensions, hatching, centre lines and technical lettering" width="620"></p>
 
 ## Fonts
 
 Bundled: Bad Script, Caveat, Neucha, Pangolin and Shantell Sans, traced to single
-lines, all under the SIL Open Font License. Add any TTF or OTF in the interface (or
+lines, all under the SIL Open Font License, and a technical font after GOST 2.304. Add any TTF or OTF in the interface (or
 `vecscribe fonts --add file.ttf`); it stays on your computer. Stroke fonts are plain
 JSON, see [strokefont.py](src/vecscribe/fonts/strokefont.py).
 
@@ -118,6 +131,8 @@ and works with other Grbl senders too. It has no password: listen on a VPN addre
 ```
 vecscribe write lecture.md --dry-run       g-code and a picture, no plotter
 vecscribe write lecture.pdf --pages 1-3 --port COM3
+vecscribe write part.dxf --drawing scale=0.5 --port COM3
+vecscribe write face.jpg --photo mode=waves --dry-run
 vecscribe query --port COM3                read-only status and settings
 vecscribe profile --set pen.z_down=3.5
 ```
@@ -147,7 +162,8 @@ All tests run without hardware, against a simulator that behaves like the real b
 
 ## License
 
-Code: [MIT](LICENSE). Bundled fonts: SIL OFL 1.1, texts next to the fonts.
+Code and the technical font: [MIT](LICENSE). The other bundled fonts: SIL OFL 1.1, texts
+next to the fonts.
 
 VecScribe was called PlotScribe before 0.3.0. It grew out of work on [CNCDraw](https://github.com/jiangmuran/CNCDraw) by
 jiangmuran. It contains no code or fonts from it.

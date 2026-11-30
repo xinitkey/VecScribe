@@ -30,13 +30,40 @@
     <h2 id="hCompose" data-t="note"></h2>
     <textarea id="text" rows="12" data-tp="notePlaceholder" spellcheck="true"></textarea>
     <div class="row">
-      <label class="file"><input type="file" id="file" accept=".txt,.md,.markdown,.docx,.pdf"><span data-t="openFile"></span></label>
+      <label class="file"><input type="file" id="file" accept=".txt,.md,.markdown,.docx,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.dxf,.svg"><span data-t="openFile"></span></label>
       <button id="clearFile" class="quiet" hidden data-t="clearFile"></button>
     </div>
     <div class="row" id="pdfRow" hidden>
       <label><span data-t="pdfPages"></span><input id="pdfPages" data-tp="pdfPagesHint"></label>
       <label><span data-t="pdfMode"></span><select id="pdfMode">
-        <option value="text" data-t="pdfRewrite"></option><option value="trace" data-t="pdfTrace"></option></select></label>
+        <option value="text" data-t="pdfRewrite"></option><option value="trace" data-t="pdfTrace"></option>
+        <option value="drawing" data-t="pdfDrawing"></option></select></label>
+    </div>
+    <div id="drawingRow" class="photo" hidden>
+      <div class="row">
+        <label><span data-t="drawingScale"></span><select data-drawing="scale"><option value="0" data-t="scaleFit"></option>
+          <option value="10">10:1</option><option value="5">5:1</option><option value="4">4:1</option><option value="2.5">2.5:1</option><option value="2">2:1</option><option value="1">1:1</option><option value="0.5">1:2</option><option value="0.4">1:2.5</option><option value="0.25">1:4</option><option value="0.2">1:5</option><option value="0.1">1:10</option><option value="0.05">1:20</option><option value="0.02">1:50</option><option value="0.01">1:100</option></select></label>
+        <label><span data-t="photoRotate"></span><select data-drawing="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+      </div>
+      <label><span data-t="drawingLettering"></span><select data-drawing="lettering"><option value="technical" data-t="letteringTechnical"></option><option value="chosen" data-t="letteringChosen"></option></select></label>
+      <label class="check"><input type="checkbox" data-drawing="thick" checked><span data-t="drawingThick"></span></label>
+      <p class="hint" data-t="drawingHint"></p>
+    </div>
+    <div id="photoRow" class="photo" hidden>
+      <label><span data-t="photoMode"></span><select data-photo="mode">
+        <option value="lines" data-t="photoLines"></option><option value="waves" data-t="photoWaves"></option><option value="hatch" data-t="photoHatch"></option></select></label>
+      <div class="row">
+        <label><span data-t="photoDetail"></span><select data-photo="detail">
+          <option value="coarse" data-t="detailCoarse"></option><option value="normal" data-t="detailNormal" selected></option><option value="fine" data-t="detailFine"></option></select></label>
+        <label><span data-t="photoRotate"></span><select data-photo="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+      </div>
+      <div class="row">
+        <label><span data-t="photoDark"></span><input type="range" data-photo="dark" min="-50" max="50" step="5" value="0"></label>
+        <label><span data-t="photoSize"></span><input type="range" data-photo="size" min="10" max="100" step="5" value="100"></label>
+      </div>
+      <p class="hint" data-t="photoHint"></p>
+      <button id="readText" class="wide" data-t="readText"></button>
+      <p class="hint" data-t="readTextHint"></p>
     </div>
     <div class="row">
       <label><span data-t="font"></span><select id="font"></select></label>
@@ -138,6 +165,7 @@
           <button id="cancel" data-t="cancel"></button>
         </div>
         <div class="progress" id="progress" hidden><i id="bar"></i></div>
+        <button id="pausedSettings" class="wide" data-calibrate data-t="pausedSettings" hidden></button>
         <p class="hint" id="jobText"></p>
       </div>
 

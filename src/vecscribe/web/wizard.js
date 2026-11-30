@@ -506,6 +506,11 @@ const SCREENS = {
       foot.append(choice(t("wToPen"), () => { wizard.stage = "pen"; go("penKind"); }, "primary"));
       return;
     }
+    if (state.status.job.running) {         // a sheet is paused: the outline has to wait
+      body.append(line("wGoOn", {}, "hint"));
+      foot.append(choice(t("wFinish"), closeWizard, "primary"));
+      return;
+    }
     body.append(line("wOutlineHint", {}, "hint"));
     foot.append(choice(t("wFinish"), closeWizard), choice(t("outline"), traceOutline, "primary"));
   },

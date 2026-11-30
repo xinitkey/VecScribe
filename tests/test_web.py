@@ -1,5 +1,6 @@
 """The page: its texts, and the calibration arithmetic it shares with the server."""
 
+import ast
 import itertools
 import json
 import re
@@ -53,6 +54,17 @@ def test_every_text_that_is_used_exists(strings):
             used |= {f"t.{lesson}", f"t.{lesson}Text"}
     used |= set(re.findall(r"data-t[pa]?=\"(\w+)\"", (WEB / "index.html").read_text("utf-8")))
     assert len(used) > 150 and not used - set(strings)
+
+
+def test_every_refusal_of_a_document_is_translated(strings):
+    codes = {}
+    for path in (WEB.parent / "document").glob("*.py"):
+        for node_ in ast.walk(ast.parse(path.read_text("utf-8"))):
+            if isinstance(node_, ast.Call) and getattr(node_.func, "id", "") == "DocumentError" and len(node_.args) > 1:
+                codes[node_.args[1].value] = {k.arg for k in node_.keywords}
+    assert len(codes) > 10
+    for code, values in codes.items():
+        assert set(re.findall(r"\{(\w+)\}", strings["e." + code][0])) <= values, code
 
 
 def test_every_element_the_scripts_ask_for_is_on_the_page():
