@@ -2,12 +2,16 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.0**
+**New in 0.3.1**
 
-- PlotScribe is called VecScribe now. Download it once by hand: the old program does not
-  find this version. Your calibration, fonts and settings are taken over on the first
-  start; then the old file can be deleted.
-- A tutorial on the first start and calibration step by step, both new in 0.2.0.
+- Measuring the area: the two corners are told apart, the one to drive to is marked on the
+  sheet, the measured size is shown, and the button waits until the carriage has really
+  moved. Before, a second click looked like an error about the far corner.
+- A double click no longer presses the button of the next calibration screen.
+- Browsers no longer translate the page (names of fonts, states).
+
+Version 0.3.0 updates itself: press *Update*. PlotScribe (before 0.3.0) does not find this
+version: download it once, your calibration and settings are taken over.
 
 | System | File |
 |---|---|

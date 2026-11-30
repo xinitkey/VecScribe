@@ -168,6 +168,10 @@ dialog .row { margin-top: .7rem; } dialog section > .primary { margin-top: 1rem;
   background: #fefefe linear-gradient(#d9e4f2 1px, transparent 1px) 0 0 / 100% 14px; }
 .compass .page span { background: #fefefe; padding: 0 .4rem; }
 .compass .dot { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px; border-radius: 50%; border: 2px solid var(--red); background: rgb(192 39 31 / .18); transition: transform .65s linear; }
+.compass .goal { position: absolute; width: 26px; height: 26px; border: 3px solid #1d46c4; border-radius: 50%; background: rgb(29 70 196 / .16); animation: goal 1.2s ease-in-out infinite; }
+.goal.top-left { left: 6px; top: 6px; } .goal.top-right { right: 6px; top: 6px; } .goal.bottom-left { left: 6px; bottom: 6px; } .goal.bottom-right { right: 6px; bottom: 6px; }
+@keyframes goal { 50% { transform: scale(1.25); } }
+.wizard .measured { text-align: center; color: var(--amber); } .wizard .measured.ok { color: var(--green); font-weight: 600; }
 .corners { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 4.5rem 2rem; max-width: 20rem; margin: 1.2rem auto 0; padding: .6rem; border-radius: 3px; background: #fefefe; box-shadow: var(--paper-shadow); }
 .corners button { padding: .7rem .4rem; }
 .corners .on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }

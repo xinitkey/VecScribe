@@ -102,6 +102,20 @@ def test_the_measured_field_is_the_one_the_server_allows():
     assert got == want
 
 
+@pytest.mark.parametrize("here, ok, text", [
+    ([100, 200], False, "wFieldNone"),          # pressed twice without moving
+    ([95, 200], False, "wFieldNone"), ([80, 20], False, "wFieldNone"),
+    ([130, 20], False, "wFieldWrong"), ([0, 230], False, "wFieldWrong"),
+    ([78, 178], True, "wField"), ([0, 0], True, "wField")])
+def test_the_field_counts_only_after_a_real_move(here, ok, text):
+    got = node(f"""
+        Object.assign(wizard, {{ axes: {{ x_dir: "right", y_dir: "down" }}, corner: "top-left", field: null,
+                                far: {{ x: 100, y: 200 }}, here: {{ x: {here[0]}, y: {here[1]} }} }});
+        t = (key) => key;
+        console.log(JSON.stringify([fieldNow().ok, fieldText(fieldNow())]));""")
+    assert got == [ok, text]
+
+
 def test_answers_have_to_agree():
     sides = ["up", "left", "right", "down"]
     answers = [list(a) for a in itertools.product(sides, repeat=4)]

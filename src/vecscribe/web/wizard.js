@@ -11,8 +11,10 @@ const CORNER_TEXT = { "top-left": "topLeft", "top-right": "topRight", "bottom-le
 const TESTS = [["x", 1], ["x", -1], ["y", 1], ["y", -1]];
 const MARGIN = 2;           // mm kept from the far stop
 const PEN_TRY = 1;          // mm, the first move that shows which way the pen goes
+const LEAST_FIELD = 20;     // mm
+const SETTLE = 600;         // ms a new screen ignores clicks: the buttons of two screens lie on top of each other
 
-const wizard = { screen: "", busy: false, opened: 0 };
+const wizard = { screen: "", busy: false, opened: 0, key: "", shown: 0 };
 
 const sideways = (direction) => direction === "left" || direction === "right";
 const cornerName = (corner) => t(CORNER_TEXT[corner]);
@@ -37,7 +39,7 @@ function choice(label, work, className = "") {
 }
 
 async function perform(work) {
-  if (wizard.busy) return;
+  if (wizard.busy || performance.now() - wizard.shown < SETTLE) return;
   const opened = wizard.opened;
   wizard.busy = true;
   renderWizard();
@@ -103,6 +105,8 @@ function wizardStatus(status) {
 function renderWizard() {
   const dialog = $("wizard");
   if (!dialog.open) return;
+  const key = [wizard.opened, wizard.screen, wizard.phase === "ask", wizard.at].join();
+  if (key !== wizard.key) Object.assign(wizard, { key, shown: performance.now() });
   const body = $("wBody"), foot = $("wFoot");
   body.replaceChildren();
   foot.replaceChildren();
@@ -226,7 +230,7 @@ function machineMove(direction, distance) {
 
 async function nudge(direction) {
   await api("POST", "command", { action: "jog", ...machineMove(direction, wizard.step) });
-  await settled();
+  wizard.here = await settled();
 }
 
 // From the parking corner to the far one, as seen on the sheet.
@@ -237,16 +241,27 @@ function measuredField(park, far) {
   return { width: (dx * ux[0] + dy * uy[0]) * inwardX, height: (dx * ux[1] + dy * uy[1]) * inwardY };
 }
 
+// What has been measured so far, with the margin taken off.
+function fieldNow() {
+  if (wizard.field) return { ...wizard.field, ok: true };
+  const field = measuredField(wizard.here, wizard.far);
+  const width = Math.floor(field.width - MARGIN), height = Math.floor(field.height - MARGIN);
+  return { width, height, ok: width >= LEAST_FIELD && height >= LEAST_FIELD };
+}
+
+function fieldText(field) {
+  if (field.ok) return t("wField", { w: field.width, h: field.height });
+  if (field.width < -MARGIN || field.height < -MARGIN) return t("wFieldWrong", { corner: cornerName(wizard.corner) });
+  return t("wFieldNone");
+}
+
 async function parked() {
-  let { width, height } = wizard.field || {};
   if (!wizard.field) {
-    const here = await settled();
-    if (here.resets !== wizard.far.resets) { go("far"); throw new Error(t("wLostPlace")); }
-    const field = measuredField(here, wizard.far);
-    width = Math.floor(field.width - MARGIN);
-    height = Math.floor(field.height - MARGIN);
-    if (!(width >= 20 && height >= 20)) { go("far"); throw new Error(t("wBadField", { corner: cornerName(FAR_CORNER[wizard.corner]) })); }
+    wizard.here = await settled();
+    if (wizard.here.resets !== wizard.far.resets) { go("far"); throw new Error(t("wLostPlace")); }
   }
+  const { width, height, ok } = fieldNow();
+  if (!ok) throw new Error(fieldText(fieldNow()));
   const alongX = sideways(wizard.axes.x_dir);
   wizard.result = { width, height };
   await saveProfile({
@@ -274,8 +289,10 @@ function compass(work, options = {}) {
     b.disabled = !!options.disabled;
     box.append(b);
   }
-  const dot = el("i", { class: "dot" + (state.status.simulated ? " live" : "") });
-  box.append(el("div", { class: "page" }, el("span", {}, t("wPageTop")), dot));
+  const page = el("div", { class: "page" }, el("span", {}, t("wPageTop")));
+  if (options.goal) page.append(el("b", { class: "goal " + options.goal }));
+  else page.append(el("i", { class: "dot" + (state.status.simulated ? " live" : "") }));
+  box.append(page);
   return box;
 }
 
@@ -450,11 +467,15 @@ const SCREENS = {
   },
 
   far(body, foot) {
-    const corner = cornerName(FAR_CORNER[wizard.corner]);
-    body.append(line("wFar", { corner }), compass(nudge), el("label", { class: "inline" }, el("span", {}, t("step")), stepPicker()),
+    const goal = FAR_CORNER[wizard.corner], corner = cornerName(goal);
+    body.append(el("p", { class: "count" }, t("wCornerCount", { i: 1 })), line("wFar", { corner }, "ask"),
+      compass(nudge, { goal }), el("label", { class: "inline" }, el("span", {}, t("step")), stepPicker()),
       line("wFarHint", {}, "hint"));
     foot.append(choice(t("wTypeField"), () => go("typed")),
-      choice(t("wFarHere"), async () => { go("park", { far: await settled(), field: null }); }, "primary"));
+      choice(t("wFarHere", { corner }), async () => {
+        const far = await settled();
+        go("park", { far, here: far, field: null });
+      }, "primary"));
   },
 
   typed(body, foot) {
@@ -470,10 +491,13 @@ const SCREENS = {
   },
 
   park(body, foot) {
-    const corner = cornerName(wizard.corner);
-    body.append(line("wPark", { corner }), compass(nudge), el("label", { class: "inline" }, el("span", {}, t("step")), stepPicker()),
+    const corner = cornerName(wizard.corner), field = fieldNow();
+    body.append(el("p", { class: "count" }, t("wCornerCount", { i: 2 })), line("wPark", { corner }, "ask"),
+      compass(nudge, { goal: wizard.corner }), el("p", { class: field.ok ? "measured ok" : "measured" }, fieldText(field)), el("label", { class: "inline" }, el("span", {}, t("step")), stepPicker()),
       line("wParkHint", { corner }, "hint"));
-    foot.append(choice(t("wParkHere"), parked, "primary"));
+    const here = choice(t("wParkHere"), parked, "primary");
+    here.disabled = !field.ok;
+    foot.append(choice(t("wToFar"), () => go(wizard.field ? "typed" : "far")), here);
   },
 
   axesDone(body, foot) {

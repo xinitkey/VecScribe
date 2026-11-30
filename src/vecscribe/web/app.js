@@ -38,6 +38,7 @@ async function api(method, path, body) {
 }
 
 function toast(text, bad = false) {
+  for (const old of $("toasts").children) if (old.textContent === text) old.remove();
   const box = document.createElement("div");
   box.className = bad ? "toast bad" : "toast";
   box.textContent = text;
