@@ -2,16 +2,17 @@ Hand-written notes on a Grbl pen plotter.
 
 ![PlotScribe while writing](https://raw.githubusercontent.com/xinitkey/PlotScribe/main/docs/demo.gif)
 
-**New in 0.1.1**
+**New in 0.2.0**
 
-- The program updates itself: when a new version is out, press *Update*. This is the
-  last one to download by hand.
-- The port is a real list now. Before, a PC with a COM1 on its mainboard showed only
-  that one and hid the plotter's port. USB ports come first, with the adapter's name.
-- The list updates by itself when the plotter is plugged in; *Another address…* takes
-  a bridge or any other port.
-- "Port in use", "no such port" and "no answer" are explained, in both languages.
-- After an update the browser no longer mixes the new page with old cached files.
+- A tutorial on the first start, from connecting to the first written sheet. The
+  *Tutorial* button opens it again.
+- Calibration step by step. The carriage moves 6 cm to each side from the middle of the
+  sheet and you answer where it went; answers that disagree are asked again. The area is
+  measured by driving to two corners, the pen height by lowering it until it writes.
+- If the program does not come back after an update, the page says so and picks it up as
+  soon as it is started again.
+
+Version 0.1.1 updates itself to this one: press *Update*.
 
 | System | File |
 |---|---|

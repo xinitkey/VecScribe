@@ -54,18 +54,25 @@ look, it asks GitHub for the latest release and sends nothing about you; the
 
 ## First run
 
+On the first start a tutorial leads from connecting to the first written sheet; the
+*Tutorial* button opens it again. It also works with the simulated plotter.
+
 Developed on a Grbl_ESP32 1.3a plotter; other Grbl 1.1 boards speak the same
 protocol. Choose the port and press Connect; for a bridge choose *Another address…* and
-type `socket://host:7000`. Connecting only reads, nothing moves. Then press **Set up** and keep a hand near the power switch.
+type `socket://host:7000`. Connecting only reads, nothing moves. Then press **Set up** and
+keep a hand near the power switch.
 
-1. **Pen.** With the pen up press *Z = 0 here* and *This is up*. Step down until it
-   writes, press *This is down*. If the pen hops back up by itself, the board
-   releases its motors: press *Keep motors on*.
-2. **Axes.** Press X+ and Y+, pick where the pen went on the sheet. Measure with a
-   ruler how far the carriage really travels from its parking corner and type it in.
-   Do not trust `$130`/`$131`.
+1. **Pen.** It moves 1 mm and you say which way it went. Then lower it step by step until
+   it writes. If it hops back up by itself, the board releases its motors: press *Keep
+   motors on*.
+2. **Axes.** Put the carriage in the middle of the sheet. It moves 6 cm to each side and
+   back, and every time you answer where it went; answers that disagree are asked again.
+   Then drive it to two corners with the arrows, which measures the area. Nothing here
+   trusts `$3` or `$130`/`$131`.
 3. **Zero.** Park the carriage at the sheet corner, pen up, *Set here*. Repeat after
    every connect. *Trace outline* follows the sheet with the pen up.
+
+All numbers can also be typed under *Calibration*.
 
 Then *Write sheet 1*. **STOP** resets the controller at once; nothing is sent after
 it until you press Unlock. *Cancel* lifts the pen and goes home.

@@ -32,7 +32,7 @@ async function api(method, path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const known = data.code && STRINGS["e." + data.code];
-    throw new Error(known ? t("e." + data.code) : data.error || `HTTP ${response.status}`);
+    throw Object.assign(new Error(known ? t("e." + data.code) : data.error || `HTTP ${response.status}`), { code: data.code });
   }
   return data;
 }
@@ -358,6 +358,8 @@ function applyStatus(status) {
   renderFacts();
   if (state.note && (status.job.running || before.job.running)) drawSheet();
   placeNib();
+  wizardStatus(status);
+  tourStatus(status, before);
 }
 
 function renderJob(job, before) {
@@ -579,7 +581,8 @@ function wirePlotter() {
 function wireCalibration() {
   const dialog = $("dialog");
   for (const b of all("[data-calibrate]")) b.addEventListener("click", () => { dialog.append($("toasts")); dialog.showModal(); });
-  dialog.addEventListener("close", () => document.body.append($("toasts")));
+  for (const b of all("[data-wizard]")) b.addEventListener("click", () => { dialog.close(); openWizard(b.dataset.wizard); });
+  dialog.addEventListener("close", () => { if (!$("wizard").open) document.body.append($("toasts")); });
   $("mechanism").addEventListener("change", () => { renderPen(); applyStatus(state.status); });
   for (const b of all("[data-probe]")) b.addEventListener("click", () => act(b, () => probe(Number(b.dataset.probe))));
   for (const b of all("[data-axis]")) b.addEventListener("click", () => act(b, () => command("jog", b.dataset.axis === "x" ? { dx: 10 } : { dy: 10 })));
@@ -592,7 +595,8 @@ function wireCalibration() {
 
 // ---- updates ------------------------------------------------------------------
 const DRAFT = "plotscribe-after-update";
-const installing = (u) => ["downloading", "checking", "restarting"].includes(u.state);
+const SILENCE = 45000;      // ms; a restart takes a few seconds, more under an antivirus
+const installing = (u) => ["downloading", "checking", "restarting", "lost"].includes(u.state);
 
 function renderUpdate() {
   const u = state.update;
@@ -623,7 +627,8 @@ async function installUpdate() {
   followUpdate();
 }
 
-// Follows the download, then waits for the new program to answer.
+// Follows the download, then waits for the new program to answer, however long:
+// when it has to be started by hand, the page still finds it.
 async function followUpdate() {
   state.waitingFor = state.update.latest;
   renderUpdate();
@@ -634,22 +639,20 @@ async function followUpdate() {
 }
 
 async function untilUpdated() {
-  let silent = 0;
-  while (silent < 120) {
-    await new Promise((done) => setTimeout(done, 500));
+  let heard = Date.now();
+  for (;;) {
+    await new Promise((done) => setTimeout(done, state.update.state === "lost" ? 2000 : 500));
     try {
       state.update = await api("GET", "update");
-      silent = 0;
+      heard = Date.now();
     } catch (_) {
-      state.update = { ...state.update, state: "restarting" };
-      silent += 1;
+      state.update = { ...state.update, state: Date.now() - heard > SILENCE ? "lost" : "restarting" };
     }
     renderUpdate();
     if (state.update.state === "failed") return "";             // the banner tells why
     if (state.update.current === state.waitingFor) { reloadAfterUpdate(); return ""; }
     if (state.update.state === "idle") return "notReplaced";    // back, but the old one
   }
-  return "notBack";
 }
 
 function reloadAfterUpdate() {
@@ -695,6 +698,7 @@ function setLang(value) {
   if (state.profile) renderProfile();
   if (state.ports.length) renderPorts();
   renderUpdate();
+  renderCoach(false);
   applyStatus(state.status);
 }
 
@@ -702,6 +706,8 @@ async function start() {
   wireCompose();
   wirePlotter();
   wireCalibration();
+  wireWizard();
+  wireTour();
   state.prefs = await api("GET", "preferences").catch(() => ({}));
   setLang(state.prefs.lang || (/^(ru|uk|be|kk)/.test(navigator.language || "") ? "ru" : "en"));
   $("lang").addEventListener("change", (e) => { setLang(e.target.value); savePreferences(); });
@@ -727,6 +733,7 @@ async function start() {
   await refresh();
   setInterval(refresh, 700);
   window.addEventListener("resize", placeNib);
+  if (state.prefs.tutorial !== "done") welcome();
   await startUpdates();
 }
 

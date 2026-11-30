@@ -212,6 +212,10 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
         st.command(**r.model_dump())
         return {"ok": True}
 
+    @app.post("/api/position")
+    def position():
+        return st.position()
+
     @app.post("/api/draw")
     def draw(r: DrawRequest):
         return st.draw(r.gcode, r.label).to_dict()

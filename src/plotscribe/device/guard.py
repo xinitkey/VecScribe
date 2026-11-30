@@ -17,6 +17,8 @@ from .grbl import GrblController
 
 MAX_JOG_XY = 50.0
 MAX_JOG_Z = 2.0
+MAX_AXIS_TEST = 60.0        # from the middle of the sheet
+AXIS_TEST_FEED = 1000.0     # mm/min: slow enough to see it and hit the stop button
 FRAME_FEED = 1000.0         # mm/min
 COMMAND_TIMEOUT = 30.0      # a long travel may run before the reply
 
@@ -128,7 +130,7 @@ class PlotterGuard:
 
     def jog(self, dx: float, dy: float, dz: float) -> None:
         self._require_unlocked()
-        if max(abs(dx), abs(dy)) > MAX_JOG_XY or abs(dz) > MAX_JOG_Z:
+        if not (abs(dx) <= MAX_JOG_XY and abs(dy) <= MAX_JOG_XY and abs(dz) <= MAX_JOG_Z):
             raise NotReadyError("jog", f"one jog may move {MAX_JOG_XY:g} mm in X/Y "
                                        f"and {MAX_JOG_Z:g} mm in Z")
         wpos = self._c.state.get("wpos")
@@ -146,6 +148,32 @@ class PlotterGuard:
             raise NotReadyError("axes", "calibrate the axis directions first")
         dx, dy = jog_vector(self.profile.axes, Direction(direction), distance)
         self.jog(dx, dy, 0.0)
+
+    def axis_test(self, dx: float, dy: float) -> None:
+        """Calibration: one slow move along one machine axis.
+
+        The carriage is in the middle of the sheet, because nobody knows yet
+        which way it will go.  A pen whose height is known is raised first.
+        """
+        self.require_still()
+        if not (abs(dx) <= MAX_AXIS_TEST and abs(dy) <= MAX_AXIS_TEST) or bool(dx) == bool(dy):
+            raise NotReadyError("jog", f"a test moves one axis by at most {MAX_AXIS_TEST:g} mm")
+        if self.profile.pen.calibrated and self.height_known:
+            self._run("G21", "G90", "G54", *pen_move(self.profile.pen, down=False))
+        word = f"X{fmt(dx)}" if dx else f"Y{fmt(dy)}"
+        self._run(f"$J=G21G91{word}F{AXIS_TEST_FEED:.0f}")
+
+    def position(self) -> Dict[str, float]:
+        """Where the carriage stands, once it does.
+
+        Two answers with the same ``resets`` can be compared; a reset in between
+        may have lost steps.
+        """
+        self.require_still()
+        mpos = self._c.state.get("mpos")
+        if not mpos:
+            raise NotReadyError("moving", "the machine does not report its position")
+        return {"x": mpos[0], "y": mpos[1], "resets": self._c.reset_count}
 
     def pen(self, down: bool) -> None:
         self.require_still()
@@ -191,6 +219,19 @@ class PlotterGuard:
         self._run("G21", "G54")
         self._set_height(0.0)
         self._refresh_offsets()
+
+    def pen_is_up(self) -> None:
+        """Calibration: the pen is raised now, so this is the profile's "up".
+
+        Unlike ``zero_z`` the heights in the profile stay true while the person
+        looks for the writing height, also when they give up half-way.
+        """
+        self.require_still()
+        pen = self.profile.pen
+        if pen.mechanism is PenMechanism.Z:
+            self._run("G21", "G54")
+            self._set_height(pen.z_up)
+            self._refresh_offsets()
 
     def _set_height(self, z: float) -> None:
         self._run(f"G92Z{fmt(z)}")
@@ -254,4 +295,5 @@ class PlotterGuard:
     def status(self) -> Dict[str, Any]:
         return {"readiness": self.readiness(), "bridge": bool(self._c.bridge_rx),
                 "version": self._c.version, "stopped": self._c.halted,
+                "simulated": self._simulated,
                 "motors_release": self._c.settings.get(1, 255) < 255}

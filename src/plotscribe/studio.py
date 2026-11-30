@@ -183,14 +183,22 @@ class Studio:
         actions: Dict[str, Callable[[], None]] = {
             "jog": lambda: g.jog(dx, dy, dz),
             "jog_page": lambda: g.jog_page(direction, value),
+            "axis_test": lambda: g.axis_test(dx, dy),
             "pen_up": lambda: g.pen(False), "pen_down": lambda: g.pen(True),
             "pen_probe": lambda: g.pen_probe(mechanism, value), "pen_off": g.pen_off,
-            "zero": g.zero, "zero_z": g.zero_z, "go_home": g.go_to_origin,
+            "zero": g.zero, "zero_z": g.zero_z, "pen_is_up": g.pen_is_up, "go_home": g.go_to_origin,
             "unlock": g.unlock, "keep_motors_on": g.keep_motors_on, "restore_g54": g.restore_g54,
         }
         if action not in actions:
             raise StudioError(f"unknown action: {action}")
         actions[action]()
+
+    def position(self) -> Dict[str, float]:
+        """Wait until the carriage stands still and tell where."""
+        g = self._ready()
+        if self.drawing:
+            raise _busy()
+        return g.position()
 
     def emergency_stop(self) -> None:
         self._ready()

@@ -261,7 +261,7 @@ def test_an_update_never_meets_a_cached_script(http):
         with urllib.request.urlopen(f"http://127.0.0.1:{http.port}{path}", timeout=30) as r:
             assert r.headers["Cache-Control"] == "no-cache"
     page = http("GET", "/")[1].decode()
-    assert page.count(f"?v={__version__}") == 3 and "?v=dev" not in page
+    assert page.count(f"?v={__version__}") == 5 and "?v=dev" not in page
 
 
 def test_updates_over_http(http, monkeypatch):

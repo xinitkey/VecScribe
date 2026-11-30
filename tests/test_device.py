@@ -234,6 +234,70 @@ def test_calibration_height_zero(machine, store):
     assert machine.state["wpos"][2] == 0.0 and sim(machine).g54[2] == 0.0
 
 
+def test_the_raised_pen_keeps_the_profile_true(machine, store):
+    store.update({"pen": {"z_up": 3.0, "z_down": 6.0}})
+    g = PlotterGuard(machine, store, simulated=False)
+    g.jog(0, 0, 1.5)
+    g.pen_is_up()
+    assert g.height_known and not g.origin_set and machine.state["wpos"][2] == 3.0
+    g.pen_probe("z", 4.0)                       # looking for the paper, then giving up
+    g.axis_test(10, 0)
+    assert sim(machine).mpos[2] == pytest.approx(1.5)       # raised before it moved
+
+
+@pytest.fixture
+def lines(machine, monkeypatch):
+    """What is sent to the controller from here on."""
+    sent, run = [], machine.run
+    monkeypatch.setattr(machine, "run", lambda line, **kw: sent.append(line) or run(line, **kw))
+    return sent
+
+
+def test_axis_test_moves_one_axis_slowly(machine, store, lines):
+    g = PlotterGuard(machine, store, simulated=False)
+    began = g.position()
+    g.axis_test(60, 0)
+    assert g.position()["x"] - began["x"] == 60 and g.position()["y"] == began["y"]
+    g.axis_test(-60, 0)
+    g.axis_test(0, -60)
+    assert g.position() == {**began, "y": began["y"] - 60}
+    assert lines == ["$J=G21G91X60F1000", "$J=G21G91X-60F1000", "$J=G21G91Y-60F1000"]
+
+
+@pytest.mark.parametrize("move", [(61, 0), (0, -60.5), (10, 10), (0, 0), (float("nan"), 0), (float("inf"), 0)])
+def test_axis_test_is_limited(machine, store, lines, move):
+    g = PlotterGuard(machine, store, simulated=False)
+    with pytest.raises(NotReadyError):
+        g.axis_test(*move)
+    assert lines == []
+
+
+def test_axis_test_never_trusts_an_unknown_height(machine, store, lines):
+    PlotterGuard(machine, store, simulated=False).axis_test(10, 0)
+    assert lines == ["$J=G21G91X10F1000"]
+
+
+def test_axis_test_and_position_wait_for_the_move(slow, store):
+    g = PlotterGuard(slow, store, simulated=False)
+    before = g.position()["x"]
+    g.axis_test(20, 0)
+    g.axis_test(-5, 0)
+    assert g.position()["x"] - before == pytest.approx(15)
+
+
+def test_a_stop_during_the_axis_test(slow, store):
+    g = PlotterGuard(slow, store, simulated=False)
+    resets = g.position()["resets"]
+    g.axis_test(60, 0)
+    slow.emergency_stop()
+    for refused in (lambda: g.axis_test(-60, 0), g.position):
+        with pytest.raises(NotReadyError) as e:
+            refused()
+        assert e.value.code == "stopped"
+    g.unlock()
+    assert g.position()["resets"] > resets      # positions before and after cannot be compared
+
+
 def test_reset_invalidates_the_zero(machine, store):
     g = ready_guard(machine, store)
     assert g.origin_set
