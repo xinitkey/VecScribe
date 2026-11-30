@@ -97,10 +97,12 @@
   <section class="panel plotter" aria-labelledby="hPlotter">
     <h2 id="hPlotter" data-t="plotter"></h2>
     <div class="row">
-      <label class="grow"><span data-t="port"></span><input id="port" list="ports" placeholder="COM3 · /dev/cu.usb… · socket://host:7000" autocomplete="off" spellcheck="false"></label>
+      <label class="grow"><span data-t="port"></span><select id="port"></select></label>
       <button id="connect" class="primary end" data-t="connect"></button>
     </div>
-    <datalist id="ports"></datalist>
+    <div class="row" id="addressRow" hidden>
+      <label class="grow"><span data-t="address"></span><input id="address" placeholder="COM3 · /dev/ttyUSB0 · socket://host:7000" autocomplete="off" spellcheck="false"></label>
+    </div>
 
     <div id="live" hidden>
       <p id="alarm" class="note bad" hidden><span id="alarmText"></span> <button id="unlock" data-t="unlock"></button></p>

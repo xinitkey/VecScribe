@@ -34,6 +34,12 @@ def _busy() -> StudioError:
     return StudioError("the plotter is drawing", code="busy")
 
 
+def _port_name(info: Any) -> str:
+    """What the system calls the adapter: "USB-SERIAL CH340 (COM3)" -> "USB-SERIAL CH340"."""
+    name = (info.description or "").replace(f"({info.device})", "").strip()
+    return "" if name in ("n/a", info.device) else name
+
+
 def report_dict(r: ProgramReport) -> Dict[str, Any]:
     return {"lines": r.lines, "strokes": r.strokes, "bounds": r.bounds,
             "draw_mm": round(r.draw_mm, 1), "travel_mm": round(r.travel_mm, 1),
@@ -138,12 +144,16 @@ class Studio:
         return {"connected": True, "port": self._port, "machine": c.state,
                 "message": c.last_message, **g.status()}
 
-    def ports(self) -> List[str]:
-        """The saved port first, then what is plugged in, then the simulator."""
+    def ports(self) -> List[Dict[str, str]]:
+        """The saved port, what is plugged in (USB first: a plotter is never the
+        COM1 on the mainboard), the simulator."""
         from serial.tools.list_ports import comports
         saved = self.profiles.get().link.port
-        found = [p.device for p in comports()]
-        return ([saved] if saved and saved not in found else []) + found + ["demo"]
+        found = sorted(comports(), key=lambda p: (p.device != saved, p.vid is None, p.device))
+        ports = [{"port": p.device, "name": _port_name(p)} for p in found]
+        if saved and saved not in {p.device for p in found}:
+            ports.insert(0, {"port": saved, "name": ""})
+        return ports + [{"port": "demo", "name": ""}]
 
     def _ready(self) -> PlotterGuard:
         if not (self.controller and self.guard and self.controller.connected):

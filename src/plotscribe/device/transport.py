@@ -7,9 +7,10 @@ over TCP), ``demo`` (simulator in slow motion), ``mock`` (instant simulator).
 
 from __future__ import annotations
 
+import errno
 import select
 import socket
-from typing import Protocol, Tuple
+from typing import Optional, Protocol, Tuple
 from urllib.parse import urlsplit
 
 READ_TIMEOUT = 0.1
@@ -17,7 +18,11 @@ WRITE_TIMEOUT = 5.0
 
 
 class TransportError(OSError):
-    """The link could not be opened."""
+    """The link could not be opened; ``code`` is set for the common reasons."""
+
+    def __init__(self, message: str, code: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class Transport(Protocol):
@@ -119,6 +124,15 @@ def parse_tcp_url(url: str) -> Tuple[str, int]:
     return host, port
 
 
+def _serial_reason(e: Exception) -> Optional[str]:
+    # on Windows pyserial keeps only the text of the original exception
+    if getattr(e, "errno", None) in (errno.EACCES, errno.EBUSY) or "PermissionError" in str(e):
+        return "port_busy"
+    if getattr(e, "errno", None) == errno.ENOENT or "FileNotFoundError" in str(e):
+        return "port_missing"
+    return None
+
+
 def open_transport(port: str, baudrate: int = 115200,
                    hold_reset_lines: bool = False) -> Transport:
     """Open any supported port name; raises ``TransportError`` with the reason."""
@@ -134,4 +148,5 @@ def open_transport(port: str, baudrate: int = 115200,
     except ImportError:
         raise TransportError("pyserial is not installed") from None
     except (OSError, ValueError) as e:  # SerialException is an OSError
-        raise TransportError(f"cannot open {port}: {e}") from e
+        raise TransportError(f"cannot open {port}: {e}",
+                             None if is_network_url(port) else _serial_reason(e)) from e

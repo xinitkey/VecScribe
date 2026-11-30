@@ -10,6 +10,7 @@ import urllib.request
 import pytest
 
 from plotscribe import cli
+from plotscribe.device.grbl import ControllerError
 from plotscribe.device.guard import NotReadyError
 from plotscribe.geometry import OutOfBoundsError
 from plotscribe.profile import ProfileStore
@@ -130,6 +131,46 @@ def test_only_real_ports_are_remembered(studio):
     assert studio.profiles.get().link.port == "" and studio.profiles.get().original_g54 is None
 
 
+class _PortInfo:
+    def __init__(self, device, description="n/a", vid=None):
+        self.device, self.description, self.vid = device, description, vid
+
+
+def _plugged(monkeypatch, *infos):
+    monkeypatch.setattr("serial.tools.list_ports.comports", lambda: list(infos))
+
+
+def test_usb_ports_come_before_the_mainboard_port(studio, monkeypatch):
+    _plugged(monkeypatch, _PortInfo("COM1", "Communications Port (COM1)"),
+             _PortInfo("COM3", "USB-SERIAL CH340 (COM3)", 0x1A86))
+    assert studio.ports() == [{"port": "COM3", "name": "USB-SERIAL CH340"},
+                              {"port": "COM1", "name": "Communications Port"},
+                              {"port": "demo", "name": ""}]
+
+
+def test_the_saved_port_comes_first_even_unplugged(studio, monkeypatch):
+    studio.profiles.update({"link": {"port": "COM1"}})
+    _plugged(monkeypatch, _PortInfo("COM3", "COM3", 0x1A86), _PortInfo("COM1"))
+    assert [p["port"] for p in studio.ports()] == ["COM1", "COM3", "demo"]
+    studio.profiles.update({"link": {"port": "socket://host:7000"}})
+    assert [p["port"] for p in studio.ports()] == ["socket://host:7000", "COM3", "COM1", "demo"]
+
+
+@pytest.mark.parametrize("reason, code", [
+    ("could not open port 'COM3': PermissionError(13, 'Отказано в доступе.', None, 5)", "port_busy"),
+    ("could not open port 'COM3': FileNotFoundError(2, 'Не удается найти файл', None, 2)", "port_missing"),
+    ("could not open port 'COM3': OSError(22, 'wrong baud rate')", None)])
+def test_why_a_port_does_not_open(studio, monkeypatch, reason, code):
+    import serial
+
+    def refuse(self):
+        raise serial.SerialException(reason)
+    monkeypatch.setattr(serial.Serial, "open", refuse)
+    with pytest.raises(ControllerError, match="COM3") as e:
+        studio.connect("COM3")
+    assert e.value.code == code
+
+
 def test_unknown_actions_are_refused(studio):
     with pytest.raises(StudioError) as e:
         studio.command("jog")
@@ -213,6 +254,12 @@ def http():
     yield call
     srv.should_exit = True
     t.join(5)
+
+
+def test_an_update_never_meets_a_cached_script(http):
+    for path in ("/", "/app.js", "/api/status"):
+        with urllib.request.urlopen(f"http://127.0.0.1:{http.port}{path}", timeout=30) as r:
+            assert r.headers["Cache-Control"] == "no-cache"
 
 
 def multipart(filename, data, options):

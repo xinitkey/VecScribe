@@ -105,7 +105,10 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
         origin = request.headers.get("origin")
         if origin and request.method not in ("GET", "HEAD") and urlsplit(origin).netloc != host:
             return JSONResponse({"error": "cross-site request refused", "code": "origin"}, 403)
-        return await call_next(request)
+        response = await call_next(request)
+        # or after an update the browser may mix the new page with the old script
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
     async def refuse(request: Request, exc: Exception) -> JSONResponse:
         code = getattr(exc, "code", None) or type(exc).__name__

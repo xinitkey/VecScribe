@@ -31,6 +31,10 @@ Progress = Callable[[int, int], None]
 class ControllerError(RuntimeError):
     """The controller did not answer, or refused."""
 
+    def __init__(self, message: str = "", code: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass
 class StreamResult:
@@ -103,7 +107,7 @@ class GrblController:
         try:
             self.link.open(url, baudrate)
         except OSError as e:
-            raise ControllerError(str(e)) from None
+            raise ControllerError(str(e), getattr(e, "code", None)) from None
         try:
             self._introduce()
         except ControllerError:
@@ -138,13 +142,13 @@ class GrblController:
             if self._status_seen.wait(0.5):
                 return
         if self._busy:
-            raise ControllerError("another client is connected to the bridge")
+            raise ControllerError("another client is connected to the bridge", "bridge_busy")
         if self._network:
             raise ControllerError("connected to the bridge, but the plotter does not answer: "
                                   "another client holds the bridge, other software holds the "
-                                  "serial port, or the plotter is off")
-        raise ControllerError("the plotter does not answer: check the power, the cable and the "
-                              "baud rate")
+                                  "serial port, or the plotter is off", "bridge_silent")
+        raise ControllerError("the plotter does not answer: is it the right port? Check the "
+                              "power, the cable and the baud rate", "silent")
 
     def _await_quiet(self) -> None:
         """Let stray replies (boot log, another client's answers) run out."""

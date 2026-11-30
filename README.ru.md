@@ -44,7 +44,7 @@ pip install git+https://github.com/xinitkey/PlotScribe
 plotscribe
 ```
 
-Страница откроется на `http://localhost:8765`. Плоттера ещё нет? Введите порт `demo`.
+Страница откроется на `http://localhost:8765`. Плоттера ещё нет? Выберите порт `demo`.
 
 ## Первый запуск
 

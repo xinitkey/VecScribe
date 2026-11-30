@@ -5,6 +5,7 @@ const all = (selector) => [...document.querySelectorAll(selector)];
 
 const state = {
   presets: null, fonts: [], profile: null, prefs: {},
+  ports: [], portChosen: false,
   file: null,
   note: null,            // last /api/note answer
   page: 0,
@@ -335,7 +336,8 @@ function applyStatus(status) {
   $("linkText").textContent = status.connected ? `${status.port} · ${name}${where}` : t("notConnected");
   $("live").hidden = !status.connected;
   $("offlineHint").hidden = status.connected;
-  $("port").disabled = status.connected;
+  $("port").disabled = $("address").disabled = status.connected;
+  if (status.connected && $("port").value !== OTHER) selectPort(status.port);
   $("connect").textContent = t(status.connected ? "disconnect" : "connect");
   $("connect").classList.toggle("primary", !status.connected);
   $("alarm").hidden = !alarm;
@@ -386,12 +388,41 @@ function jobEnded(job, values) {
 
 const command = async (action, extra = {}) => { await api("POST", "command", { action, ...extra }); await refresh(); };
 
+// ---- ports ------------------------------------------------------------------------
+const OTHER = "other";      // a typed address
+
+/** A real list: suggestions of a text field are filtered by what it already holds. */
+function renderPorts() {
+  const label = (p) => p.port === "demo" ? t("demoPort") : p.name ? `${p.port} · ${p.name}` : p.port;
+  const wanted = $("port").value;
+  $("port").replaceChildren(...state.ports.map((p) => new Option(label(p), p.port)), new Option(t("otherPort"), OTHER));
+  selectPort(wanted);
+}
+
+function selectPort(port) {
+  if ([...$("port").options].some((o) => o.value === port)) $("port").value = port;
+  $("addressRow").hidden = $("port").value !== OTHER;
+}
+
+async function loadPorts() {
+  const ports = await api("GET", "ports");
+  if (JSON.stringify(ports) === JSON.stringify(state.ports)) return;
+  const before = new Set(state.ports.map((p) => p.port));
+  const added = ports.find((p) => !before.has(p.port));
+  state.ports = ports;
+  renderPorts();
+  // the plotter was plugged in just now; never override a choice the person made
+  if (added && before.size && !state.portChosen) selectPort(added.port);
+}
+
+const chosenPort = () => ($("port").value === OTHER ? $("address").value.trim() : $("port").value);
+
 async function toggleConnection() {
   if (state.status.connected) {
     await api("POST", "disconnect");
   } else {
     $("linkText").textContent = t("connecting");
-    await api("POST", "connect", { port: $("port").value.trim() });
+    await api("POST", "connect", { port: chosenPort() });
     state.probe = null;
     await loadProfile();
   }
@@ -563,6 +594,7 @@ function setLang(value) {
   translate();
   if (state.presets) renderSheets();
   if (state.profile) renderProfile();
+  if (state.ports.length) renderPorts();
   applyStatus(state.status);
 }
 
@@ -583,9 +615,13 @@ async function start() {
   $("fromZero").checked = state.prefs.fromZero !== false;
   await loadFonts();
   await loadProfile();
-  const ports = await api("GET", "ports");
-  $("ports").replaceChildren(...ports.map((p) => new Option(p, p)));
-  if (ports.length) $("port").value = ports[0];
+  await loadPorts();
+  $("port").addEventListener("change", () => {
+    state.portChosen = true;
+    selectPort($("port").value);
+    if ($("port").value === OTHER) $("address").focus();
+  });
+  setInterval(() => { if (!state.status.connected) loadPorts().catch(() => {}); }, 3000);
   await layout();
   await refresh();
   setInterval(refresh, 700);
