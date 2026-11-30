@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plotscribe"
+description = "Hand-written notes on a Grbl pen plotter: Markdown, Word and PDF to single-line handwriting, with software safety rules."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "src/plotscribe/data/fonts/*.OFL.txt"]
+requires-python = ">=3.10"
+dynamic = ["version"]
+keywords = ["pen plotter", "grbl", "handwriting", "gcode", "notes", "single-line font"]
+classifiers = [
+    "Environment :: Web Environment",
+    "Natural Language :: English",
+    "Natural Language :: Russian",
+    "Programming Language :: Python :: 3",
+    "Topic :: Printing",
+]
+dependencies = [
+    "fastapi>=0.110",
+    "fonttools>=4.40",
+    "numpy>=1.24",
+    "pillow>=10.0",
+    "pypdfium2>=4.30",
+    "pyserial>=3.5",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.27",
+]
+
+[project.optional-dependencies]
+dev = ["matplotlib>=3.8", "pytest>=8.0"]
+
+[project.scripts]
+plotscribe = "plotscribe.cli:main"
+
+[tool.hatch.version]
+path = "src/plotscribe/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plotscribe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

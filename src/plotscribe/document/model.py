@@ -1,0 +1,65 @@
+"""What a note is made of, independent of where it came from."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from enum import Enum
+from typing import List, Optional
+
+
+class DocumentError(ValueError):
+    """The source cannot be read as a note."""
+
+
+class Align(str, Enum):
+    LEFT = "left"
+    CENTER = "center"
+    RIGHT = "right"
+
+
+class Kind(str, Enum):
+    PARAGRAPH = "paragraph"
+    HEADING = "heading"
+    LIST_ITEM = "list_item"
+    QUOTE = "quote"
+    CODE = "code"
+    RULE = "rule"
+    TABLE = "table"
+    BLANK = "blank"
+    PAGE_BREAK = "page_break"
+
+
+@dataclass(frozen=True)
+class Span:
+    """A run of text with one style.  shift: 1 superscript, -1 subscript."""
+    text: str
+    underline: bool = False     # bold in the source
+    wavy: bool = False          # italic in the source
+    strike: bool = False
+    shift: int = 0
+
+    def styled(self, **kw) -> "Span":
+        return replace(self, **kw)
+
+
+Spans = List[Span]
+
+
+@dataclass
+class Block:
+    kind: Kind
+    spans: Spans = field(default_factory=list)
+    level: int = 0                          # heading level, list/quote depth
+    marker: str = ""                        # list marker, e.g. "1."
+    checked: Optional[bool] = None          # task list item
+    align: Align = Align.LEFT
+    indent: bool = False                    # first-line indent
+    rows: List[List[Spans]] = field(default_factory=list)   # table
+
+    @property
+    def text(self) -> str:
+        return "".join(s.text for s in self.spans)
+
+
+def paragraph(text: str, **kw) -> Block:
+    return Block(Kind.PARAGRAPH, [Span(text)], **kw)

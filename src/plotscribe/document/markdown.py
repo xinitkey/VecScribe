@@ -1,0 +1,223 @@
+"""Markdown subset used in notes -> blocks.
+
+Headings, paragraphs, nested lists, task lists, quotes, fenced code, rules,
+tables; inline bold (drawn underlined), italic (wavy underline), strike, code,
+links, ``$math$``, and "-> text <-" / "-> text ->" for centre / right.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import List, Optional
+
+from .mathtext import math_spans
+from .model import Align, Block, Kind, Span, Spans
+from .plain import split_alignment
+
+_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_RULE = re.compile(r"^ {0,3}([-*_])(?:\s*\1){2,}\s*$")
+_FENCE = re.compile(r"^ {0,3}(```+|~~~+)")
+_ITEM = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
+_TASK = re.compile(r"^\[([ xXхХ])\]\s+(.*)$")
+_QUOTE = re.compile(r"^ {0,3}((?:>\s?)+)(.*)$")
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_PAGE_BREAK = re.compile(r"^\s*(\\newpage|\\pagebreak|<!--\s*pagebreak\s*-->)\s*$", re.I)
+
+_INLINE = re.compile(
+    r"(?P<esc>\\[\\`*_{}\[\]()#+\-.!|>~$])"
+    r"|(?P<code>`+)(?P<codetext>.+?)(?P=code)"
+    r"|\$\$?(?P<math>[^$\n]+)\$\$?"
+    r"|!?\[(?P<link>[^\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+\"[^\"]*\")?\)"
+    r"|<(?P<auto>https?://[^>\s]+)>"
+    r"|(?P<both>\*\*\*|___)(?=\S)(?P<bothtext>.+?)(?<=\S)(?P=both)"
+    r"|(?P<bold>\*\*|__)(?=\S)(?P<boldtext>.+?)(?<=\S)(?P=bold)"
+    r"|(?P<strike>~~)(?=\S)(?P<striketext>.+?)(?<=\S)~~"
+    r"|(?P<it>\*|(?<!\w)_)(?=\S)(?P<ittext>.+?)(?<=\S)(?P=it)(?!\w)"
+)
+
+
+def parse_inline(text: str, base: Span = Span("")) -> Spans:
+    spans: Spans = []
+
+    def plain(chunk: str) -> None:
+        if chunk:
+            spans.append(base.styled(text=chunk))
+
+    pos = 0
+    for m in _INLINE.finditer(text):
+        plain(text[pos:m.start()])
+        pos = m.end()
+        if m.group("esc"):
+            plain(m.group("esc")[1])
+        elif m.group("code"):
+            plain(m.group("codetext").strip() or m.group("codetext"))
+        elif m.group("math"):
+            spans.extend(s.styled(underline=base.underline, strike=base.strike)
+                         for s in math_spans(m.group("math")))
+        elif m.group("link") is not None:
+            spans.extend(parse_inline(m.group("link"), base))
+        elif m.group("auto"):
+            plain(m.group("auto"))
+        elif m.group("both"):
+            spans.extend(parse_inline(m.group("bothtext"), base.styled(underline=True, wavy=True)))
+        elif m.group("bold"):
+            spans.extend(parse_inline(m.group("boldtext"), base.styled(underline=True)))
+        elif m.group("strike"):
+            spans.extend(parse_inline(m.group("striketext"), base.styled(strike=True)))
+        else:
+            spans.extend(parse_inline(m.group("ittext"), base.styled(wavy=True)))
+    plain(text[pos:])
+    return spans
+
+
+class _Parser:
+    def __init__(self, text: str) -> None:
+        text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
+        self.lines = text.split("\n")
+        self.i = 0
+        self.blocks: List[Block] = []
+        self.buffer: List[str] = []
+        self.list_indents: List[int] = []
+
+    def run(self) -> List[Block]:
+        while self.i < len(self.lines):
+            self._line(self.lines[self.i])
+        self._flush()
+        return self.blocks
+
+    def _flush(self) -> None:
+        if not self.buffer:
+            return
+        joined = ""
+        for line in self.buffer:
+            hard = line.endswith("  ") or line.endswith("\\")
+            joined += line.rstrip().rstrip("\\").strip() + ("\n" if hard else " ")
+        self.buffer = []
+        for n, part in enumerate(joined.strip().split("\n")):
+            aligned = split_alignment(part)
+            if aligned:
+                self.blocks.append(Block(Kind.PARAGRAPH, parse_inline(aligned[0]), align=aligned[1]))
+            elif part.strip():
+                self.blocks.append(Block(Kind.PARAGRAPH, parse_inline(part.strip()), indent=n == 0))
+
+    def _line(self, line: str) -> None:
+        heading, item, quote = _HEADING.match(line), _ITEM.match(line), _QUOTE.match(line)
+        if not line.strip():
+            self._blank()
+        elif _FENCE.match(line):
+            self._code(_FENCE.match(line).group(1))
+        elif _PAGE_BREAK.match(line):
+            self._add(Block(Kind.PAGE_BREAK))
+        elif heading:
+            self._add(Block(Kind.HEADING, parse_inline(heading.group(2)),
+                            level=len(heading.group(1)),
+                            align=Align.CENTER if len(heading.group(1)) == 1 else Align.LEFT))
+        elif _RULE.match(line):
+            self._add(Block(Kind.RULE))
+        elif quote and not split_alignment(line):
+            self._quote()
+        elif item:
+            self._item(item)
+        elif "|" in line and self.i + 1 < len(self.lines) and _TABLE_RULE.match(self.lines[self.i + 1]) \
+                and "|" in self.lines[self.i + 1]:
+            self._table()
+        elif split_alignment(line):
+            self._flush()
+            self.buffer.append(line)
+            self._flush()
+            self.i += 1
+        elif self.list_indents and line.startswith(" ") and not self.buffer \
+                and self.blocks and self.blocks[-1].kind is Kind.LIST_ITEM:
+            self.blocks[-1].spans += [Span(" "), *parse_inline(line.strip())]
+            self.i += 1
+        else:
+            self.list_indents = []
+            self.buffer.append(line)
+            self.i += 1
+
+    def _add(self, block: Block) -> None:
+        self._flush()
+        self.list_indents = []
+        self.blocks.append(block)
+        self.i += 1
+
+    def _blank(self) -> None:
+        self._flush()
+        self.i += 1
+        previous = self.blocks[-1].kind if self.blocks else Kind.BLANK
+        following = next((ln for ln in self.lines[self.i:] if ln.strip()), "")
+        loose_list = previous is Kind.LIST_ITEM and _ITEM.match(following)
+        # a blank line separates paragraphs; in a notebook the indent does that,
+        # so keep the gap only around structure, not between plain paragraphs
+        both_text = previous is Kind.PARAGRAPH and not _starts_block(following)
+        if previous is not Kind.BLANK and following and not loose_list and not both_text:
+            self.blocks.append(Block(Kind.BLANK))
+
+    def _code(self, fence: str) -> None:
+        self._flush()
+        self.i += 1
+        while self.i < len(self.lines) and not self.lines[self.i].strip().startswith(fence):
+            self.blocks.append(Block(Kind.CODE, [Span(self.lines[self.i])]))
+            self.i += 1
+        self.i += 1
+
+    def _quote(self) -> None:
+        self._flush()
+        parts: List[str] = []
+        level = 1
+        while self.i < len(self.lines):
+            m = _QUOTE.match(self.lines[self.i])
+            if not m:
+                break
+            level = max(level, m.group(1).count(">"))
+            parts.append(m.group(2).strip())
+            self.i += 1
+        for chunk in "\n".join(parts).split("\n\n"):
+            text = " ".join(chunk.split())
+            if text:
+                self.blocks.append(Block(Kind.QUOTE, parse_inline(text), level=level))
+
+    def _item(self, m: "re.Match[str]") -> None:
+        self._flush()
+        indent = len(m.group(1))
+        while self.list_indents and indent < self.list_indents[-1]:
+            self.list_indents.pop()
+        if not self.list_indents or indent > self.list_indents[-1]:
+            self.list_indents.append(indent)
+        task = _TASK.match(m.group(3))
+        marker = m.group(2) if m.group(2)[0].isdigit() else ""
+        self.blocks.append(Block(
+            Kind.LIST_ITEM, parse_inline(task.group(2) if task else m.group(3)),
+            level=len(self.list_indents) - 1, marker=marker,
+            checked=(task.group(1) != " ") if task else None))
+        self.i += 1
+
+    def _table(self) -> None:
+        self._flush()
+        self.list_indents = []
+        rows = [_cells(self.lines[self.i])]
+        self.i += 2
+        while self.i < len(self.lines) and "|" in self.lines[self.i] and self.lines[self.i].strip():
+            rows.append(_cells(self.lines[self.i]))
+            self.i += 1
+        width = max(len(r) for r in rows)
+        self.blocks.append(Block(Kind.TABLE, rows=[
+            [parse_inline(c) for c in r] + [[] for _ in range(width - len(r))] for r in rows]))
+
+
+def _cells(line: str) -> List[str]:
+    parts = re.split(r"(?<!\\)\|", line.strip())
+    if parts and not parts[0].strip():
+        parts = parts[1:]
+    if parts and not parts[-1].strip():
+        parts = parts[:-1]
+    return [p.replace("\\|", "|").strip() for p in parts]
+
+
+def _starts_block(line: Optional[str]) -> bool:
+    return bool(line) and any(p.match(line) for p in (_HEADING, _RULE, _FENCE, _ITEM, _QUOTE)) \
+        or bool(line and line.strip().startswith("|"))
+
+
+def parse_markdown(text: str) -> List[Block]:
+    return _Parser(text).run()

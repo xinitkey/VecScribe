@@ -1,0 +1,138 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="PlotScribe" height="92">
+  </picture>
+</p>
+
+<p align="center">Hand-written notes on a Grbl pen plotter</p>
+
+<p align="center">
+  <a href="https://github.com/xinitkey/PlotScribe/actions/workflows/tests.yml"><img src="https://github.com/xinitkey/PlotScribe/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1d46c4" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-1d46c4" alt="Python 3.10+">
+</p>
+
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
+
+<p align="center"><img src="docs/demo.gif" alt="A note is typed, the plotter is connected and writes it; the sheet on screen fills with ink" width="920"></p>
+<p align="center"><sub>The interface while a sheet is written: the plan in pencil, finished strokes in ink, the red ring is the pen. Recorded with the built-in demo plotter, sped up.</sub></p>
+
+Type Markdown, or open a Word, PDF or text file. See it on your own notebook sheet.
+Let the plotter write it.
+
+- **Looks written.** Single-line fonts, optical spacing, slant, small variations
+  between letters, Russian and Latin hyphenation.
+- **Sits on the grid.** Baselines land on the printed lines of grid or ruled
+  notebooks. Headings, lists, tables, quotes, formulas.
+- **Does not crash the carriage.** Cheap plotters have no limit switches, so every
+  program is checked before it is sent, and the first error stops the job.
+- **Shows the pen live.** The sheet on screen fills with ink as the plotter writes.
+
+| While writing | Dark theme | Calibration |
+|---|---|---|
+| ![Writing a sheet](docs/writing.jpg) | ![Dark theme](docs/dark.jpg) | ![Calibration](docs/calibration.jpg) |
+
+## Install
+
+Python 3.10 or newer.
+
+```
+pip install git+https://github.com/xinitkey/PlotScribe
+plotscribe
+```
+
+The page opens at `http://localhost:8765`. No plotter yet? Type `demo` as the port.
+
+## First run
+
+Developed on a Grbl_ESP32 1.3a plotter; other Grbl 1.1 boards speak the same
+protocol. Type the port and press Connect: `COM3`, `/dev/cu.usbserial-…`, or `socket://host:7000`. Connecting only
+reads, nothing moves. Then press **Set up** and keep a hand near the power switch.
+
+1. **Pen.** With the pen up press *Z = 0 here* and *This is up*. Step down until it
+   writes, press *This is down*. If the pen hops back up by itself, the board
+   releases its motors: press *Keep motors on*.
+2. **Axes.** Press X+ and Y+, pick where the pen went on the sheet. Measure with a
+   ruler how far the carriage really travels from its parking corner and type it in.
+   Do not trust `$130`/`$131`.
+3. **Zero.** Park the carriage at the sheet corner, pen up, *Set here*. Repeat after
+   every connect. *Trace outline* follows the sheet with the pen up.
+
+Then *Write sheet 1*. **STOP** resets the controller at once; nothing is sent after
+it until you press Unlock. *Cancel* lifts the pen and goes home.
+
+## What you can write
+
+| Source | Result |
+|---|---|
+| `# Title`, `## Part` | centred title, underlined heading |
+| `**bold**`, `*italic*`, `~~no~~` | underline, wavy line, strike |
+| `- item`, `1. item`, `- [ ] task` | lists and boxes |
+| `> quote`, `\| a \| b \|` | side bar, ruled table |
+| `$x^2 \leq \frac{a}{b}$` | formula in a line |
+| `-> text ->`, `-> text <-` | right, centred |
+| `\newpage` | next sheet |
+
+A PDF can be re-written by hand or traced as it looks. A scan has no text, so it can
+only be traced.
+
+## Fonts
+
+Bundled: Bad Script, Caveat, Neucha, Pangolin and Shantell Sans, traced to single
+lines, all under the SIL Open Font License. Add any TTF or OTF in the interface (or
+`plotscribe fonts --add file.ttf`); it stays on your computer. Stroke fonts are plain
+JSON, see [strokefont.py](src/plotscribe/fonts/strokefont.py).
+
+## Plotter on another computer
+
+`src/plotscribe/bridge.py` is one file that needs only pyserial. Copy it to the
+computer the plotter is plugged into:
+
+```
+py -m pip install pyserial
+py bridge.py --port COM3 --listen ADDRESS_OF_THIS_PC:7000
+```
+
+A plain serial-to-TCP bridge makes the pen stutter, because the controller buffers
+only 127 bytes. This one queues next to the plotter, lifts the pen if the link drops,
+and works with other Grbl senders too. It has no password: listen on a VPN address.
+
+## Command line
+
+```
+plotscribe write lecture.md --dry-run       g-code and a picture, no plotter
+plotscribe write lecture.pdf --pages 1-3 --port COM3
+plotscribe query --port COM3                read-only status and settings
+plotscribe profile --set pen.z_down=3.5
+```
+
+## How it keeps things safe
+
+- Only a short list of commands may be sent: `G0 G1 G4 G17 G21 G54 G90 G94`,
+  `M3 M5 M7 M8 M9`. No arcs, offsets, homing or `$` settings.
+- Every coordinate must be on the sheet and within the measured travel. Anything else
+  is refused, never clamped.
+- No fast moves with the pen down; every program ends with the pen up.
+- `error`, `ALARM`, a reset or silence stops the job. A failed line is never skipped:
+  it may be the one lifting the pen.
+- The page answers only to this computer, and not to other web sites.
+
+## Development
+
+```
+git clone https://github.com/xinitkey/PlotScribe && cd PlotScribe
+pip install -e ".[dev]"
+pytest
+```
+
+All tests run without hardware, against a simulator that behaves like the real board
+(down to answering CRLF with two `ok`). The layers, from pure to impure: `document`,
+`layout`, `fonts` → `geometry` → `gcode` → `device` → `studio` → `server`, `cli`.
+
+## License
+
+Code: [MIT](LICENSE). Bundled fonts: SIL OFL 1.1, texts next to the fonts.
+
+PlotScribe grew out of work on [CNCDraw](https://github.com/jiangmuran/CNCDraw) by
+jiangmuran. It contains no code or fonts from it.

@@ -1,0 +1,232 @@
+"""Local web interface."""
+
+from __future__ import annotations
+
+import json
+from importlib import resources
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from .device.grbl import ControllerError
+from .device.guard import NotReadyError
+from .document import DocumentError
+from .fonts import FontError
+from .gcode.check import UnsafeProgramError
+from .geometry import OutOfBoundsError
+from .layout.sheets import SheetError
+from .layout.typeface import TypefaceError
+from .notes import Note
+from .preferences import PreferencesError
+from .profile import ProfileError
+from .studio import Studio, StudioError, report_dict
+
+MAX_UPLOAD = 64 * 1024 * 1024
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+
+# expected refusals: the message is for the person, the code for the interface
+REFUSALS = (ControllerError, DocumentError, FontError, NotReadyError, OutOfBoundsError,
+            PreferencesError, ProfileError, SheetError, StudioError, TypefaceError,
+            UnsafeProgramError)
+
+
+class NoteRequest(BaseModel):
+    text: str
+    format: str = "markdown"
+    font: Optional[str] = None
+    sheet: str = "notebook"
+    overrides: Dict[str, Any] = {}
+    style: Dict[str, Any] = {}
+
+
+class ProgramRequest(BaseModel):
+    strokes: List[List[float]]          # x, y, x, y, ... in millimetres
+    width: float = Field(gt=0, le=1000)
+    height: float = Field(gt=0, le=1000)
+    optimize: bool = True
+
+
+class ConnectRequest(BaseModel):
+    port: str
+    baudrate: int = 115200
+
+
+class CommandRequest(BaseModel):
+    action: str
+    dx: float = 0.0
+    dy: float = 0.0
+    dz: float = 0.0
+    mechanism: str = "z"
+    direction: str = ""
+    value: float = 0.0
+
+
+class DrawRequest(BaseModel):
+    gcode: str
+    label: str = ""
+
+
+class OutlineRequest(BaseModel):
+    width: float = Field(gt=0, le=1000)
+    height: float = Field(gt=0, le=1000)
+
+
+def note_dict(note: Note) -> Dict[str, Any]:
+    s = note.spec
+    return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
+                       for sheet in note.sheets],
+            "missing": note.missing, "width": s.width, "height": s.height, "reach": note.reach,
+            "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
+
+
+def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOSTS) -> FastAPI:
+    """hosts: names the interface may be opened under; empty allows any."""
+    st = studio or Studio()
+    app = FastAPI(title="PlotScribe", docs_url="/api/docs", openapi_url="/api/openapi.json",
+                  redoc_url=None)
+    app.state.studio = st
+
+    @app.middleware("http")
+    async def same_site_only(request: Request, call_next):
+        """A web page open in the same browser must not drive the plotter.
+
+        Checking the Host header defeats DNS rebinding, checking Origin defeats
+        forms and scripts of other sites.
+        """
+        host = request.headers.get("host", "")
+        if hosts and (urlsplit("//" + host).hostname or "") not in {h.strip("[]") for h in hosts}:
+            return JSONResponse({"error": f"unexpected host {host!r}", "code": "host"}, 403)
+        origin = request.headers.get("origin")
+        if origin and request.method not in ("GET", "HEAD") and urlsplit(origin).netloc != host:
+            return JSONResponse({"error": "cross-site request refused", "code": "origin"}, 403)
+        return await call_next(request)
+
+    async def refuse(request: Request, exc: Exception) -> JSONResponse:
+        code = getattr(exc, "code", None) or type(exc).__name__
+        return JSONResponse({"error": str(exc), "code": code}, 400)
+
+    for kind in REFUSALS:
+        app.add_exception_handler(kind, refuse)
+
+    async def upload(file: UploadFile) -> bytes:
+        data = await file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise StudioError("the file is too large")
+        return data
+
+    # -- notes ------------------------------------------------------------------ #
+    @app.get("/api/presets")
+    def presets():
+        return st.presets()
+
+    @app.get("/api/preferences")
+    def preferences():
+        return st.preferences.get()
+
+    @app.patch("/api/preferences")
+    def update_preferences(patch: Dict[str, Any]):
+        return st.preferences.update(patch)
+
+    @app.post("/api/note")
+    def note(r: NoteRequest):
+        return note_dict(st.note_text(r.text, r.format, r.font, r.sheet, r.overrides, r.style))
+
+    @app.post("/api/note/file")
+    async def note_file(file: UploadFile = File(...), options: str = Form("{}")):
+        try:
+            o = json.loads(options)
+            if not isinstance(o, dict):
+                raise ValueError("expected an object")
+        except ValueError as e:
+            raise StudioError(f"bad options: {e}") from None
+        data = await upload(file)
+        # tracing a PDF page takes seconds; keep the event loop free
+        return note_dict(await run_in_threadpool(
+            st.note_file, data, file.filename or "", o.get("font"), o.get("sheet", "notebook"),
+            o.get("overrides"), o.get("style"), str(o.get("pages", "")), bool(o.get("trace"))))
+
+    @app.post("/api/program")
+    def program(r: ProgramRequest):
+        if any(len(s) % 2 or not s for s in r.strokes):
+            raise StudioError("a stroke must hold x, y pairs")
+        strokes = [list(zip(s[::2], s[1::2])) for s in r.strokes]
+        p = st.program(strokes, r.width, r.height, r.optimize)
+        return {"gcode": p.gcode, "report": report_dict(p.report),
+                "ink": st.ink(p.gcode, r.width, r.height)}
+
+    # -- fonts ------------------------------------------------------------------- #
+    @app.get("/api/fonts")
+    def fonts():
+        return [vars(f) for f in st.fonts.list()]
+
+    @app.post("/api/fonts")
+    async def add_font(file: UploadFile = File(...), name: str = Form(""), chars: str = Form("")):
+        data = await upload(file)
+        return vars(await run_in_threadpool(st.fonts.add_ttf, data, file.filename or "", name, chars))
+
+    @app.delete("/api/fonts/{font_id}")
+    def remove_font(font_id: str):
+        st.fonts.remove(font_id)
+        return {"ok": True}
+
+    # -- plotter ------------------------------------------------------------------ #
+    @app.get("/api/profile")
+    def profile():
+        return st.profiles.get().to_dict()
+
+    @app.patch("/api/profile")
+    def update_profile(patch: Dict[str, Any]):
+        return st.update_profile(patch)
+
+    @app.get("/api/ports")
+    def ports():
+        return st.ports()
+
+    @app.get("/api/status")
+    def status():
+        return {**st.status(), "job": st.job_status().to_dict()}
+
+    @app.post("/api/connect")
+    def connect(r: ConnectRequest):
+        return st.connect(r.port, r.baudrate)
+
+    @app.post("/api/disconnect")
+    def disconnect():
+        return st.disconnect()
+
+    @app.post("/api/command")
+    def command(r: CommandRequest):
+        st.command(**r.model_dump())
+        return {"ok": True}
+
+    @app.post("/api/draw")
+    def draw(r: DrawRequest):
+        return st.draw(r.gcode, r.label).to_dict()
+
+    @app.post("/api/outline")
+    def outline(r: OutlineRequest):
+        return st.trace_outline(r.width, r.height).to_dict()
+
+    @app.post("/api/job/{action}")
+    def job(action: str):
+        if action not in ("pause", "resume", "cancel"):
+            raise StudioError(f"unknown action: {action}")
+        return st.job_control(action).to_dict()
+
+    web = Path(str(resources.files("plotscribe") / "web"))
+    app.mount("/", StaticFiles(directory=web, html=True), name="web")
+    return app
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765, allowed: Sequence[str] = ()) -> None:
+    import uvicorn
+    hosts: List[str] = [*LOCAL_HOSTS, *allowed]
+    if host not in hosts and host not in ("0.0.0.0", "::"):
+        hosts.append(host)
+    uvicorn.run(create_app(hosts=hosts), host=host, port=port, log_level="warning")

@@ -1,0 +1,495 @@
+"""Lay note blocks out on notebook sheets.
+
+Baselines sit on the printed grid, words wrap (with hyphenation), and every
+letter or line becomes one mark: a list of strokes in page millimetres.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field, replace
+from typing import List, Optional, Sequence, Tuple
+
+from ..document.model import Align, Block, Kind, Span
+from ..fonts.strokefont import StrokeFont
+from .hyphenation import break_points
+from .sheets import HandStyle, SheetSpec
+from .typeface import EXPANSIONS, SUBSCRIPTS, SUPERSCRIPTS, GlyphShape, Typeface, kern
+
+SCRIPT_SCALE = 0.6
+HEADING_SCALE = {1: 1.2, 2: 1.1}
+_DASHES = {"—", "–", "-", "―"}
+_BREAK_AFTER = {"-", "/", "—", "–"}
+_MAX_PAGES = 200
+
+
+@dataclass(frozen=True)
+class Letter:
+    ch: str
+    span: Span
+    shape: Optional[GlyphShape]     # None: a space inside an unbreakable word
+    scale: float                    # relative to the x-height
+    raise_by: float = 0.0           # up, in x-heights
+
+    @property
+    def is_space(self) -> bool:
+        return self.shape is None
+
+
+Word = List[Letter]
+Point = Tuple[float, float]
+Mark = List[List[Point]]        # strokes of one letter, or one ruled line
+
+
+@dataclass
+class NotePage:
+    marks: List[Mark] = field(default_factory=list)
+
+    @property
+    def strokes(self) -> Mark:
+        return [stroke for mark in self.marks for stroke in mark]
+
+
+@dataclass
+class NoteResult:
+    pages: List[NotePage]
+    missing: List[str]
+
+
+class NotebookLayout:
+    def __init__(self, sheet: SheetSpec, face: Typeface, style: HandStyle) -> None:
+        self.sheet = sheet
+        self.face = face
+        self.style = style
+        self._rnd = random.Random(style.seed)
+        self._tan = math.tan(math.radians(style.slant))
+        self.pages: List[NotePage] = []
+        self._y = 0.0               # baseline of the last written line
+        self._new_page()
+
+    # -- public ------------------------------------------------------------- #
+    def layout(self, blocks: Sequence[Block]) -> NoteResult:
+        blocks = self._without_first_indent(blocks)
+        for i, block in enumerate(blocks):
+            if block.kind is Kind.BLANK and i and blocks[i - 1].kind is Kind.HEADING \
+                    and blocks[i - 1].level > 1:
+                continue            # a sub-heading stays with its text
+            following = next((b.kind for b in blocks[i + 1:] if b.kind is not Kind.BLANK), None)
+            self._block(block, following)
+        while len(self.pages) > 1 and not self.pages[-1].marks:
+            self.pages.pop()
+        return NoteResult(self.pages, sorted(self.face.missing))
+
+    def _without_first_indent(self, blocks: Sequence[Block]) -> Sequence[Block]:
+        """Starting from zero, the first line starts at zero too."""
+        if not self.sheet.from_zero:
+            return blocks
+        first = next((i for i, b in enumerate(blocks) if b.kind is not Kind.BLANK), None)
+        if first is None:
+            return blocks
+        return [replace(b, indent=False) if i == first else b for i, b in enumerate(blocks)]
+
+    # -- page geometry ------------------------------------------------------- #
+    @property
+    def _xh(self) -> float:
+        return self.style.x_height
+
+    # Slanted letters lean over the right margin and descenders hang below the
+    # last line; where the plotter's reach ends there, leave room for them.
+    def _left(self) -> float:
+        lean = 0.15 * self._xh if self.sheet.from_zero else 0.0
+        return self.sheet.margins(len(self.pages) - 1)[0] + lean
+
+    def _right(self) -> float:
+        lean = 0.6 * self._xh if self.sheet.min_right else 0.0
+        margin = max(self.sheet.margins(len(self.pages) - 1)[1], self.sheet.min_right + lean)
+        return self.sheet.width - margin
+
+    @property
+    def _bottom(self) -> float:
+        hang = 1.1 * self._xh if self.sheet.min_bottom else 0.0
+        return self.sheet.height - max(self.sheet.bottom, self.sheet.min_bottom + hang)
+
+    def _snap(self, y: float) -> float:
+        """The first printed line at or below y."""
+        cell = self.sheet.cell
+        if cell <= 0:
+            return y
+        return self.sheet.grid_y + math.ceil((y - self.sheet.grid_y) / cell - 1e-6) * cell
+
+    def _new_page(self) -> None:
+        if len(self.pages) >= _MAX_PAGES:
+            raise ValueError(f"the note is longer than {_MAX_PAGES} pages")
+        self.pages.append(NotePage())
+        first = self._snap(self.sheet.top_edge + min(self.sheet.line_step, 1.8 * self._xh))
+        self._y = first - self.sheet.line_step
+
+    def _page_is_fresh(self) -> bool:
+        return not self.pages[-1].marks
+
+    def _advance(self, lines: float = 1.0) -> None:
+        self._y = self._snap(self._y + self.sheet.line_step * lines)
+        if self._y > self._bottom + 1e-6:
+            self._new_page()
+            self._y = self._snap(self._y + self.sheet.line_step)
+
+    def _first_line_drop(self, words: Sequence[Word]) -> float:
+        """How far the page's first line must go down so its tall letters fit.
+
+        Usually a fraction of a millimetre (a heading, "Й"): that one line then
+        sits just below the printed line and the next ones are on the grid.
+        """
+        if not self._page_is_fresh():
+            return 0.0
+        ascent = max((self._ascent(c) for w in words for c in w if c.shape), default=0.0)
+        ascent *= 1 + 0.08 * self.style.jitter      # taller, tilted or raised by chance
+        return max(0.0, self.sheet.min_top + ascent - self._y)
+
+    def _ascent(self, letter: Letter) -> float:
+        top = -min(y for s in letter.shape.strokes for _, y in s)
+        return (top * letter.scale + letter.raise_by) * self._xh
+
+    def _lines_left(self) -> int:
+        return int((self._bottom - self._y + 1e-6) / self.sheet.line_step)
+
+    # -- blocks --------------------------------------------------------------- #
+    def _block(self, b: Block, following: Optional[Kind]) -> None:
+        if b.kind is Kind.PAGE_BREAK:
+            if not self._page_is_fresh():
+                self._new_page()
+        elif b.kind is Kind.BLANK:
+            if not self._page_is_fresh() and self._lines_left() > 1:
+                self._y = self._snap(self._y + self.sheet.line_step)
+        elif b.kind is Kind.HEADING:
+            self._heading(b, following)
+        elif b.kind is Kind.LIST_ITEM:
+            self._list_item(b)
+        elif b.kind is Kind.QUOTE:
+            self._quote(b)
+        elif b.kind is Kind.CODE:
+            self._code(b)
+        elif b.kind is Kind.RULE:
+            self._advance()
+            self._line([(self._left(), self._y - self._xh / 2), (self._right(), self._y - self._xh / 2)])
+        elif b.kind is Kind.TABLE:
+            self._table(b)
+        else:
+            self._paragraph(b.spans, align=b.align, indent=self.style.indent if b.indent else 0.0)
+
+    def _heading(self, b: Block, following: Optional[Kind]) -> None:
+        if following and self._lines_left() < 2 and not self._page_is_fresh():
+            self._new_page()        # never leave a heading alone at the bottom
+        spans = [s.styled(underline=True) for s in b.spans] if b.level != 1 else b.spans
+        self._paragraph(spans, align=b.align, scale=HEADING_SCALE.get(b.level, 1.0))
+
+    def _list_item(self, b: Block) -> None:
+        unit = self.sheet.cell or 5.0
+        if b.checked is not None:
+            marker = "☑" if b.checked else "☐"
+        else:
+            marker = b.marker or ("•" if b.level % 2 == 0 else "-")
+        letters = self._letters(marker, Span(""), 1.0)
+        need = self._width(letters) + self._xh * 0.9
+        offset = unit * (2 * b.level)
+        hang = max(2 * unit if b.marker else unit, math.ceil(need / unit) * unit)
+        self._paragraph(b.spans, left=offset + hang, marker=(letters, offset))
+
+    def _quote(self, b: Block) -> None:
+        unit = self.sheet.cell or 5.0
+        bar = self._left() + unit * (b.level - 0.5)
+        page, top = len(self.pages) - 1, self._y + self.sheet.line_step - 1.5 * self._xh
+        self._paragraph(b.spans, left=unit * (b.level + 0.4))
+        if len(self.pages) - 1 == page:
+            self._line([(bar, top), (bar, self._y + 0.4 * self._xh)])
+
+    def _code(self, b: Block) -> None:
+        """Keep the author's spacing: every character gets the same room."""
+        pitch = self._xh * 1.25
+        room = max(1, int((self._right() - self._left()) / pitch))
+        text = b.text.expandtabs(4)
+        for start in range(0, max(len(text), 1), room):
+            self._advance()
+            x = self._left()
+            for ch in text[start:start + room]:
+                for letter in ([] if ch == " " else self._letters(ch, Span(""), 1.0)):
+                    if letter.shape:
+                        k = min(1.0, 1.1 / letter.shape.width) if letter.shape.width else 1.0
+                        self._draw(replace(letter, scale=letter.scale * k), x, self._y)
+                x += pitch
+
+    # -- paragraphs ------------------------------------------------------------ #
+    def _paragraph(self, spans: Sequence[Span], align: Align = Align.LEFT, indent: float = 0.0,
+                   left: float = 0.0, scale: float = 1.0,
+                   marker: Optional[Tuple[Word, float]] = None) -> None:
+        words = self._words(spans, scale)
+        first = True
+        while words or (first and marker):
+            self._advance()
+            x0 = self._left() + left + (indent if first else 0.0)
+            line, words = self._fill(words, self._right() - x0)
+            drop = self._first_line_drop(line)
+            self._y += drop
+            if first and marker:
+                self._write_line([marker[0]], self._left() + marker[1])
+            width = self._line_width(line)
+            slack = self._right() - x0 - width
+            if align is Align.CENTER:
+                x0 = self._left() + left + max(0.0, (self._right() - self._left() - left - width) / 2)
+            elif align is Align.RIGHT:
+                x0 += max(0.0, slack)
+            self._write_line(line, x0)
+            if drop < 0.3 * self.sheet.line_step:
+                self._y -= drop     # the next line is back on the grid
+            first = False
+
+    def _words(self, spans: Sequence[Span], scale: float) -> List[Word]:
+        words: List[Word] = []
+        current: Word = []
+        for span in spans:
+            for ch in span.text:
+                if ch in " \n  　":
+                    if current:
+                        words.append(current)
+                        current = []
+                elif ch == " ":
+                    current.append(Letter(" ", span, None, scale))
+                else:
+                    current.extend(self._letters(ch, span, scale))
+        if current:
+            words.append(current)
+        return self._bind_dashes(words)
+
+    @staticmethod
+    def _bind_dashes(words: List[Word]) -> List[Word]:
+        """A dash never starts a line: glue it to the word before it."""
+        out: List[Word] = []
+        for w in words:
+            if out and len(w) == 1 and w[0].ch in _DASHES:
+                out[-1] = out[-1] + [Letter(" ", w[0].span, None, w[0].scale)] + w
+            else:
+                out.append(w)
+        return out
+
+    def _letters(self, text: str, span: Span, scale: float) -> Word:
+        out: Word = []
+        for ch in "".join(EXPANSIONS.get(c, c) for c in text):
+            shift = span.shift
+            if ch in SUPERSCRIPTS:
+                ch, shift = SUPERSCRIPTS[ch], 1
+            elif ch in SUBSCRIPTS:
+                ch, shift = SUBSCRIPTS[ch], -1
+            if ch == " ":
+                out.append(Letter(" ", span, None, scale))
+                continue
+            shape = self.face.glyph(ch)
+            if shape:
+                k = SCRIPT_SCALE if shift else 1.0
+                out.append(Letter(ch, span, shape, scale * k,
+                                  {1: 0.75, -1: -0.35}.get(shift, 0.0)))
+        return out
+
+    # -- measuring ---------------------------------------------------------------- #
+    def _letter_width(self, letter: Letter) -> float:
+        if letter.shape is None:
+            return self.style.word_gap * 0.8 * letter.scale * self._xh
+        return letter.shape.width * letter.scale * self._xh
+
+    def _gap(self, a: Letter, b: Letter) -> float:
+        """Space between two neighbouring letters of a word."""
+        gap = self.style.letter_gap
+        if a.shape and b.shape and a.scale == b.scale and a.raise_by == b.raise_by:
+            gap -= kern(a.shape, b.shape)
+        return gap * a.scale * self._xh
+
+    def _width(self, word: Word) -> float:
+        return sum(map(self._letter_width, word)) + sum(map(self._gap, word, word[1:]))
+
+    def _word_gap(self, word: Word) -> float:
+        return self.style.word_gap * self._xh * (word[0].scale if word else 1.0)
+
+    def _line_width(self, line: Sequence[Word]) -> float:
+        return sum(self._width(w) for w in line) + sum(self._word_gap(w) for w in line[1:])
+
+    # -- breaking ------------------------------------------------------------------ #
+    def _fill(self, words: List[Word], room: float) -> Tuple[List[Word], List[Word]]:
+        """Take as many words as fit; returns (line, rest)."""
+        line: List[Word] = []
+        used = 0.0
+        for i, word in enumerate(words):
+            gap = self._word_gap(word) if line else 0.0
+            width = self._width(word)
+            if used + gap + width <= room + 1e-6:
+                line.append(word)
+                used += gap + width
+                continue
+            head, tail = self._split(word, room - used - gap, force=not line)
+            if head:
+                return line + [head], [tail] + words[i + 1:]
+            return line, words[i:]
+        return line, []
+
+    def _split(self, word: Word, room: float, force: bool) -> Tuple[Word, Word]:
+        """Longest part of the word that fits; force: split anywhere if needed."""
+        text = "".join(c.ch for c in word)
+        points = [(i + 1, False) for i, c in enumerate(text[:-1])
+                  if c in _BREAK_AFTER or word[i].is_space]
+        if self.style.hyphenate:
+            points += [(i, True) for i in break_points(text)]
+        for i, hyphen in sorted(points, reverse=True):
+            head = self._with_hyphen(word[:i]) if hyphen else word[:i]
+            if head and self._width(head) <= room + 1e-6:
+                return head, word[i:]
+        if force:
+            for i in range(len(word) - 1, 0, -1):
+                if self._width(word[:i]) <= room:
+                    return word[:i], word[i:]
+            return word[:1], word[1:]   # a letter wider than the sheet: overflow once
+        return [], word
+
+    def _with_hyphen(self, head: Word) -> Word:
+        return head + self._letters("-", head[-1].span.styled(shift=0), head[-1].scale)
+
+    # -- drawing --------------------------------------------------------------------- #
+    def _write_line(self, words: Sequence[Word], x: float) -> None:
+        j = self.style.jitter
+        drift = self._rnd.uniform(-0.0025, 0.0025) * j
+        x_start = x
+        runs: List[Tuple[str, float, float]] = []    # decoration, x0, x1
+        for n, word in enumerate(words):
+            if n:
+                gap = self._word_gap(word) * (1 + self._rnd.uniform(-0.12, 0.0) * j)
+                self._extend_run(runs, words[n - 1], word, x, x + gap)
+                x += gap
+            for k, letter in enumerate(word):
+                width = self._letter_width(letter)
+                y = self._y + (x - x_start) * drift
+                if not letter.is_space:
+                    self._draw(letter, x, y)
+                for name in ("underline", "wavy", "strike"):
+                    if getattr(letter.span, name):
+                        self._add_run(runs, name, x, x + width, 0.6 * self._xh * letter.scale)
+                x += width + (self._gap(letter, word[k + 1]) if k < len(word) - 1 else 0.0)
+        for name, a, b in runs:
+            self._decorate(name, a, b)
+
+    @staticmethod
+    def _add_run(runs: List[Tuple[str, float, float]], name: str, a: float, b: float, tol: float) -> None:
+        for i in range(len(runs) - 1, -1, -1):
+            if runs[i][0] == name:
+                if a - runs[i][2] <= tol + 1e-6:
+                    runs[i] = (name, runs[i][1], b)
+                    return
+                break
+        runs.append((name, a, b))
+
+    def _extend_run(self, runs: List[Tuple[str, float, float]], prev: Word, word: Word,
+                    a: float, b: float) -> None:
+        """Carry a decoration across the space between two decorated words."""
+        for name in ("underline", "wavy", "strike"):
+            if getattr(prev[-1].span, name) and getattr(word[0].span, name):
+                self._add_run(runs, name, a, b, 1e-3)
+
+    def _decorate(self, name: str, a: float, b: float) -> None:
+        if name == "strike":
+            return self._line([(a, self._y - 0.45 * self._xh), (b, self._y - 0.45 * self._xh)])
+        y = self._y + 0.38 * self._xh
+        if name == "underline":
+            return self._line([(a, y), (b, y)])
+        period = 1.1 * self._xh
+        n = max(4, int((b - a) / period * 8))
+        amp = 0.14 * self._xh
+        self._line([(a + (b - a) * i / n, y + amp * math.sin(2 * math.pi * (b - a) * i / n / period))
+                    for i in range(n + 1)])
+
+    def _draw(self, letter: Letter, x: float, y: float) -> None:
+        assert letter.shape is not None
+        j = self.style.jitter
+        size = letter.scale * self._xh * (1 + self._rnd.uniform(-0.035, 0.035) * j)
+        angle = math.radians(self._rnd.uniform(-1.6, 1.6) * j)
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        dy = self._rnd.uniform(-0.04, 0.04) * j * self._xh - letter.raise_by * self._xh
+        mark: Mark = []
+        for stroke in letter.shape.strokes:
+            points = []
+            for px, py in stroke:
+                sx, sy = (px - py * self._tan) * size, py * size
+                points.append(self._on_sheet((x + sx * cos_a - sy * sin_a,
+                                              y + dy + sx * sin_a + sy * cos_a)))
+            mark.append(points)
+        self.pages[-1].marks.append(mark)
+
+    def _on_sheet(self, p: Tuple[float, float]) -> Tuple[float, float]:
+        """Jitter and slant may push a margin letter over the very edge."""
+        s = self.sheet
+        return (min(max(p[0], s.min_left), s.width - s.min_right),
+                min(max(p[1], s.min_top), s.height - s.min_bottom))
+
+    def _line(self, points: Sequence[Tuple[float, float]]) -> None:
+        self.pages[-1].marks.append([[self._on_sheet(p) for p in points]])
+
+    # -- tables ---------------------------------------------------------------------- #
+    def _table(self, b: Block) -> None:
+        if not b.rows or not b.rows[0]:
+            return
+        pad = 0.6 * self._xh
+        cells = [[self._words(c, 1.0) for c in row] for row in b.rows]
+        widths = self._column_widths(cells, pad)
+        step = self.sheet.line_step
+        top = self._table_top()
+        for row in cells:
+            lines = [self._wrap(words, w - 2 * pad) for words, w in zip(row, widths)]
+            height = step * max(1, max(len(c) for c in lines))
+            if top + height > self._bottom + 1e-6 and not self._page_is_fresh():
+                self._new_page()
+                top = self._table_top()
+            x = self._left()
+            for cell, w in zip(lines, widths):
+                for n, line in enumerate(cell):
+                    self._y = top + (n + 0.72) * step
+                    self._write_line(line, x + pad)
+                x += w
+            self._grid_row(top, height, widths)
+            top += height
+            self._y = top - 0.28 * step
+        self._y = self._snap(top + 0.7 * step) - step
+
+    def _table_top(self) -> float:
+        fresh = self._page_is_fresh()
+        return self._snap(self.sheet.top_edge if fresh else self._y + 0.45 * self.sheet.line_step)
+
+    def _column_widths(self, cells: List[List[List[Word]]], pad: float) -> List[float]:
+        room = self._right() - self._left()
+        columns = list(zip(*cells))
+        natural = [max((self._line_width(c) for c in col), default=0.0) + 2 * pad for col in columns]
+        least = [max((self._width(w) for c in col for w in c), default=0.0) + 2 * pad for col in columns]
+        natural = [max(n, 3 * self._xh) for n in natural]
+        if sum(natural) <= room:
+            unit = self.sheet.cell
+            rounded = [math.ceil(n / unit) * unit for n in natural] if unit else natural
+            return rounded if sum(rounded) <= room else natural
+        if sum(least) >= room:
+            return [room * n / sum(natural) for n in natural]
+        extra = (room - sum(least)) / max(sum(n - m for n, m in zip(natural, least)), 1e-9)
+        return [m + (n - m) * extra for n, m in zip(natural, least)]
+
+    def _wrap(self, words: List[Word], room: float) -> List[List[Word]]:
+        out: List[List[Word]] = []
+        while words:
+            line, words = self._fill(words, max(room, self._xh))
+            out.append(line)
+        return out or [[]]
+
+    def _grid_row(self, top: float, height: float, widths: Sequence[float]) -> None:
+        x0, x1 = self._left(), self._left() + sum(widths)
+        self._line([(x0, top), (x1, top)])
+        self._line([(x0, top + height), (x1, top + height)])
+        x = x0
+        for w in [0.0, *widths]:
+            x += w
+            self._line([(x, top), (x, top + height)])
+
+
+def layout_note(blocks: Sequence[Block], sheet: SheetSpec, fonts: Sequence[StrokeFont],
+                style: HandStyle) -> NoteResult:
+    return NotebookLayout(sheet, Typeface(fonts), style).layout(blocks)

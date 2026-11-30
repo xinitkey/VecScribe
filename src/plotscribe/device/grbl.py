@@ -1,0 +1,414 @@
+"""Grbl controller: acknowledgements, status and character-counting streaming.
+
+Two facts shape this class.  Grbl answers every line strictly in order with
+"ok" or "error:N", so a queue of unanswered lines always tells which line a
+reply belongs to.  And it treats CR and LF as separate line ends, answering
+CRLF with two "ok", so lines must end with a single LF.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any, Callable, Deque, Dict, List, Optional
+
+from ..gcode.check import clean_lines
+from .grbl_codes import explain
+from .link import Link
+from .transport import is_network_url
+
+_SETTING = re.compile(r"^\$(\d+)=([-\d.]+)")
+_VECTOR = re.compile(r"^\[(G5[4-9]|G28|G30|G92):([-\d.,]+)\]")
+_BRIDGE = re.compile(r"^\[PLOTSCRIBE:bridge v=\d+ rx=(\d+)\]")
+_WAITING = {"Hold", "Door", "Home"}     # states in which nothing is acknowledged
+
+Progress = Callable[[int, int], None]
+
+
+class ControllerError(RuntimeError):
+    """The controller did not answer, or refused."""
+
+
+@dataclass
+class StreamResult:
+    sent: int
+    total: int
+    cancelled: bool = False
+    error: Optional[str] = None
+
+
+class _Pending:
+    """A line on the wire that has not been acknowledged yet."""
+
+    __slots__ = ("text", "done", "error")
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.done = False
+        self.error: Optional[str] = None
+
+    @property
+    def cost(self) -> int:
+        return len(self.text) + 1
+
+
+class GrblController:
+    POLL_INTERVAL = 0.5
+    CONNECT_TIMEOUT = 6.0     # an ESP32 that was reset by the open needs ~2 s
+    LINK_TIMEOUT = 10.0       # silence while streaming: the link is dead
+    STALL_TIMEOUT = 8.0       # idle but lines unacknowledged: bytes were lost
+
+    def __init__(self, rx_budget: int = 100) -> None:
+        self._rx_budget = rx_budget
+        self.link = Link(self._on_line, self._on_lost)
+        self._cond = threading.Condition()          # guards _queue and _fault
+        self._queue: Deque[_Pending] = deque()
+        self._fault: Optional[str] = None           # alarm, reset or lost link
+        self._sender = threading.RLock()            # one sender at a time
+        self._status_seen = threading.Event()
+        self._flushed = threading.Event()
+        self._stop_polling = threading.Event()
+        self._network = False
+        self._busy = False
+        self._needs_flush = False                   # the bridge dropped lines
+        self._connected = False
+        self.halted = False                         # emergency stop: send nothing until unlocked
+        self._forget()
+
+    def _forget(self) -> None:
+        self.version = ""
+        self.settings: Dict[int, float] = {}
+        self.offsets: Dict[str, List[float]] = {}
+        self.state: Dict[str, Any] = {}             # parsed status report
+        self.bridge_rx: Optional[int] = None        # set by a buffering bridge
+        self.reset_count = 0
+        self.last_message = ""
+
+    # -- connection -------------------------------------------------------- #
+    @property
+    def connected(self) -> bool:
+        return self._connected and self.link.is_open
+
+    def connect(self, url: str, baudrate: int = 115200) -> None:
+        """Open the port and talk to the controller; reads only, moves nothing."""
+        self._forget()
+        self._network = is_network_url(url)
+        self._busy = self._needs_flush = self.halted = False
+        with self._cond:
+            self._queue.clear()
+            self._fault = None
+        try:
+            self.link.open(url, baudrate)
+        except OSError as e:
+            raise ControllerError(str(e)) from None
+        try:
+            self._introduce()
+        except ControllerError:
+            self.link.close()
+            raise
+        self._connected = True
+        self._stop_polling = threading.Event()
+        threading.Thread(target=self._poll, args=(self._stop_polling,), name="plotter-status",
+                         daemon=True).start()
+
+    def close(self) -> None:
+        self._connected = False
+        self._stop_polling.set()
+        self.link.close()
+        self._fail_all("disconnected")
+
+    def _introduce(self) -> None:
+        self.link.write(b"\n")          # finish a line another client left half-sent
+        self._await_status()
+        self._await_quiet()
+        self.reset_count = 0
+        if self._network:               # a plain comment for anything but our bridge
+            self.run(";plotscribe:hello")
+        for query in ("$I", "$$", "$#"):
+            self.run(query)
+
+    def _await_status(self) -> None:
+        self._status_seen.clear()
+        deadline = time.monotonic() + self.CONNECT_TIMEOUT
+        while time.monotonic() < deadline and self.link.is_open and not self._busy:
+            self.link.write(b"?")
+            if self._status_seen.wait(0.5):
+                return
+        if self._busy:
+            raise ControllerError("another client is connected to the bridge")
+        if self._network:
+            raise ControllerError("connected to the bridge, but the plotter does not answer: "
+                                  "another client holds the bridge, other software holds the "
+                                  "serial port, or the plotter is off")
+        raise ControllerError("the plotter does not answer: check the power, the cable and the "
+                              "baud rate")
+
+    def _await_quiet(self) -> None:
+        """Let stray replies (boot log, another client's answers) run out."""
+        quiet = 0.6 if self._network else 0.2   # longer than the link's round trip
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline and time.monotonic() - self.link.last_rx < quiet:
+            time.sleep(0.05)
+
+    def _poll(self, stop: threading.Event) -> None:
+        while not stop.wait(self.POLL_INTERVAL) and self.connected:
+            self.link.write(b"?")       # a real-time byte: no line end, no "ok"
+
+    # -- receiving --------------------------------------------------------- #
+    def _on_line(self, line: str) -> None:
+        low = line.lower()
+        if line.startswith("<") and line.endswith(">"):
+            self.state = self._parse_status(line)
+            self._status_seen.set()
+        elif low.startswith("ok"):
+            self._acknowledge(None)
+        elif low.startswith("error"):
+            self._needs_flush = bool(self.bridge_rx)
+            self.last_message = explain(line)
+            self._acknowledge(self.last_message)
+        elif low.startswith("alarm"):
+            self._on_fault(explain(line))
+        elif line.startswith("Grbl "):
+            self.reset_count += 1
+            if self._connected:
+                self._on_fault("the controller was reset")
+        elif line.startswith("["):
+            self._on_bracket(line)
+        else:
+            m = _SETTING.match(line)
+            if m:
+                self.settings[int(m.group(1))] = float(m.group(2))
+
+    def _on_bracket(self, line: str) -> None:
+        bridge, vector = _BRIDGE.match(line), _VECTOR.match(line)
+        if bridge:
+            self.bridge_rx = int(bridge.group(1))
+        elif line == "[PLOTSCRIBE:busy]":
+            self._busy = True
+        elif line == "[PLOTSCRIBE:flushed]":
+            self._flushed.set()
+        elif vector:
+            self.offsets[vector.group(1)] = [float(v) for v in vector.group(2).split(",")]
+        elif line.startswith("[VER:"):
+            self.version = line[5:-1].rstrip(":")
+        elif line.startswith("[MSG:"):
+            self.last_message = line[5:-1]
+
+    def _parse_status(self, line: str) -> Dict[str, Any]:
+        """<Idle|MPos:1.0,2.0,0.0|WCO:...> -> state, mpos, wco, wpos."""
+        name, *fields = line[1:-1].split("|")
+        out: Dict[str, Any] = {"state": name.split(":")[0]}
+        if "wco" in self.state:         # sent only every few reports
+            out["wco"] = self.state["wco"]
+        for f in fields:
+            key, _, value = f.partition(":")
+            if key in ("MPos", "WPos", "WCO"):
+                try:
+                    out[key.lower()] = [float(v) for v in value.split(",")]
+                except ValueError:
+                    continue
+        if "mpos" in out and "wco" in out:
+            out["wpos"] = [round(m - w, 3) for m, w in zip(out["mpos"], out["wco"])]
+        return out
+
+    def _on_lost(self, reason: str) -> None:
+        self._connected = False
+        self._on_fault(f"connection lost: {reason}")
+
+    def _on_fault(self, reason: str) -> None:
+        self._needs_flush = bool(self.bridge_rx)
+        self.last_message = reason
+        with self._cond:
+            self._fault = self._fault or reason
+            self._fail_all(reason)
+
+    def _acknowledge(self, error: Optional[str]) -> None:
+        with self._cond:
+            if self._queue:
+                item = self._queue.popleft()
+                item.error, item.done = error, True
+                self._cond.notify_all()
+
+    def _fail_all(self, reason: str) -> None:
+        with self._cond:
+            while self._queue:
+                item = self._queue.popleft()
+                item.error, item.done = reason, True
+            self._cond.notify_all()
+
+    # -- sending ------------------------------------------------------------ #
+    @property
+    def rx_budget(self) -> int:
+        return self.bridge_rx or self._rx_budget
+
+    def _post(self, line: str) -> Optional[_Pending]:
+        item = _Pending(line)
+        with self._cond:                # queue order must equal wire order
+            if self.halted:
+                return None
+            self._queue.append(item)
+            if self.link.write(line.encode("ascii", "replace") + b"\n"):
+                return item
+            if item in self._queue:
+                self._queue.remove(item)
+            return None
+
+    def run(self, line: str, timeout: float = 5.0) -> None:
+        """Send one line and wait for its "ok"."""
+        with self._sender:
+            self._resync()
+            item = self._post(line)
+            if item is None:
+                raise ControllerError("stopped: unlock first" if self.halted
+                                      else "the connection is closed")
+            with self._cond:
+                if not self._cond.wait_for(lambda: item.done, timeout):
+                    raise ControllerError(f"no reply to {line}")
+            if item.error:
+                raise ControllerError(item.error)
+
+    def _resync(self) -> None:
+        """After an error the bridge dropped its queue; agree on what is left."""
+        if not self._needs_flush:
+            return
+        self._flushed.clear()
+        self.link.write(b";plotscribe:flush\n")
+        if self._flushed.wait(10.0):
+            self._needs_flush = False
+            self._fail_all("flushed")
+
+    def _drained(self, timeout: float) -> bool:
+        with self._cond:
+            return self._cond.wait_for(lambda: not self._queue, timeout)
+
+    def drop_queue(self, timeout: float = 10.0) -> bool:
+        """Forget lines that were sent but not executed, as far as possible.
+
+        A buffering bridge drops its queue; lines already inside the controller
+        still run, so wait for their acknowledgements.
+        """
+        held = self.state.get("state") == "Hold"
+        if not self.bridge_rx:
+            if held:
+                self.resume()           # a held controller acknowledges nothing
+            return self._drained(timeout)
+        self._flushed.clear()
+        self.link.write(b";plotscribe:flush\n")
+        if held:                        # after the flush, so the queue never runs
+            self.resume()
+        self._needs_flush = not self._flushed.wait(timeout)
+        self._fail_all("flushed")
+        return not self._needs_flush
+
+    # -- streaming ------------------------------------------------------------ #
+    def stream(self, gcode: str, on_progress: Optional[Progress] = None,
+               should_cancel: Optional[Callable[[], bool]] = None) -> StreamResult:
+        """Keep the receive buffer full, never over.
+
+        The first error, alarm, reset or silence ends the stream.  A lost or
+        rejected line must not be skipped: it may be the one lifting the pen.
+        """
+        lines = clean_lines(gcode)
+        too_long = next((ln for ln in lines if len(ln) + 1 > self.rx_budget), None)
+        if too_long:
+            return StreamResult(0, len(lines), error=f"line too long: {too_long[:40]}")
+        with self._sender:
+            self._resync()
+            if not self._drained(5.0):
+                return StreamResult(0, len(lines), error="earlier commands were not acknowledged")
+            with self._cond:
+                self._fault = None
+            return self._stream(lines, on_progress, should_cancel)
+
+    def _stream(self, lines: List[str], on_progress: Optional[Progress],
+                should_cancel: Optional[Callable[[], bool]]) -> StreamResult:
+        total = len(lines)
+        window: Deque[_Pending] = deque()
+        sent = done = in_flight = 0
+        last_progress = time.monotonic()
+        while done < total:
+            if should_cancel and should_cancel():
+                self.drop_queue()
+                return StreamResult(done, total, cancelled=True)
+            while sent < total and (not window or
+                                    in_flight + len(lines[sent]) + 1 <= self.rx_budget):
+                item = self._post(lines[sent])
+                if item is None:
+                    return StreamResult(done, total, error=self._fault or "the connection is closed")
+                window.append(item)
+                in_flight += item.cost
+                sent += 1
+            with self._cond:
+                self._cond.wait_for(lambda: window[0].done or self._fault, 0.1)
+                fault = self._fault
+            if fault:
+                return StreamResult(done, total, error=fault)
+            before = done
+            while window and window[0].done:
+                item = window.popleft()
+                if item.error:
+                    self.drop_queue()
+                    return StreamResult(done, total, error=f"{item.error} (line {done + 1}: {item.text})")
+                in_flight -= item.cost
+                done += 1
+            if done != before:
+                last_progress = time.monotonic()
+                if on_progress:
+                    on_progress(done, total)
+            stalled = self._stalled(last_progress)
+            if stalled:
+                self.drop_queue(1.0)
+                return StreamResult(done, total, error=stalled)
+        return StreamResult(total, total)
+
+    def _stalled(self, last_progress: float) -> Optional[str]:
+        now = time.monotonic()
+        if now - self.link.last_rx > self.LINK_TIMEOUT:
+            return f"no data from the plotter for {self.LINK_TIMEOUT:.0f} s"
+        state = self.state.get("state", "")
+        if state in _WAITING:
+            return None
+        if state == "Alarm":
+            return "the controller is in alarm"
+        if state == "Idle" and now - last_progress > self.STALL_TIMEOUT:
+            return "the controller is idle but did not acknowledge the last lines"
+        return None
+
+    def wait_idle(self, timeout: float = 15.0) -> bool:
+        """Wait until a fresh status report says the machine stands still."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and self.connected:
+            self._status_seen.clear()
+            self.link.write(b"?")
+            if self._status_seen.wait(1.0) and self.state.get("state") == "Idle":
+                return True
+            time.sleep(0.05)
+        return False
+
+    # -- real-time control ----------------------------------------------------- #
+    def hold(self) -> None:
+        self.link.write(b"!")
+
+    def resume(self) -> None:
+        self.link.write(b"~")
+
+    def emergency_stop(self) -> None:
+        """Reset the controller; nothing is sent after it until ``unlock``.
+
+        Lines are written under the same lock, so each one is either on the
+        wire before the reset, which discards it, or refused.
+        """
+        with self._cond:
+            self.halted = True
+            self.link.write(b"!")       # decelerate first: it loses fewer steps
+            self.link.write(b"\x18")
+
+    def unlock(self) -> None:
+        self._await_quiet()             # the reset banner and its alarm
+        with self._cond:
+            self.halted = False
+            self._fault = None
+        self.run("$X")

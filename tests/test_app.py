@@ -1,0 +1,268 @@
+"""The application, its HTTP API and its command line (simulator only)."""
+
+import json
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+from plotscribe import cli
+from plotscribe.device.guard import NotReadyError
+from plotscribe.geometry import OutOfBoundsError
+from plotscribe.profile import ProfileStore
+from plotscribe.studio import Studio, StudioError
+
+
+@pytest.fixture
+def studio(tmp_path):
+    s = Studio(profiles=ProfileStore(tmp_path / "p.json"))
+    yield s
+    s.job_control("cancel")
+    if s._job:
+        s._job.join(20)
+    s.disconnect()
+
+
+def finish(studio, timeout=30):
+    studio._job.join(timeout)
+    return studio.job_status()
+
+
+def test_note_to_paper_on_the_simulator(studio):
+    note = studio.note_text("# Тема\n\nТекст лекции.", sheet="spiral-a4")
+    p = studio.program(note.sheets[0], note.spec.width, note.spec.height)
+    studio.connect("mock")
+    with pytest.raises(NotReadyError):
+        studio.draw(p.gcode)
+    studio.command("zero")
+    studio.draw(p.gcode, "sheet 1")
+    st = finish(studio)
+    assert st.state == "done" and st.label == "sheet 1" and st.estimate > 0
+    # the simulator's pen went exactly over the laid-out ink
+    z_down = studio.profiles.get().pen.z_down
+    down = [(x, y) for x, y, z, _ in studio.controller.link.transport.trace if z == z_down]
+    xs = [x for s in note.sheets[0] for x, _ in s]
+    assert min(x for x, _ in down) == pytest.approx(min(xs), abs=0.06)
+    assert max(x for x, _ in down) == pytest.approx(max(xs), abs=0.06)
+
+
+def test_program_matches_the_sheet_for_every_wiring(studio):
+    for corner, x_dir, y_dir in [("top-left", "right", "down"), ("bottom-left", "right", "up"),
+                                 ("top-right", "down", "left"), ("bottom-right", "up", "right")]:
+        studio.update_profile({"axes": {"corner": corner, "x_dir": x_dir, "y_dir": y_dir}})
+        from plotscribe.plotting import program_to_sheet
+        p = studio.program([[(10, 20), (40, 20), (40, 60)]], 165, 205)
+        strokes = program_to_sheet(p.gcode, 165, 205, studio.profiles.get())
+        assert sorted(tuple(round(c, 2) for c in q) for s in strokes for q in s.points) == [
+            (10, 20), (40, 20), (40, 60)]
+
+
+def test_ink_follows_the_program_line_by_line(studio):
+    p = studio.program([[(10, 10), (20, 10), (20, 20)], [(50, 50)]], 165, 205)
+    lines = p.gcode.splitlines()
+    first, dot = studio.ink(p.gcode, 165, 205)
+    assert first[2:] == [10, 10, 20, 10, 20, 20] and dot[2:] == [50, 50]
+    assert lines[first[0] - 1].startswith("G1Z2") and lines[first[1] - 1] == "X20Y20"
+    assert first[1] < dot[0]
+
+
+def test_notebook_on_a_small_plotter(studio):
+    """145x190 mm of travel, a 165x205 mm notebook."""
+    studio.update_profile({"travel_x": 143, "travel_y": 188})
+    note = studio.note_text("# Тема\n\n" + "Слово за словом на листе. " * 80)
+    assert note.reach == (0, 0, 143, 188) and len(note.sheets) > 1
+    for sheet in note.sheets:
+        studio.program(sheet, 165, 205)      # nothing is out of reach
+    with pytest.raises(OutOfBoundsError):
+        studio.program([[(10, 10), (150, 10)]], 165, 205)
+    studio.connect("mock")
+    studio.command("zero")
+    studio.trace_outline(165, 205)
+    assert finish(studio).state == "done"
+    trace = studio.controller.link.transport.trace
+    assert max(x for x, *_ in trace) == 143 and max(y for _, y, *_ in trace) == 188
+
+
+def test_changing_the_corner_clears_the_zero(studio):
+    studio.connect("mock")
+    studio.command("zero")
+    studio.update_profile({"motion": {"draw_feed": 1500}})
+    assert studio.status()["readiness"]["origin"]
+    studio.update_profile({"axes": {"corner": "bottom-left"}})
+    assert not studio.status()["readiness"]["origin"]
+
+
+def test_commands_are_refused_while_drawing(studio):
+    studio.connect("demo")
+    studio.command("zero")
+    note = studio.note_text("Текст " * 50)
+    studio.draw(studio.program(note.sheets[0], 165, 205).gcode)
+    for call in (lambda: studio.command("jog", dx=1), lambda: studio.draw("G21"),
+                 lambda: studio.update_profile({}), studio.disconnect, lambda: studio.connect("mock")):
+        with pytest.raises(StudioError) as e:
+            call()
+        assert e.value.code == "busy"
+    studio.job_control("cancel")
+    assert finish(studio).state == "cancelled"
+
+
+def test_stop_works_with_and_without_a_job(studio):
+    studio.connect("demo")
+    studio.command("zero")
+    note = studio.note_text("Текст " * 50)
+    studio.draw(studio.program(note.sheets[0], 165, 205).gcode)
+    time.sleep(0.8)
+    studio.command("stop")
+    assert finish(studio).state == "stopped"
+    st = studio.status()
+    assert st["stopped"] and not st["readiness"]["origin"]
+    studio.command("unlock")
+    assert not studio.status()["stopped"]
+    studio.command("stop")
+    assert studio.status()["stopped"]
+
+
+def test_only_real_ports_are_remembered(studio):
+    studio.connect("mock")
+    assert studio.profiles.get().link.port == "" and studio.profiles.get().original_g54 is None
+
+
+def test_unknown_actions_are_refused(studio):
+    with pytest.raises(StudioError) as e:
+        studio.command("jog")
+    assert e.value.code == "no_device"
+    studio.connect("mock")
+    with pytest.raises(StudioError):
+        studio.command("format_disk")
+
+
+# ---- command line ------------------------------------------------------------------- #
+def test_dry_run_writes_gcode_and_preview_without_a_port(tmp_path, monkeypatch, capsys):
+    src = tmp_path / "lecture.md"
+    src.write_text("# Тема\n\n" + "Слово за словом. " * 60, "utf-8")
+    monkeypatch.setattr(Studio, "connect", lambda *a, **k: pytest.fail("dry run touched the port"))
+    assert cli.main(["write", str(src), "--dry-run", "--out", str(tmp_path / "o"),
+                     "--set", "line_step=5", "--set", "x_height=2"]) == 0
+    assert (tmp_path / "o" / "lecture-1.gcode").read_text().startswith("G21\nG90\n")
+    assert (tmp_path / "o" / "lecture-1.png").read_bytes().startswith(b"\x89PNG")
+    assert "strokes" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [
+    ["write", "--text", "т", "--set", "nonsense=1", "--dry-run"],
+    ["write", "--text", "т", "--set", "width=2", "--dry-run"],
+    ["write", "--text", "т", "--font", "../x", "--dry-run"],
+    ["write", "/no/such/file.md", "--dry-run"],
+    ["write", "--text", "т"],                      # no port configured
+    ["write", "--text", "т", "--port", "mock"],    # nobody to confirm
+    ["profile", "--set", "pen.z_down=99"],
+    ["query", "--port", "/dev/does-not-exist"],
+])
+def test_errors_are_reported_plainly(tmp_path, monkeypatch, capsys, argv):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(argv) == 1
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_profile_query_and_fonts(capsys):
+    assert cli.main(["profile", "--set", "pen.z_down=3.5", "--set", "axes.corner=bottom-left"]) == 0
+    assert '"z_down": 3.5' in capsys.readouterr().out
+    assert cli.main(["query", "--port", "mock"]) == 0
+    out = capsys.readouterr().out
+    assert "1.3a.20221114" in out and "$130=300" in out
+    assert cli.main(["fonts"]) == 0 and "bad-script" in capsys.readouterr().out
+
+
+# ---- http ------------------------------------------------------------------------------ #
+@pytest.fixture
+def http():
+    import uvicorn
+    from plotscribe.server import create_app
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_level="error"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    while not srv.started:
+        time.sleep(0.01)
+
+    def call(method, path, body=None, raw=None, **headers):
+        data = raw if raw is not None else json.dumps(body).encode() if body is not None else None
+        headers = {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in headers.items()}}
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                payload = r.read()
+                is_json = r.headers["Content-Type"].startswith("application/json")
+                return r.status, json.loads(payload) if is_json else payload
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+    call.port = port
+    yield call
+    srv.should_exit = True
+    t.join(5)
+
+
+def multipart(filename, data, options):
+    b = "x-boundary-x"
+    body = (f'--{b}\r\nContent-Disposition: form-data; name="options"\r\n\r\n{json.dumps(options)}\r\n'
+            f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n\r\n'
+            ).encode() + data + f"\r\n--{b}--\r\n".encode()
+    return {"raw": body, "Content_Type": f"multipart/form-data; boundary={b}"}
+
+
+def test_http_note_to_program(http):
+    status, page = http("GET", "/")
+    assert status == 200 and b"PlotScribe" in page
+    assert {s["name"] for s in http("GET", "/api/presets")[1]["sheets"]} >= {"notebook", "a4"}
+    status, note = http("POST", "/api/note", {"text": "Привет", "overrides": {"width": 170},
+                                              "style": {"x_height": 3}})
+    assert status == 200 and note["width"] == 170 and note["grid"]["cell"] == 5
+    status, p = http("POST", "/api/program", {"strokes": note["sheets"][0], "width": 170, "height": 205})
+    assert status == 200 and p["report"]["strokes"] > 3
+    assert http("POST", "/api/program", {"strokes": [[1.0]], "width": 9, "height": 9})[0] == 400
+
+
+def test_http_files_and_fonts(http):
+    status, note = http("POST", "/api/note/file", **multipart("l.md", "# Тема\nтекст".encode(), {"sheet": "a5"}))
+    assert status == 200 and note["width"] == 148 and note["sheets"][0]
+    for name, options in (("l.exe", {}), ("l.md", {"trace": True}), ("l.md", {"sheet": "zzz"}),
+                          ("l.md", {"pages": "a-b"}), ("l.pdf", {}), ("l.md", [])):
+        status, err = http("POST", "/api/note/file", **multipart(name, b"text", options))
+        assert status == 400 and err["error"], name
+    assert http("POST", "/api/fonts", **multipart("x.ttf", b"nope", {}))[0] == 400
+    assert http("DELETE", "/api/fonts/bad-script")[0] == 400
+
+
+def test_http_preferences_are_kept_and_bounded(http):
+    assert http("PATCH", "/api/preferences", {"font": "caveat"})[1]["font"] == "caveat"
+    assert http("PATCH", "/api/preferences", {"lang": "ru"})[1] == {"font": "caveat", "lang": "ru"}
+    assert http("PATCH", "/api/preferences", {"x": "y" * 70000})[0] == 400
+    assert http("GET", "/api/preferences")[1] == {"font": "caveat", "lang": "ru"}
+
+
+def test_http_refusals_carry_codes(http):
+    assert http("POST", "/api/command", {"action": "pen_up"})[1]["code"] == "no_device"
+    assert http("POST", "/api/connect", {"port": "mock"})[0] == 200
+    status, err = http("POST", "/api/draw", {"gcode": "G21"})
+    assert (status, err["code"]) == (400, "origin")
+    assert http("POST", "/api/command", {"action": "zero"})[0] == 200
+    status, err = http("POST", "/api/draw", {"gcode": "G21\nG90\nG1Z0F500\nG0X999Y0"})
+    assert (status, err["code"]) == (400, "UnsafeProgramError")
+    assert http("PATCH", "/api/profile", {"pen": {"z_down": 50}})[0] == 400
+    assert http("PATCH", "/api/profile", {"pen": {"z_down": 4}})[1]["pen"]["z_down"] == 4
+    assert http("POST", "/api/job/explode")[0] == 400
+    assert http("GET", "/api/status")[1]["job"]["state"] == "idle"
+
+
+def test_other_sites_cannot_drive_the_plotter(http):
+    assert http("POST", "/api/job/cancel", Origin="https://evil.example")[0] == 403
+    assert http("POST", "/api/connect", {"port": "mock"}, Origin="null")[0] == 403
+    assert http("POST", "/api/job/cancel", Origin=f"http://127.0.0.1:{http.port + 1}")[0] == 403
+    assert http("GET", "/api/status", Host="evil.example")[0] == 403       # DNS rebinding
+    assert http("POST", "/api/job/cancel", Origin=f"http://127.0.0.1:{http.port}")[0] == 200
+    assert http("GET", "/api/status", Host=f"localhost:{http.port}")[0] == 200
