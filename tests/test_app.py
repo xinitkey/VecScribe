@@ -9,7 +9,7 @@ import urllib.request
 
 import pytest
 
-from plotscribe import cli
+from plotscribe import __version__, cli, update
 from plotscribe.device.grbl import ControllerError
 from plotscribe.device.guard import NotReadyError
 from plotscribe.geometry import OutOfBoundsError
@@ -260,6 +260,32 @@ def test_an_update_never_meets_a_cached_script(http):
     for path in ("/", "/app.js", "/api/status"):
         with urllib.request.urlopen(f"http://127.0.0.1:{http.port}{path}", timeout=30) as r:
             assert r.headers["Cache-Control"] == "no-cache"
+    page = http("GET", "/")[1].decode()
+    assert page.count(f"?v={__version__}") == 3 and "?v=dev" not in page
+
+
+def test_updates_over_http(http, monkeypatch):
+    monkeypatch.setattr(update, "fetch_release", lambda wanted: pytest.fail("asked GitHub"))
+    http("PATCH", "/api/preferences", {"checkUpdates": False})
+    status, u = http("GET", "/api/update")
+    assert status == 200 and u["current"] == __version__ and not u["available"]
+    release = update.Release("99.0.0", update.PROJECT, update.Asset("x", update.PROJECT, 1, "a" * 64))
+    monkeypatch.setattr(update, "fetch_release", lambda wanted: release)
+    status, u = http("POST", "/api/update/check")
+    assert status == 200 and u["available"] and not u["can_install"]     # run by Python, not a build
+    assert http("POST", "/api/update/install") == (400, {"error": "there is nothing to install", "code": "update_none"})
+    assert http("POST", "/api/update/install", Origin="https://evil.example")[0] == 403
+
+
+def test_the_successor_waits_for_the_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen()
+    port = s.getsockname()[1]
+    threading.Timer(0.7, s.close).start()
+    began = time.monotonic()
+    cli._wait_for_port("127.0.0.1", port)
+    assert 0.4 < time.monotonic() - began < 10 and cli._free_port("127.0.0.1", port) == port
 
 
 def multipart(filename, data, options):

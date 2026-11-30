@@ -4,6 +4,8 @@ Hand-written notes on a Grbl pen plotter.
 
 **New in 0.1.1**
 
+- The program updates itself: when a new version is out, press *Update*. This is the
+  last one to download by hand.
 - The port is a real list now. Before, a PC with a COM1 on its mainboard showed only
   that one and hid the plotter's port. USB ports come first, with the adapter's name.
 - The list updates by itself when the plotter is plugged in; *Another address…* takes

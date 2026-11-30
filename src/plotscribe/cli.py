@@ -30,6 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-host", action="append", default=[], metavar="NAME",
                    help="extra host name the page may be opened under")
     p.add_argument("--no-browser", action="store_true")
+    # how an older version starts the one that replaces it: never remove or rename
+    p.add_argument("--after-update", action="store_true", help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("write", help="write a note (or --dry-run)")
@@ -124,6 +126,17 @@ def _free_port(host: str, port: int, tries: int = 20) -> int:
     raise StudioError(f"ports {port} to {port + tries - 1} are all in use")
 
 
+def _wait_for_port(host: str, port: int, limit: float = 30.0) -> None:
+    """The version this one replaces may still be closing."""
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        try:
+            _free_port(host, port, tries=1)
+            return
+        except StudioError:
+            time.sleep(0.3)
+
+
 def _connect(studio: Studio, port: Optional[str]) -> None:
     link = studio.profiles.get().link
     if not (port or link.port):
@@ -134,17 +147,26 @@ def _connect(studio: Studio, port: Optional[str]) -> None:
 # -- commands ----------------------------------------------------------------------- #
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
-    args.port = _free_port(args.host, args.port)
+    wanted = args.port
+    if args.after_update:
+        _wait_for_port(args.host, wanted)
+    args.port = _free_port(args.host, wanted)
     url = f"http://localhost:{args.port}"
     print(f"PlotScribe is at {url}  (Ctrl+C to quit)")
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("warning: anyone who can reach this address can drive the plotter", file=sys.stderr)
-    if not args.no_browser:
+    # after an update the page is open already, unless the port had to change
+    if not (args.no_browser or args.after_update and args.port == wanted):
         import threading
         import webbrowser
         threading.Timer(1.0, webbrowser.open, (url,)).start()
-    serve(args.host, args.port, args.allow_host)
-    return 0
+    updater = serve(args.host, args.port, args.allow_host)
+    if not updater.ready:
+        return 0
+    again = ["serve", "--host", args.host, "--port", str(args.port), "--after-update"]
+    for name in args.allow_host:
+        again += ["--allow-host", name]
+    return updater.restart(again + ["--no-browser"] * args.no_browser)
 
 
 def cmd_write(args: argparse.Namespace) -> int:

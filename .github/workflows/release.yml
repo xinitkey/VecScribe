@@ -40,6 +40,10 @@ jobs:
           python -c "from matplotlib.figure import Figure; f = Figure((6, 8)); f.text(.2, .8, 'Check', size=40); f.savefig('check.pdf')"
           python packaging/pdf_check.py "dist/PlotScribe${{ matrix.ext }}" check.pdf
           "dist/PlotScribe-bridge${{ matrix.ext }}" --help
+      - name: Let an old version replace itself with this one
+        run: |
+          pyinstaller --onefile --name PlotScribe-old --distpath old --collect-data plotscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw --exclude-module matplotlib --exclude-module tkinter packaging/old_version.py
+          python packaging/update_check.py "old/PlotScribe-old${{ matrix.ext }}" "dist/PlotScribe${{ matrix.ext }}"
       - name: Pack
         run: |
           mkdir out

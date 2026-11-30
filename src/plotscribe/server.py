@@ -9,11 +9,12 @@ from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
+from . import __version__
 from .device.grbl import ControllerError
 from .device.guard import NotReadyError
 from .document import DocumentError
@@ -26,6 +27,7 @@ from .notes import Note
 from .preferences import PreferencesError
 from .profile import ProfileError
 from .studio import Studio, StudioError, report_dict
+from .update import UpdateError, Updater, running_program, tidy_in_background
 
 MAX_UPLOAD = 64 * 1024 * 1024
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
@@ -33,7 +35,7 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 # expected refusals: the message is for the person, the code for the interface
 REFUSALS = (ControllerError, DocumentError, FontError, NotReadyError, OutOfBoundsError,
             PreferencesError, ProfileError, SheetError, StudioError, TypefaceError,
-            UnsafeProgramError)
+            UnsafeProgramError, UpdateError)
 
 
 class NoteRequest(BaseModel):
@@ -85,9 +87,11 @@ def note_dict(note: Note) -> Dict[str, Any]:
             "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
 
 
-def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOSTS) -> FastAPI:
+def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOSTS,
+               updater: Optional[Updater] = None) -> FastAPI:
     """hosts: names the interface may be opened under; empty allows any."""
     st = studio or Studio()
+    up = updater or Updater(running_program())
     app = FastAPI(title="PlotScribe", docs_url="/api/docs", openapi_url="/api/openapi.json",
                   redoc_url=None)
     app.state.studio = st
@@ -222,14 +226,53 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
             raise StudioError(f"unknown action: {action}")
         return st.job_control(action).to_dict()
 
+    # -- updates ------------------------------------------------------------------ #
+    @app.get("/api/update")
+    def update():
+        if st.preferences.get().get("checkUpdates", True):
+            up.check_in_background()
+        return up.status()
+
+    @app.post("/api/update/check")
+    def check_for_update():
+        return up.check()
+
+    @app.post("/api/update/install")
+    def install_update():
+        if st.drawing:
+            raise StudioError("the plotter is drawing", code="busy")
+        return up.install(st.release)
+
     web = Path(str(resources.files("plotscribe") / "web"))
+    # 0.1.0 let browsers keep its files: a new version asks for them by a new name
+    page = (web / "index.html").read_text("utf-8").replace("?v=dev", "?v=" + __version__)
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return HTMLResponse(page)
+
     app.mount("/", StaticFiles(directory=web, html=True), name="web")
     return app
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765, allowed: Sequence[str] = ()) -> None:
+def serve(host: str = "127.0.0.1", port: int = 8765, allowed: Sequence[str] = ()) -> Updater:
+    """Serve until stopped; the updater tells whether a new version waits to start."""
     import uvicorn
     hosts: List[str] = [*LOCAL_HOSTS, *allowed]
     if host not in hosts and host not in ("0.0.0.0", "::"):
         hosts.append(host)
-    uvicorn.run(create_app(hosts=hosts), host=host, port=port, log_level="warning")
+    updater = Updater(running_program())
+    if updater.program:
+        tidy_in_background(updater.program)
+    server = uvicorn.Server(uvicorn.Config(
+        create_app(hosts=hosts, updater=updater), host=host, port=port, log_level="warning",
+        timeout_graceful_shutdown=3))
+
+    def stop() -> None:
+        server.should_exit = True
+    updater.stop_server = stop
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    return updater

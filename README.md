@@ -46,11 +46,17 @@ plotscribe
 
 The page opens at `http://localhost:8765`. No plotter yet? Choose `demo` as the port.
 
+**Updates.** A downloaded program tells when a new version is out: press *Update*, it
+downloads, checks and replaces itself and comes back on the same page, with the text
+you were writing. It never installs anything unasked or while the plotter draws. To
+look, it asks GitHub for the latest release and sends nothing about you; the
+*Updates* section turns that off. A pip install shows a link instead.
+
 ## First run
 
 Developed on a Grbl_ESP32 1.3a plotter; other Grbl 1.1 boards speak the same
-protocol. Type the port and press Connect: `COM3`, `/dev/cu.usbserial-…`, or `socket://host:7000`. Connecting only
-reads, nothing moves. Then press **Set up** and keep a hand near the power switch.
+protocol. Choose the port and press Connect; for a bridge choose *Another address…* and
+type `socket://host:7000`. Connecting only reads, nothing moves. Then press **Set up** and keep a hand near the power switch.
 
 1. **Pen.** With the pen up press *Z = 0 here* and *This is up*. Step down until it
    writes, press *This is down*. If the pen hops back up by itself, the board

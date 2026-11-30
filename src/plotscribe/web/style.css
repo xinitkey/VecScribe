@@ -43,6 +43,12 @@ h3 { font-size: .86rem; margin: 1.3rem 0 .55rem; color: var(--soft); font-weight
 .link.on i { background: var(--green); border-color: var(--green); }
 .link.bad i { background: var(--red); border-color: var(--red); }
 
+.news { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; padding: .6rem 1.1rem; background: var(--tint); border-bottom: 1px solid var(--line); font-size: .9rem; }
+.news a { color: var(--accent); }
+.news button { margin-left: auto; }
+.news .progress { flex: 1 1 8rem; max-width: 20rem; margin: 0; background: var(--line); }
+.version { color: var(--soft); font-variant-numeric: tabular-nums; }
+
 main { display: grid; grid-template-columns: 326px minmax(0, 1fr) 306px; gap: 1.1rem; padding: 1.1rem; align-items: start; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 1.05rem 1.1rem 1.2rem; min-width: 0; }
 .panel > * + * { margin-top: .75rem; }

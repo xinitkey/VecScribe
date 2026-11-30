@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PlotScribe</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body>
 
@@ -15,6 +15,13 @@
   <select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="en">English</option></select>
   <button class="stop" data-stop data-t="stop" id="stopTop" hidden></button>
 </header>
+
+<aside id="news" class="news" hidden>
+  <span id="newsText" role="status"></span>
+  <span class="progress" id="newsProgress" hidden><i id="newsBar"></i></span>
+  <a id="newsPage" target="_blank" rel="noopener" data-t="whatsNew"></a>
+  <button id="install" class="primary" data-t="updateNow"></button>
+</aside>
 
 <main>
   <section class="panel compose" aria-labelledby="hCompose">
@@ -78,6 +85,12 @@
       <label class="file"><input type="file" id="ttf" accept=".ttf,.otf"><span data-t="chooseTtf"></span></label>
       <p class="hint" id="ttfInfo"></p>
       <button id="removeFont" class="quiet" hidden data-t="removeFont"></button>
+    </details>
+    <details>
+      <summary><span data-t="updates"></span> <span id="version" class="version"></span></summary>
+      <p class="hint" id="updateText"></p>
+      <button id="checkUpdate" data-t="checkUpdate"></button>
+      <label class="check"><input type="checkbox" id="autoCheck"><span data-t="autoCheck"></span></label>
     </details>
   </section>
 
@@ -203,7 +216,7 @@
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
-<script src="i18n.js"></script>
-<script src="app.js"></script>
+<script src="i18n.js?v=dev"></script>
+<script src="app.js?v=dev"></script>
 </body>
 </html>

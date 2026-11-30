@@ -34,6 +34,10 @@ def _busy() -> StudioError:
     return StudioError("the plotter is drawing", code="busy")
 
 
+def _restarting() -> StudioError:
+    return StudioError("PlotScribe is restarting", code="restarting")
+
+
 def _port_name(info: Any) -> str:
     """What the system calls the adapter: "USB-SERIAL CH340 (COM3)" -> "USB-SERIAL CH340"."""
     name = (info.description or "").replace(f"({info.device})", "").strip()
@@ -58,6 +62,7 @@ class Studio:
         self._port = ""
         self._device_lock = threading.RLock()
         self._job: Optional[Job] = None
+        self._closing = False
 
     # -- notes --------------------------------------------------------------- #
     @staticmethod
@@ -114,6 +119,8 @@ class Studio:
         with self._device_lock:
             if self.drawing:
                 raise _busy()
+            if self._closing:
+                raise _restarting()
             self._drop()
             controller = GrblController(self.profiles.get().link.rx_budget)
             controller.connect(port, baudrate)
@@ -130,6 +137,12 @@ class Studio:
                 raise _busy()
             self._drop()
             return self.status()
+
+    def release(self) -> None:
+        """Let go of the plotter for good, unless it is drawing."""
+        with self._device_lock:
+            self.disconnect()
+            self._closing = True
 
     def _drop(self) -> None:
         if self.controller:

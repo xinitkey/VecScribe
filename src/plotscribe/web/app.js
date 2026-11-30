@@ -6,6 +6,7 @@ const all = (selector) => [...document.querySelectorAll(selector)];
 const state = {
   presets: null, fonts: [], profile: null, prefs: {},
   ports: [], portChosen: false,
+  update: null, updated: false, waitingFor: "",      // the version being installed
   file: null,
   note: null,            // last /api/note answer
   page: 0,
@@ -344,6 +345,7 @@ function applyStatus(status) {
   $("alarmText").textContent = t(status.stopped ? "alarmStopped" : "alarmState");
   $("motors").hidden = !(status.motors_release && $("mechanism").value === "z");
   $("stopTop").hidden = !status.connected;
+  $("install").disabled = !!status.job.running;
   let next = null;
   for (const li of all(".steps li")) {
     const ok = !!(status.readiness && status.readiness[li.dataset.ready]);
@@ -588,6 +590,103 @@ function wireCalibration() {
   on("saveSpeed", "click", saveSpeed);
 }
 
+// ---- updates ------------------------------------------------------------------
+const DRAFT = "plotscribe-after-update";
+const installing = (u) => ["downloading", "checking", "restarting"].includes(u.state);
+
+function renderUpdate() {
+  const u = state.update;
+  if (!u) return;
+  const working = installing(u);
+  $("version").textContent = u.current;
+  $("updateText").textContent = u.available ? t("newVersion", { v: u.latest }) : u.latest ? t("upToDate") : t("neverChecked");
+  $("news").hidden = !u.available;
+  const percent = u.total ? Math.floor(100 * u.done / u.total) : 0;
+  const failed = u.state === "failed" ? t(STRINGS["e." + u.code] ? "e." + u.code : "e.update_failed") : "";
+  $("newsText").textContent = working ? t("u." + u.state, { v: u.latest, n: percent }) : failed || t("newVersion", { v: u.latest });
+  $("newsProgress").hidden = u.state !== "downloading";
+  $("newsBar").style.transform = `scaleX(${percent / 100})`;
+  $("newsPage").href = u.page;
+  $("newsPage").textContent = t(u.can_install ? "whatsNew" : "getIt");
+  $("install").hidden = working || !u.can_install;
+  $("install").textContent = t(failed ? "updateRetry" : "updateNow");
+}
+
+async function loadUpdate() {
+  state.update = await api("GET", "update");
+  renderUpdate();
+}
+
+async function installUpdate() {
+  if (state.status.connected && !confirm(t("updateConfirm"))) return;
+  state.update = await api("POST", "update/install");
+  followUpdate();
+}
+
+// Follows the download, then waits for the new program to answer.
+async function followUpdate() {
+  state.waitingFor = state.update.latest;
+  renderUpdate();
+  const problem = await untilUpdated();
+  state.waitingFor = "";
+  renderUpdate();
+  if (problem) toast(t(problem), true);
+}
+
+async function untilUpdated() {
+  let silent = 0;
+  while (silent < 120) {
+    await new Promise((done) => setTimeout(done, 500));
+    try {
+      state.update = await api("GET", "update");
+      silent = 0;
+    } catch (_) {
+      state.update = { ...state.update, state: "restarting" };
+      silent += 1;
+    }
+    renderUpdate();
+    if (state.update.state === "failed") return "";             // the banner tells why
+    if (state.update.current === state.waitingFor) { reloadAfterUpdate(); return ""; }
+    if (state.update.state === "idle") return "notReplaced";    // back, but the old one
+  }
+  return "notBack";
+}
+
+function reloadAfterUpdate() {
+  try {
+    sessionStorage.setItem(DRAFT, JSON.stringify({ text: $("text").value, format: $("format").value }));
+  } catch (_) { /* a private window: the text is typed again */ }
+  location.reload();
+}
+
+function restoreDraft() {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT));
+    sessionStorage.removeItem(DRAFT);
+    if (!draft) return false;
+    $("text").value = draft.text;
+    $("format").value = draft.format;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function startUpdates() {
+  $("autoCheck").checked = state.prefs.checkUpdates !== false;
+  $("autoCheck").addEventListener("change", () => {
+    state.prefs.checkUpdates = $("autoCheck").checked;
+    savePreferences();
+  });
+  on("install", "click", installUpdate);
+  on("checkUpdate", "click", async () => { state.update = await api("POST", "update/check"); renderUpdate(); });
+  await loadUpdate();
+  setTimeout(() => loadUpdate().catch(() => {}), 4000);       // the answer of GitHub
+  setInterval(() => { if (!state.waitingFor) loadUpdate().catch(() => {}); }, 10 * 60 * 1000);
+  if (installing(state.update)) followUpdate();
+  if (state.updated) toast(t("updated", { v: state.update.current }));
+}
+
 function setLang(value) {
   lang = value;
   $("lang").value = value;
@@ -595,6 +694,7 @@ function setLang(value) {
   if (state.presets) renderSheets();
   if (state.profile) renderProfile();
   if (state.ports.length) renderPorts();
+  renderUpdate();
   applyStatus(state.status);
 }
 
@@ -616,6 +716,7 @@ async function start() {
   await loadFonts();
   await loadProfile();
   await loadPorts();
+  state.updated = restoreDraft();
   $("port").addEventListener("change", () => {
     state.portChosen = true;
     selectPort($("port").value);
@@ -626,6 +727,7 @@ async function start() {
   await refresh();
   setInterval(refresh, 700);
   window.addEventListener("resize", placeNib);
+  await startUpdates();
 }
 
 act(null, start);
