@@ -2,7 +2,18 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.11**
+**New in 0.3.12**
+
+- On the sheet itself: pull a corner of a picture, QR code, graph, formula, table or photo to change its size, and the
+  border between two columns; drag pictures, QR codes, graphs and tables to a side. A double click opens, *Delete*
+  removes, *Ctrl+Z* takes back.
+- Rulers in centimetres along the sheet; *Ctrl* and the wheel, or the buttons under it, bring it nearer.
+- A double click on a word leads to it in the text. A file may be dropped anywhere on the page.
+- A line like `width = 9` inside the content of a QR code no longer changes its size.
+- Do not open a text with these in 0.3.11 or earlier: there the side of a QR code becomes part of what it says, a graph with a
+  side is an error, and the size of a formula is written as text.
+
+**0.3.11** brought:
 
 - *Go to zero after a sheet* can be switched off: the raised pen stays where it ended.
 - Safer with the plotter: a half-sent line of another program never runs, *Stop* overtakes a write that hangs, and an
