@@ -1,0 +1,6 @@
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "один"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "два"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "marker": "1)", "rows": [], "spans": [{"is": "Span", "text": "вложенный"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "marker": "2)", "rows": [], "spans": [{"is": "Span", "text": "второй"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "10.", "rows": [], "spans": [{"is": "Span", "text": "десять"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "100.", "rows": [], "spans": [{"is": "Span", "text": "сто"}], "widths": []}

@@ -1,0 +1,53 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1480.427,
+     "points": 4926,
+     "strokes": 265
+    },
+    "program": {
+     "bounds": [
+      14.94,
+      9.12,
+      154.19,
+      85.1
+     ],
+     "draw_mm": 1475.817,
+     "lines": 3825,
+     "seconds": 304.38,
+     "strokes": 265,
+     "travel_mm": 1396.804
+    }
+   }
+  ],
+  "text": [
+   "## Physics of the direct current",
+   "",
+   "The current is proportional to the voltage and inversely proportional to the resistance, as every schoolbook says. It was found in 1827.",
+   "",
+   "- first point",
+   "- second point",
+   "1. a numbered one",
+   "2. another one",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "text.pdf"
+  }
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "ProfileError",
+   "message": "unknown profile fields: nonsense",
+   "values": {}
+  }
+ },
+ "case": {
+  "profile": {
+   "nonsense": 1
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

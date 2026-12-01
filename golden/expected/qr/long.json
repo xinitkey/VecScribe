@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1697.064,
+     "points": 2921,
+     "strokes": 251
+    },
+    "program": {
+     "bounds": [
+      24.95,
+      10.03,
+      102.97,
+      90.14
+     ],
+     "draw_mm": 1696.386,
+     "lines": 3826,
+     "seconds": 287.42,
+     "strokes": 251,
+     "travel_mm": 669.118
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "код:\n\n```qr\ny = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) y = sin(x) \n```\n\nпосле"
+  }
+ }
+}

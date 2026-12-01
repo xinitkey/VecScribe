@@ -1,0 +1,12 @@
+{
+ "answer": {
+  "refused": {
+   "code": "FontError",
+   "message": "not a TTF/OTF font: Not a TrueType or OpenType font (bad sfntVersion)",
+   "values": {}
+  }
+ },
+ "case": {
+  "font_file": "letter.txt"
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "unknown photo setting",
+   "values": {}
+  }
+ },
+ "case": {
+  "photo": {
+   "fit": "tile"
+  },
+  "source": {
+   "file": "face.png"
+  }
+ }
+}

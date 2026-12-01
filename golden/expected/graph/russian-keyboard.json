@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 480.261,
+     "points": 857,
+     "strokes": 64
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      79.72
+     ],
+     "draw_mm": 479.443,
+     "lines": 665,
+     "seconds": 86.77,
+     "strokes": 64,
+     "travel_mm": 974.94
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\nу = х^2\n```"
+  }
+ }
+}

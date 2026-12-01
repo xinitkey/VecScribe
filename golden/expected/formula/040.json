@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 103.95,
+     "points": 416,
+     "strokes": 24
+    },
+    "program": {
+     "bounds": [
+      25.14,
+      8.9,
+      89.15,
+      26.29
+     ],
+     "draw_mm": 103.594,
+     "lines": 337,
+     "seconds": 27.42,
+     "strokes": 24,
+     "travel_mm": 168.721
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\left\\{ x \\right.$ и ещё\n\n$$\\left\\{ x \\right.$$"
+  }
+ }
+}

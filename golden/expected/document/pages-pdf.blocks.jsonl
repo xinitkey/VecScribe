@@ -1,0 +1,11 @@
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Physics of the direct current"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "The current is proportional to the voltage and inversely proportional to the resistance, as every schoolbook says. It was found in 1827."}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "first point"}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "second point"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "a numbered one"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "another one"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Before the table there is a line of text."}], "widths": []}
+{"header": 1, "is": "Block", "kind": "table", "rows": [[{"is": "Cell", "spans": [{"is": "Span", "text": "Name"}]}, {"across": 2, "is": "Cell", "spans": [{"is": "Span", "text": "Both values"}]}, null], [{"is": "Cell", "spans": [{"is": "Span", "text": "Alpha"}]}, {"is": "Cell", "spans": [{"is": "Span", "text": "10"}]}, {"is": "Cell", "spans": [{"is": "Span", "text": "20"}]}], [{"is": "Cell", "spans": [{"is": "Span", "text": "Beta"}]}, {"is": "Cell", "spans": []}, {"is": "Cell", "spans": [{"is": "Span", "text": "40"}]}]], "spans": [], "widths": [null, null, null]}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "After the table there is another line of text."}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Лабораторная работа №3"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Цель: измерить сопротивление проводника и сравнить его с табличным значением."}], "widths": []}

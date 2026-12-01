@@ -1,0 +1,65 @@
+{
+ "answer": {
+  "ink": [
+   [
+    5,
+    6,
+    [
+     [
+      1.0,
+      1.0
+     ],
+     [
+      2.0,
+      2.0
+     ]
+    ]
+   ]
+  ],
+  "lines": [
+   "G21",
+   "G90",
+   "M3S5",
+   "G0X1Y1",
+   "M3S20",
+   "G0X2Y2",
+   "M3S5"
+  ],
+  "ok": false,
+  "pen_up_after": [
+   false,
+   false,
+   true,
+   true,
+   false,
+   false,
+   true
+  ],
+  "report": {
+   "bounds": [
+    1.0,
+    1.0,
+    2.0,
+    2.0
+   ],
+   "draw_mm": 1.414,
+   "lines": 7,
+   "seconds": 0.02,
+   "strokes": 1,
+   "travel_mm": 0.0
+  },
+  "violations": [
+   "line 6 (G0X2Y2): rapid move with the pen down"
+  ]
+ },
+ "case": {
+  "gcode": "G21\nG90\nM3S5\nG0X1Y1\nM3S20\nG0X2Y2\nM3S5",
+  "profile": {
+   "pen": {
+    "mechanism": "spindle",
+    "s_down": 20,
+    "s_up": 5
+   }
+  }
+ }
+}

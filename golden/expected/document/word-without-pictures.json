@@ -1,0 +1,55 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 292.265,
+     "points": 959,
+     "strokes": 59
+    },
+    "program": {
+     "bounds": [
+      24.99,
+      9.72,
+      115.18,
+      35.53
+     ],
+     "draw_mm": 291.258,
+     "lines": 781,
+     "seconds": 67.14,
+     "strokes": 59,
+     "travel_mm": 331.097
+    }
+   }
+  ],
+  "text": [
+   "Снимок прибора:",
+   "",
+   "![](scale.png){width=50}",
+   "",
+   "-> Рисунок 1 — шкала <-",
+   "",
+   "А вот тон:",
+   "",
+   "![](tone.png){width=33.3333 align=left}",
+   ""
+  ]
+ },
+ "case": {
+  "draw_pictures": false,
+  "source": {
+   "file": "pictures.docx"
+  }
+ }
+}

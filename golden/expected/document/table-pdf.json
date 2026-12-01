@@ -1,0 +1,53 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1161.697,
+     "points": 2874,
+     "strokes": 148
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      9.41,
+      146.81,
+      70.27
+     ],
+     "draw_mm": 1158.979,
+     "lines": 2183,
+     "seconds": 184.86,
+     "strokes": 148,
+     "travel_mm": 1093.286
+    }
+   }
+  ],
+  "text": [
+   "Before the table there is a line of text.",
+   "",
+   "| Name | Both values | << |",
+   "| --- | --- | --- |",
+   "| Alpha | 10 | 20 |",
+   "| Beta |   | 40 |",
+   "",
+   "After the table there is another line of text.",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "table.pdf"
+  }
+ }
+}

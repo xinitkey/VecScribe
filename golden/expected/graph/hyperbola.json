@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 421.687,
+     "points": 674,
+     "strokes": 55
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      80.0
+     ],
+     "draw_mm": 421.046,
+     "lines": 548,
+     "seconds": 76.96,
+     "strokes": 55,
+     "travel_mm": 973.073
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = (x+1)/(x-1)\n```"
+  }
+ }
+}

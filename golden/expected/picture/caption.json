@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 6092.924,
+     "points": 7214,
+     "strokes": 247
+    },
+    "program": {
+     "bounds": [
+      25.1,
+      10.12,
+      110.72,
+      125.62
+     ],
+     "draw_mm": 6090.968,
+     "lines": 3303,
+     "seconds": 415.01,
+     "strokes": 244,
+     "travel_mm": 809.41
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "Текст до.\n\n![Подпись к рисунку](face.png){width=50}\n\nТекст после."
+  }
+ }
+}

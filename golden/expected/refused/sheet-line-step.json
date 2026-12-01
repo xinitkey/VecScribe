@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "the line step must be within 2..50 mm",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "line_step": 1
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

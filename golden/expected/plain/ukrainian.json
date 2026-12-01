@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 206.881,
+     "points": 750,
+     "strokes": 46
+    },
+    "program": {
+     "bounds": [
+      24.95,
+      8.42,
+      120.94,
+      18.07
+     ],
+     "draw_mm": 206.061,
+     "lines": 608,
+     "seconds": 51.53,
+     "strokes": 46,
+     "travel_mm": 253.848
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "Їжак і ґава з'їли щось євтєшне"
+  }
+ }
+}

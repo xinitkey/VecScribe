@@ -1,0 +1,21 @@
+{
+ "answer": {
+  "refused": {
+   "code": "drawing_large",
+   "message": "the drawing is 719 x 482 mm at this scale and the plotter reaches 165 x 205 mm: choose a smaller scale (at most 1.15)",
+   "values": {
+    "most": "1.14:1",
+    "room": "165×205",
+    "size": "719×482"
+   }
+  }
+ },
+ "case": {
+  "drawing": {
+   "scale": 5
+  },
+  "source": {
+   "file": "plate.dxf"
+  }
+ }
+}

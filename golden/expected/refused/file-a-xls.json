@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "file_old",
+   "message": "old .xls files are not read: save it as .xlsx",
+   "values": {
+    "ext": ".xls"
+   }
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "x",
+   "name": "a.xls"
+  }
+ }
+}

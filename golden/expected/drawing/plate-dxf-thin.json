@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.147826,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1815.137,
+     "points": 1313,
+     "strokes": 154
+    },
+    "program": {
+     "bounds": [
+      0.0,
+      47.16,
+      165.0,
+      157.84
+     ],
+     "draw_mm": 1814.354,
+     "lines": 1508,
+     "seconds": 227.32,
+     "strokes": 154,
+     "travel_mm": 2275.385
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "thick": false
+  },
+  "source": {
+   "file": "plate.dxf"
+  }
+ }
+}

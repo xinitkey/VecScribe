@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 192.864,
+     "points": 550,
+     "strokes": 36
+    },
+    "program": {
+     "bounds": [
+      25.05,
+      10.97,
+      99.73,
+      26.34
+     ],
+     "draw_mm": 192.41,
+     "lines": 478,
+     "seconds": 41.71,
+     "strokes": 36,
+     "travel_mm": 223.154
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\alpha+\\beta+\\Gamma+\\Omega$ и ещё\n\n$$\\alpha+\\beta+\\Gamma+\\Omega$$"
+  }
+ }
+}

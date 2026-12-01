@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Before."}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "fenced": "y = x/2", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "807d497eb74556a3180efb554daece1cb0aa13e2bfbe8c40669afe0388be72c3", "size": 7}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "After."}], "widths": []}

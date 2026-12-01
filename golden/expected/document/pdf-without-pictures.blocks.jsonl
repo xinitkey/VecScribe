@@ -1,0 +1,3 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Text above the picture"}], "widths": []}
+{"align": "center", "is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "picture-1.png", "width": 101.6}, "rows": [], "seen": {"grey_sha256": "1e67f3f2989e7bc1665a98cc497f859643a4b6c0cc098cc391235c22ad630b33", "height": 300, "width": 400}, "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Text below the picture"}], "widths": []}

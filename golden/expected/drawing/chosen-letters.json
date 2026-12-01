@@ -1,0 +1,48 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [
+   "漢"
+  ],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.098,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 939.885,
+     "points": 930,
+     "strokes": 54
+    },
+    "program": {
+     "bounds": [
+      0.15,
+      64.07,
+      164.85,
+      140.93
+     ],
+     "draw_mm": 939.168,
+     "lines": 757,
+     "seconds": 86.75,
+     "strokes": 54,
+     "travel_mm": 667.29
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "lettering": "chosen"
+  },
+  "font": "neucha",
+  "source": {
+   "file": "lettering.dxf"
+  }
+ }
+}

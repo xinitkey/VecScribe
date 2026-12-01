@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 556.376,
+     "points": 1182,
+     "strokes": 109
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      80.0
+     ],
+     "draw_mm": 555.24,
+     "lines": 1003,
+     "seconds": 133.29,
+     "strokes": 109,
+     "travel_mm": 1218.909
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\nf(x) = x^2\ng(x) = x^3\n```"
+  }
+ }
+}

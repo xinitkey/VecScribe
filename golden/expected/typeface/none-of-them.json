@@ -1,0 +1,13 @@
+{
+ "answer": {
+  "refused": {
+   "code": "FontError",
+   "message": "the font has none of the requested characters",
+   "values": {}
+  }
+ },
+ "case": {
+  "chars": "Я",
+  "font_file": "sticks.ttf"
+ }
+}

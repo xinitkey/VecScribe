@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "photo_unreadable",
+   "message": "cannot read the photo: cannot identify image file <_io.BytesIO object>",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "not a picture",
+   "name": "photo.png"
+  }
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 3498.336,
+     "points": 10515,
+     "strokes": 544
+    },
+    "program": {
+     "bounds": [
+      14.94,
+      9.12,
+      154.19,
+      182.66
+     ],
+     "draw_mm": 3488.33,
+     "lines": 8010,
+     "seconds": 641.51,
+     "strokes": 544,
+     "travel_mm": 3092.657
+    }
+   }
+  ],
+  "text": [
+   "## Physics of the direct current",
+   "",
+   "The current is proportional to the voltage and inversely proportional to the resistance, as every schoolbook says. It was found in 1827.",
+   "",
+   "- first point",
+   "- second point",
+   "1. a numbered one",
+   "2. another one",
+   "",
+   "Before the table there is a line of text.",
+   "",
+   "| Name | Both values | << |",
+   "| --- | --- | --- |",
+   "| Alpha | 10 | 20 |",
+   "| Beta |   | 40 |",
+   "",
+   "After the table there is another line of text.",
+   "",
+   "## Лабораторная работа №3",
+   "",
+   "Цель: измерить сопротивление проводника и сравнить его с табличным значением.",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "pages.pdf"
+  }
+ }
+}

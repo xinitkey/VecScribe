@@ -1,0 +1,69 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 170.99,
+     "points": 617,
+     "strokes": 28
+    },
+    "program": {
+     "bounds": [
+      24.95,
+      9.56,
+      74.13,
+      35.01
+     ],
+     "draw_mm": 170.321,
+     "lines": 457,
+     "seconds": 33.14,
+     "strokes": 28,
+     "travel_mm": 168.172
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 131.087,
+     "points": 469,
+     "strokes": 22
+    },
+    "program": {
+     "bounds": [
+      24.89,
+      10.04,
+      76.42,
+      17.44
+     ],
+     "draw_mm": 130.61,
+     "lines": 350,
+     "seconds": 26.02,
+     "strokes": 22,
+     "travel_mm": 138.48
+    }
+   }
+  ],
+  "text": [
+   "Первая страница",
+   "",
+   "текст",
+   "\fВторая страница",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "pages.txt"
+  }
+ }
+}

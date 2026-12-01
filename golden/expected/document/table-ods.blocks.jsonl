@@ -1,0 +1,1 @@
+{"is": "Block", "kind": "table", "rows": [[{"across": 2, "is": "Cell", "spans": [{"is": "Span", "text": "Шапка"}]}, null], [{"is": "Cell", "spans": [{"is": "Span", "text": "a  b\nc"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "1,50"}]}]], "spans": [], "widths": [null, null]}

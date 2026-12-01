@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 131.84,
+     "points": 544,
+     "strokes": 28
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      9.36,
+      90.14,
+      26.03
+     ],
+     "draw_mm": 131.359,
+     "lines": 399,
+     "seconds": 31.96,
+     "strokes": 28,
+     "travel_mm": 175.253
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст ${}^{14}_{6}C$ и ещё\n\n$${}^{14}_{6}C$$"
+  }
+ }
+}

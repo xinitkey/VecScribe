@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 477.748,
+     "points": 710,
+     "strokes": 69
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      80.0
+     ],
+     "draw_mm": 477.263,
+     "lines": 649,
+     "seconds": 92.43,
+     "strokes": 69,
+     "travel_mm": 1058.051
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = tg x\nx: -pi..pi\ny: -4..4\n```"
+  }
+ }
+}

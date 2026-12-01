@@ -1,0 +1,5 @@
+{"align": "center", "is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "lined.png", "width": 40.0}, "rows": [], "spans": [{"is": "Span", "text": "а"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "handwriting.png", "width": 40.0}, "rows": [], "spans": [{"is": "Span", "text": "б"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "paths.svg", "width": 40.0}, "rows": [], "spans": [{"is": "Span", "text": "в"}], "widths": []}

@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": "pen",
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 2855.005,
+     "points": 4025,
+     "strokes": 339
+    },
+    "program": {
+     "bounds": [
+      59.72,
+      72.04,
+      98.89,
+      132.92
+     ],
+     "draw_mm": 2855.07,
+     "lines": 2886,
+     "seconds": 394.64,
+     "strokes": 332,
+     "travel_mm": 657.869
+    }
+   }
+  ]
+ },
+ "case": {
+  "photo": {
+   "size": 30
+  },
+  "source": {
+   "file": "sideways.jpg"
+  }
+ }
+}

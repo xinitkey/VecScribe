@@ -1,0 +1,46 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 4112.4,
+     "points": 354,
+     "strokes": 177
+    },
+    "program": {
+     "bounds": [
+      60.53,
+      86.0,
+      115.49,
+      118.99
+     ],
+     "draw_mm": 4112.521,
+     "lines": 1075,
+     "seconds": 292.22,
+     "strokes": 177,
+     "travel_mm": 613.821
+    }
+   }
+  ]
+ },
+ "case": {
+  "photo": {
+   "mode": "hatch",
+   "size": 40
+  },
+  "source": {
+   "file": "gradient.png"
+  }
+ }
+}

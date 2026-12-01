@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "x = cos(t), y = sin(t)\nequal = yes", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "4b5b454be25211fe01be591f836d4ec1c8bf63b806d97a69aa601d159b717135", "size": 34}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

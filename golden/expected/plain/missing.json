@@ -1,0 +1,48 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [
+   "ᚠ",
+   "字",
+   "漢",
+   "🙂"
+  ],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 81.205,
+     "points": 318,
+     "strokes": 18
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.77,
+      69.6,
+      15.95
+     ],
+     "draw_mm": 80.911,
+     "lines": 260,
+     "seconds": 20.7,
+     "strokes": 18,
+     "travel_mm": 122.151
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "漢字 и смайл 🙂 и ещё ᚠ"
+  }
+ }
+}

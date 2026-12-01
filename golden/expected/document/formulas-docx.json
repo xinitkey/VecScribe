@@ -1,0 +1,60 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 840.257,
+     "points": 2260,
+     "strokes": 167
+    },
+    "program": {
+     "bounds": [
+      24.69,
+      8.8,
+      128.8,
+      123.44
+     ],
+     "draw_mm": 838.384,
+     "lines": 1902,
+     "seconds": 189.95,
+     "strokes": 167,
+     "travel_mm": 947.62
+    }
+   }
+  ],
+  "text": [
+   "Дробь $\\frac{a+b}{2}$ в строке и степень $x^{2}$.",
+   "",
+   "$$\\sqrt[3]{x+1}=\\sqrt{\\frac{1}{y}}$$",
+   "",
+   "$$\\sum\\limits_{i=1}^{n} x_{i}^{2}$$",
+   "",
+   "$$\\int_{0}^{1} xdx=\\frac{1}{2}$$",
+   "",
+   "$$\\begin{pmatrix}a & b \\\\ c & d\\end{pmatrix}+\\begin{vmatrix}a & b \\\\ c & d\\end{vmatrix}$$",
+   "",
+   "$$\\begin{cases}x=1 \\\\ y=2\\end{cases}$$",
+   "",
+   "$$\\lim_{x\\to0} \\frac{sin\\ x}{x}=1$$",
+   "",
+   "$$\\vec{a}+\\overline{AB}+\\underbrace{x+y}+\\boxed{z}$$",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "formulas.docx"
+  }
+ }
+}

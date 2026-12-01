@@ -1,0 +1,16 @@
+{
+ "answer": {
+  "refused": {
+   "code": "FontError",
+   "message": "no such font: nothing",
+   "values": {}
+  }
+ },
+ "case": {
+  "font": "nothing",
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

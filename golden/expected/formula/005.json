@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 100.493,
+     "points": 434,
+     "strokes": 28
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      10.59,
+      88.51,
+      26.02
+     ],
+     "draw_mm": 100.102,
+     "lines": 347,
+     "seconds": 31.1,
+     "strokes": 28,
+     "travel_mm": 179.693
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $x_{i}^{2}$ и ещё\n\n$$x_{i}^{2}$$"
+  }
+ }
+}

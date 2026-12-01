@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 221.583,
+     "points": 668,
+     "strokes": 44
+    },
+    "program": {
+     "bounds": [
+      25.05,
+      9.56,
+      100.66,
+      25.68
+     ],
+     "draw_mm": 221.159,
+     "lines": 593,
+     "seconds": 50.06,
+     "strokes": 44,
+     "travel_mm": 241.736
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $x \\in A \\cup B \\subset \\mathbb{R}$ и ещё\n\n$$x \\in A \\cup B \\subset \\mathbb{R}$$"
+  }
+ }
+}

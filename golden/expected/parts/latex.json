@@ -1,0 +1,3917 @@
+{
+ "answer": {
+  "read": [
+   {
+    "again": "\\frac{a+b}{2}",
+    "text": "(a + b)/2",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "a"
+         },
+         {
+          "is": "Sym",
+          "kind": "bin",
+          "text": "+"
+         },
+         {
+          "is": "Sym",
+          "text": "b"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\frac{\\frac{1}{x}}{y}",
+    "text": "(1/x)/y",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "y"
+         }
+        ]
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "1"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\frac{1}{2}+\\frac{1}{2}",
+    "text": "1/2 + 1/2",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       },
+       "display": true,
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       },
+       "display": false,
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\frac{1}{1+\\frac{1}{x}}",
+    "text": "1/(1 + 1/x)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         },
+         {
+          "is": "Sym",
+          "kind": "bin",
+          "text": "+"
+         },
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            }
+           ]
+          },
+          "display": true,
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "1"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "display": true,
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "x_{i}^{2}",
+    "text": "x_i^2",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "x"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "i"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "x^{y^{z}}",
+    "text": "x^(y^z)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "x"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "base": {
+           "is": "Sym",
+           "text": "y"
+          },
+          "is": "Script",
+          "sup": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "z"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "a_{b_{c}}",
+    "text": "a_b_c",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "a"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "base": {
+           "is": "Sym",
+           "text": "b"
+          },
+          "is": "Script",
+          "sub": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "c"
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sqrt{x}",
+    "text": "√x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Root"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sqrt[3]{x+1}",
+    "text": "3√(x + 1)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         },
+         {
+          "is": "Sym",
+          "kind": "bin",
+          "text": "+"
+         },
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       },
+       "degree": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "3"
+         }
+        ]
+       },
+       "is": "Root"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sqrt{\\frac{a}{\\sqrt{b}}}",
+    "text": "√(a/√b)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "body": {
+              "is": "Row",
+              "items": [
+               {
+                "is": "Sym",
+                "text": "b"
+               }
+              ]
+             },
+             "is": "Root"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "is": "Root"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sum_{i=1}^{n} i",
+    "text": "∑_(i = 1)^n i",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "sign": "∑",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "i"
+         },
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "="
+         },
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "n"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "i"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\prod_{k=1}^{n} k",
+    "text": "∏_(k = 1)^n k",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "sign": "∏",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "k"
+         },
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "="
+         },
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "n"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "k"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\int_{0}^{1} f(x)\\,dx",
+    "text": "∫_0^1 f(x) dx",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "sign": "∫",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "0"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "f"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      },
+      {
+       "is": "Gap",
+       "width": 0.25
+      },
+      {
+       "is": "Sym",
+       "text": "dx"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\iint_{D} f+\\iiint g",
+    "text": "∬_D f + ∭ g",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "sign": "∬",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "D"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "f"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Big",
+       "sign": "∭"
+      },
+      {
+       "is": "Sym",
+       "text": "g"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\oint f",
+    "text": "∮ f",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "sign": "∮"
+      },
+      {
+       "is": "Sym",
+       "text": "f"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\int\\limits_{0}^{1} x",
+    "text": "∫_0^1 x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "limits": true,
+       "sign": "∫",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "0"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "x"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sum\\nolimits_{i} a_{i}",
+    "text": "∑_i a_i",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "limits": false,
+       "sign": "∑",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "i"
+         }
+        ]
+       }
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "a"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "i"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\bigcup_{i} A_{i}\\bigcap_{j} B_{j}",
+    "text": "⋃_i A_i⋂_j B_j",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Big",
+       "sign": "⋃",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "i"
+         }
+        ]
+       }
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "A"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "i"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Big",
+       "sign": "⋂",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "j"
+         }
+        ]
+       }
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "B"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "j"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\lim_{x\\to0} \\frac{\\sin x}{x}",
+    "text": "lim_(x → 0) (sin x)/x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "kind": "func",
+        "text": "lim"
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         },
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "→"
+         },
+         {
+          "is": "Sym",
+          "text": "0"
+         }
+        ]
+       },
+       "is": "Stack"
+      },
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "kind": "func",
+          "text": "sin"
+         },
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\max_{x} f+\\min_{y} g",
+    "text": "max_x f + min_y g",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "kind": "func",
+        "text": "max"
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Stack"
+      },
+      {
+       "is": "Sym",
+       "text": "f"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "kind": "func",
+        "text": "min"
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "y"
+         }
+        ]
+       },
+       "is": "Stack"
+      },
+      {
+       "is": "Sym",
+       "text": "g"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}",
+    "text": "(1 2; 3 4)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "1"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "2"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "3"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "4"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{bmatrix}a & b \\\\ c & d\\end{bmatrix}",
+    "text": "[a b; c d]",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "b"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "c"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "d"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "[",
+       "right": "]"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{vmatrix}a & b \\\\ c & d\\end{vmatrix}",
+    "text": "|a b; c d|",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "b"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "c"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "d"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "|",
+       "right": "|"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{Vmatrix}a & b \\\\ c & d\\end{Vmatrix}",
+    "text": "‖a b; c d‖",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "b"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "c"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "d"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "‖",
+       "right": "‖"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{Bmatrix}a \\\\ b\\end{Bmatrix}",
+    "text": "{a; b}",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "b"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "{",
+       "right": "}"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{matrix}a & b \\\\ c & d\\end{matrix}",
+    "text": "a b; c d",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Grid",
+       "rows": [
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "a"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "b"
+           }
+          ]
+         }
+        ],
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "c"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "d"
+           }
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{pmatrix}\\frac{1}{2} & 0 & ⋯ \\\\ ⋮ & ⋱ & 0 \\\\ 0 & 0 & 1\\end{pmatrix}",
+    "text": "(1/2 0 ⋯; ⋮ ⋱ 0; 0 0 1)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "bottom": {
+              "is": "Row",
+              "items": [
+               {
+                "is": "Sym",
+                "text": "2"
+               }
+              ]
+             },
+             "is": "Frac",
+             "top": {
+              "is": "Row",
+              "items": [
+               {
+                "is": "Sym",
+                "text": "1"
+               }
+              ]
+             }
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "⋯"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "⋮"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "⋱"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "1"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{cases}x & x>0 \\\\ -x & x\\le0\\end{cases}",
+    "text": "{x x > 0; − x x ≤ 0",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "align": "l",
+        "is": "Grid",
+        "rows": [
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            },
+            {
+             "is": "Sym",
+             "kind": "rel",
+             "text": ">"
+            },
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          }
+         ],
+         [
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "kind": "bin",
+             "text": "−"
+            },
+            {
+             "is": "Sym",
+             "text": "x"
+            }
+           ]
+          },
+          {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            },
+            {
+             "is": "Sym",
+             "kind": "rel",
+             "text": "≤"
+            },
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          }
+         ]
+        ]
+       },
+       "is": "Fence",
+       "left": "{",
+       "right": ""
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{aligned}a & =b \\\\ c & =d+e\\end{aligned}",
+    "text": "a = b; c = d + e",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "align": "rl",
+       "is": "Grid",
+       "rows": [
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "a"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "kind": "rel",
+            "text": "="
+           },
+           {
+            "is": "Sym",
+            "text": "b"
+           }
+          ]
+         }
+        ],
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "c"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "kind": "rel",
+            "text": "="
+           },
+           {
+            "is": "Sym",
+            "text": "d"
+           },
+           {
+            "is": "Sym",
+            "kind": "bin",
+            "text": "+"
+           },
+           {
+            "is": "Sym",
+            "text": "e"
+           }
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{array}{lr}a & bbb \\\\ ccc & d\\end{array}",
+    "text": "a bbb; ccc d",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "align": "lr",
+       "is": "Grid",
+       "rows": [
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "a"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "bbb"
+           }
+          ]
+         }
+        ],
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "ccc"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "d"
+           }
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{matrix}a \\\\ bb\\end{matrix}",
+    "text": "a; bb",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Grid",
+       "rows": [
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "a"
+           }
+          ]
+         }
+        ],
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "bb"
+           }
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\vec{v}+\\hat{x}+\\overline{x}+\\dot{x}+\\ddot{x}+\\tilde{x}",
+    "text": "v + x + x + x + x + x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "v"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "vec"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "hat"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "bar"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "dot"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "ddot"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "tilde"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\overline{AB}+\\underline{x}",
+    "text": "AB + x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "AB"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "bar"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "under"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\overrightarrow{AB}",
+    "text": "AB",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "AB"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "vec"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\overbrace{a+b}^{n}+\\underbrace{c+d}_{m}",
+    "text": "a + b^n + c + d_m",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "n"
+         }
+        ]
+       },
+       "base": {
+        "body": {
+         "is": "Row",
+         "items": [
+          {
+           "is": "Sym",
+           "text": "a"
+          },
+          {
+           "is": "Sym",
+           "kind": "bin",
+           "text": "+"
+          },
+          {
+           "is": "Sym",
+           "text": "b"
+          }
+         ]
+        },
+        "is": "Mark",
+        "kind": "overbrace"
+       },
+       "is": "Stack"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "base": {
+        "body": {
+         "is": "Row",
+         "items": [
+          {
+           "is": "Sym",
+           "text": "c"
+          },
+          {
+           "is": "Sym",
+           "kind": "bin",
+           "text": "+"
+          },
+          {
+           "is": "Sym",
+           "text": "d"
+          }
+         ]
+        },
+        "is": "Mark",
+        "kind": "underbrace"
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "m"
+         }
+        ]
+       },
+       "is": "Stack"
+      }
+     ]
+    }
+   },
+   {
+    "again": "A\\xrightarrow{f}B",
+    "text": "A →^f B",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "A"
+      },
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "f"
+         }
+        ]
+       },
+       "is": "Arrow",
+       "sign": "→"
+      },
+      {
+       "is": "Sym",
+       "text": "B"
+      }
+     ]
+    }
+   },
+   {
+    "again": "A\\xrightarrow[g]{f}B",
+    "text": "A →_g^f B",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "A"
+      },
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "f"
+         }
+        ]
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "g"
+         }
+        ]
+       },
+       "is": "Arrow",
+       "sign": "→"
+      },
+      {
+       "is": "Sym",
+       "text": "B"
+      }
+     ]
+    }
+   },
+   {
+    "again": "A\\xleftarrow{f}B\\xRightarrow{t}C",
+    "text": "A ←^f B ⇒^t C",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "A"
+      },
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "f"
+         }
+        ]
+       },
+       "is": "Arrow",
+       "sign": "←"
+      },
+      {
+       "is": "Sym",
+       "text": "B"
+      },
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "t"
+         }
+        ]
+       },
+       "is": "Arrow",
+       "sign": "⇒"
+      },
+      {
+       "is": "Sym",
+       "text": "C"
+      }
+     ]
+    }
+   },
+   {
+    "again": "2H_{2}+O_{2}\\xrightleftarrows[p]{t}2H_{2}O",
+    "text": "2H_2 + O_2 ⇄_p^t 2H_2O",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "2"
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "H"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "O"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      },
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "t"
+         }
+        ]
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "p"
+         }
+        ]
+       },
+       "is": "Arrow",
+       "sign": "⇄"
+      },
+      {
+       "is": "Sym",
+       "text": "2"
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "H"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "O"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\left\\{x\\right.",
+    "text": "{x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "{",
+       "right": ""
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\left\\langle x\\right\\rangle ",
+    "text": "⟨x⟩",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "⟨",
+       "right": "⟩"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\left\\lfloor \\frac{x}{2}\\right\\rfloor +\\left\\lceil x\\right\\rceil ",
+    "text": "⌊x/2⌋ + ⌈x⌉",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "2"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "⌊",
+       "right": "⌋"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "⌈",
+       "right": "⌉"
+      }
+     ]
+    }
+   },
+   {
+    "again": "(\\frac{a}{b}]",
+    "text": "(a/b]",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "b"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": "]"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\left|\\frac{x}{y}\\right|",
+    "text": "|x/y|",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "y"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "x"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "|",
+       "right": "|"
+      }
+     ]
+    }
+   },
+   {
+    "again": "(\\frac{a}{b}\\mid c)",
+    "text": "(a/b ∣ c)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "b"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "a"
+            }
+           ]
+          }
+         },
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "∣"
+         },
+         {
+          "is": "Sym",
+          "text": "c"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      }
+     ]
+    }
+   },
+   {
+    "again": "[0,1)∪(2,5]",
+    "text": "[0,1) ∪ (2,5]",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "0,1"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "[",
+       "right": ")"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "∪"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2,5"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": "]"
+      }
+     ]
+    }
+   },
+   {
+    "again": "f^{′}(x)+g^{′′}(x)",
+    "text": "f^(′)(x) + g^(′′)(x)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "f"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "′"
+         }
+        ]
+       }
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "g"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "′′"
+         }
+        ]
+       }
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      }
+     ]
+    }
+   },
+   {
+    "again": "2,5+f(2, 5)",
+    "text": "2,5 + f(2, 5)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "2,5"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "text": "f"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         },
+         {
+          "is": "Sym",
+          "kind": "punct",
+          "text": ","
+         },
+         {
+          "is": "Sym",
+          "text": "5"
+         }
+        ]
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      }
+     ]
+    }
+   },
+   {
+    "again": "90°",
+    "text": "90°",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "90°"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\text{если }x>0",
+    "text": "если x > 0",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "kind": "text",
+       "text": "если "
+      },
+      {
+       "is": "Sym",
+       "text": "x"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": ">"
+      },
+      {
+       "is": "Sym",
+       "text": "0"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\operatorname{rg}A",
+    "text": "rg A",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "kind": "func",
+       "text": "rg"
+      },
+      {
+       "is": "Sym",
+       "text": "A"
+      }
+     ]
+    }
+   },
+   {
+    "again": "a\\ne b∉C",
+    "text": "a ≠ b ∉ C",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "a"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "≠"
+      },
+      {
+       "is": "Sym",
+       "text": "b"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "∉"
+      },
+      {
+       "is": "Sym",
+       "text": "C"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\binom{n}{k}",
+    "text": "(n/k)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "bar": false,
+        "bottom": {
+         "is": "Row",
+         "items": [
+          {
+           "is": "Sym",
+           "text": "k"
+          }
+         ]
+        },
+        "is": "Frac",
+        "top": {
+         "is": "Row",
+         "items": [
+          {
+           "is": "Sym",
+           "text": "n"
+          }
+         ]
+        }
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ")"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\boxed{x=1}",
+    "text": "x = 1",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         },
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "="
+         },
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "box"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\cancel{x}",
+    "text": "x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "x"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "cancel"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\alpha+\\beta+\\Gamma+\\Omega",
+    "text": "α + β + Γ + Ω",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "α"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "text": "β"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "text": "Γ"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "text": "Ω"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sin x+\\cos^{2}y+\\tg z+\\ln w",
+    "text": "sin x + cos^2 y + tg z + ln w",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "kind": "func",
+       "text": "sin"
+      },
+      {
+       "is": "Sym",
+       "text": "x"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "kind": "func",
+        "text": "cos"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "y"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "kind": "func",
+       "text": "tg"
+      },
+      {
+       "is": "Sym",
+       "text": "z"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "kind": "func",
+       "text": "ln"
+      },
+      {
+       "is": "Sym",
+       "text": "w"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\overset{a}{=}\\underset{b}{=}",
+    "text": "=^a =_b",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "above": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "a"
+         }
+        ]
+       },
+       "base": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "="
+         }
+        ]
+       },
+       "is": "Stack"
+      },
+      {
+       "base": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "kind": "rel",
+          "text": "="
+         }
+        ]
+       },
+       "below": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "b"
+         }
+        ]
+       },
+       "is": "Stack"
+      }
+     ]
+    }
+   },
+   {
+    "again": "x\\in A∪B⊂ℝ",
+    "text": "x ∈ A ∪ B ⊂ ℝ",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "x"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "∈"
+      },
+      {
+       "is": "Sym",
+       "text": "A"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "∪"
+      },
+      {
+       "is": "Sym",
+       "text": "B"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "⊂"
+      },
+      {
+       "is": "Sym",
+       "text": "ℝ"
+      }
+     ]
+    }
+   },
+   {
+    "again": "a\\le b\\ne c\\approx d≡e",
+    "text": "a ≤ b ≠ c ≈ d ≡ e",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "a"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "≤"
+      },
+      {
+       "is": "Sym",
+       "text": "b"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "≠"
+      },
+      {
+       "is": "Sym",
+       "text": "c"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "≈"
+      },
+      {
+       "is": "Sym",
+       "text": "d"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "≡"
+      },
+      {
+       "is": "Sym",
+       "text": "e"
+      }
+     ]
+    }
+   },
+   {
+    "again": "∀x\\,∃y:x⊥y",
+    "text": "∀x ∃y : x ⊥ y",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "∀x"
+      },
+      {
+       "is": "Gap",
+       "width": 0.25
+      },
+      {
+       "is": "Sym",
+       "text": "∃y"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": ":"
+      },
+      {
+       "is": "Sym",
+       "text": "x"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "⊥"
+      },
+      {
+       "is": "Sym",
+       "text": "y"
+      }
+     ]
+    }
+   },
+   {
+    "again": "a\\cdot b\\times c÷d\\pm e",
+    "text": "a · b × c ÷ d ± e",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "a"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "·"
+      },
+      {
+       "is": "Sym",
+       "text": "b"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "×"
+      },
+      {
+       "is": "Sym",
+       "text": "c"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "÷"
+      },
+      {
+       "is": "Sym",
+       "text": "d"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "±"
+      },
+      {
+       "is": "Sym",
+       "text": "e"
+      }
+     ]
+    }
+   },
+   {
+    "again": "100\\%",
+    "text": "100%",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "100%"
+      }
+     ]
+    }
+   },
+   {
+    "again": "a\\,b\\;c\\quad d\\qquad e\\!f",
+    "text": "a b c d e f",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "a"
+      },
+      {
+       "is": "Gap",
+       "width": 0.25
+      },
+      {
+       "is": "Sym",
+       "text": "b"
+      },
+      {
+       "is": "Gap",
+       "width": 0.4
+      },
+      {
+       "is": "Sym",
+       "text": "c"
+      },
+      {
+       "is": "Gap",
+       "width": 1.4
+      },
+      {
+       "is": "Sym",
+       "text": "d"
+      },
+      {
+       "is": "Gap",
+       "width": 2.8
+      },
+      {
+       "is": "Sym",
+       "text": "e"
+      },
+      {
+       "is": "Gap",
+       "width": 0.0
+      },
+      {
+       "is": "Sym",
+       "text": "f"
+      }
+     ]
+    }
+   },
+   {
+    "again": "e^{-\\frac{x^{2}}{2}}",
+    "text": "e^(− (x^2)/2)",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "e"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "kind": "bin",
+          "text": "−"
+         },
+         {
+          "bottom": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "2"
+            }
+           ]
+          },
+          "is": "Frac",
+          "top": {
+           "is": "Row",
+           "items": [
+            {
+             "base": {
+              "is": "Sym",
+              "text": "x"
+             },
+             "is": "Script",
+             "sup": {
+              "is": "Row",
+              "items": [
+               {
+                "is": "Sym",
+                "text": "2"
+               }
+              ]
+             }
+            }
+           ]
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "x_{1},x_{2},...,x_{n}",
+    "text": "x_1, x_2, ..., x_n",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "x"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "kind": "punct",
+       "text": ","
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "x"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "kind": "punct",
+       "text": ","
+      },
+      {
+       "is": "Sym",
+       "text": "..."
+      },
+      {
+       "is": "Sym",
+       "kind": "punct",
+       "text": ","
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "x"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "n"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\nabla\\cdot\\vec{E}=\\frac{\\rho}{\\varepsilon_{0}}",
+    "text": "∇ · E = ρ/ε_0",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "∇"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "·"
+      },
+      {
+       "body": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "E"
+         }
+        ]
+       },
+       "is": "Mark",
+       "kind": "vec"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "="
+      },
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "base": {
+           "is": "Sym",
+           "text": "ε"
+          },
+          "is": "Script",
+          "sub": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "0"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "ρ"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\frac{\\partial^{2}u}{\\partial t^{2}}=c^{2}\\Delta u",
+    "text": "(∂^2u)/(∂t^2) = c^2Δu",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "∂"
+         },
+         {
+          "base": {
+           "is": "Sym",
+           "text": "t"
+          },
+          "is": "Script",
+          "sup": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "2"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "base": {
+           "is": "Sym",
+           "text": "∂"
+          },
+          "is": "Script",
+          "sup": {
+           "is": "Row",
+           "items": [
+            {
+             "is": "Sym",
+             "text": "2"
+            }
+           ]
+          }
+         },
+         {
+          "is": "Sym",
+          "text": "u"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "="
+      },
+      {
+       "base": {
+        "is": "Sym",
+        "text": "c"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "Δu"
+      }
+     ]
+    }
+   },
+   {
+    "again": "ℏ\\omega=ℓ",
+    "text": "ℏω = ℓ",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "ℏω"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "="
+      },
+      {
+       "is": "Sym",
+       "text": "ℓ"
+      }
+     ]
+    }
+   },
+   {
+    "again": "a\\to b\\Rightarrow c⇔d",
+    "text": "a → b ⇒ c ⇔ d",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "a"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "→"
+      },
+      {
+       "is": "Sym",
+       "text": "b"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "⇒"
+      },
+      {
+       "is": "Sym",
+       "text": "c"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "⇔"
+      },
+      {
+       "is": "Sym",
+       "text": "d"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{aligned}a & =b & c & =d \\\\ e & =f & g & =h\\end{aligned}",
+    "text": "a = b c = d; e = f g = h",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "align": "rl",
+       "is": "Grid",
+       "rows": [
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "a"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "kind": "rel",
+            "text": "="
+           },
+           {
+            "is": "Sym",
+            "text": "b"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "c"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "kind": "rel",
+            "text": "="
+           },
+           {
+            "is": "Sym",
+            "text": "d"
+           }
+          ]
+         }
+        ],
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "e"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "kind": "rel",
+            "text": "="
+           },
+           {
+            "is": "Sym",
+            "text": "f"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "g"
+           }
+          ]
+         },
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "kind": "rel",
+            "text": "="
+           },
+           {
+            "is": "Sym",
+            "text": "h"
+           }
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\substack a",
+    "text": "\\substacka",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Lost",
+       "name": "\\substack"
+      },
+      {
+       "is": "Sym",
+       "text": "a"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\foo x+1",
+    "text": "\\foox + 1",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Lost",
+       "name": "\\foo"
+      },
+      {
+       "is": "Sym",
+       "text": "x"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "text": "1"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\frac{1}{}",
+    "text": "1/",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "bottom": {
+        "is": "Row"
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "1"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "",
+    "text": "",
+    "tree": {
+     "is": "Row"
+    }
+   },
+   {
+    "again": "_{3}^{2}",
+    "text": "_3^2",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Row"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "3"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "2"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "x^{}",
+    "text": "x^",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Sym",
+        "text": "x"
+       },
+       "is": "Script",
+       "sup": {
+        "is": "Row"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\begin{weird}\\begin{array}{l}a\\end{array}",
+    "text": "\\begin{weird}a",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Lost",
+       "name": "\\begin{weird}"
+      },
+      {
+       "align": "l",
+       "is": "Grid",
+       "rows": [
+        [
+         {
+          "is": "Row",
+          "items": [
+           {
+            "is": "Sym",
+            "text": "a"
+           }
+          ]
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\left(\\right.",
+    "text": "(",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row"
+       },
+       "is": "Fence",
+       "left": "(",
+       "right": ""
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\sqrt{}",
+    "text": "√",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "body": {
+        "is": "Row"
+       },
+       "is": "Root"
+      }
+     ]
+    }
+   },
+   {
+    "again": "_{6}^{14}C",
+    "text": "_6^14C",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "base": {
+        "is": "Row"
+       },
+       "is": "Script",
+       "sub": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "6"
+         }
+        ]
+       },
+       "sup": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "14"
+         }
+        ]
+       }
+      },
+      {
+       "is": "Sym",
+       "text": "C"
+      }
+     ]
+    }
+   },
+   {
+    "again": "|x|+‖v‖",
+    "text": "|x| + ‖v‖",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "|x|"
+      },
+      {
+       "is": "Sym",
+       "kind": "bin",
+       "text": "+"
+      },
+      {
+       "is": "Sym",
+       "text": "‖v‖"
+      }
+     ]
+    }
+   },
+   {
+    "again": "\\text{(1)}x",
+    "text": "(1)x",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "kind": "text",
+       "text": "(1)"
+      },
+      {
+       "is": "Sym",
+       "text": "x"
+      }
+     ]
+    }
+   },
+   {
+    "again": "F=ma",
+    "text": "F = ma",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "F"
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "="
+      },
+      {
+       "is": "Sym",
+       "text": "ma"
+      }
+     ]
+    }
+   },
+   {
+    "again": "скорость\\ =\\frac{путь}{время}",
+    "text": "скорость = путь/время",
+    "tree": {
+     "is": "Row",
+     "items": [
+      {
+       "is": "Sym",
+       "text": "скорость"
+      },
+      {
+       "is": "Gap",
+       "width": 0.5
+      },
+      {
+       "is": "Sym",
+       "kind": "rel",
+       "text": "="
+      },
+      {
+       "bottom": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "время"
+         }
+        ]
+       },
+       "is": "Frac",
+       "top": {
+        "is": "Row",
+        "items": [
+         {
+          "is": "Sym",
+          "text": "путь"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "case": {
+  "part": "latex",
+  "sources": [
+   "\\frac{a+b}{2}",
+   "\\frac{\\frac{1}{x}}{y}",
+   "\\dfrac{1}{2}+\\tfrac{1}{2}",
+   "\\cfrac{1}{1+\\cfrac{1}{x}}",
+   "x_{i}^{2}",
+   "x^{y^{z}}",
+   "a_{b_{c}}",
+   "\\sqrt{x}",
+   "\\sqrt[3]{x+1}",
+   "\\sqrt{\\frac{a}{\\sqrt{b}}}",
+   "\\sum_{i=1}^{n} i",
+   "\\prod_{k=1}^{n} k",
+   "\\int_0^1 f(x)\\,dx",
+   "\\iint_D f + \\iiint g",
+   "\\oint f",
+   "\\int\\limits_0^1 x",
+   "\\sum\\nolimits_i a_i",
+   "\\bigcup_i A_i \\bigcap_j B_j",
+   "\\lim_{x\\to 0} \\frac{\\sin x}{x}",
+   "\\max_{x} f + \\min_y g",
+   "\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}",
+   "\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}",
+   "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}",
+   "\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}",
+   "\\begin{Bmatrix}a\\\\b\\end{Bmatrix}",
+   "\\begin{matrix}a&b\\\\c&d\\end{matrix}",
+   "\\begin{pmatrix}\\frac12&0&\\cdots\\\\\\vdots&\\ddots&0\\\\0&0&1\\end{pmatrix}",
+   "\\begin{cases}x&x>0\\\\-x&x\\le 0\\end{cases}",
+   "\\begin{aligned}a&=b\\\\c&=d+e\\end{aligned}",
+   "\\begin{array}{lr}a&bbb\\\\ccc&d\\end{array}",
+   "\\begin{gathered}a\\\\bb\\end{gathered}",
+   "\\vec{v}+\\hat{x}+\\bar{x}+\\dot{x}+\\ddot{x}+\\tilde{x}",
+   "\\overline{AB}+\\underline{x}",
+   "\\overrightarrow{AB}",
+   "\\overbrace{a+b}^{n}+\\underbrace{c+d}_{m}",
+   "A\\xrightarrow{f}B",
+   "A\\xrightarrow[g]{f}B",
+   "A\\xleftarrow{f}B\\xRightarrow{t}C",
+   "2H_2+O_2\\xrightleftarrows[p]{t}2H_2O",
+   "\\left\\{ x \\right.",
+   "\\left\\langle x \\right\\rangle",
+   "\\left\\lfloor \\frac{x}{2} \\right\\rfloor+\\left\\lceil x \\right\\rceil",
+   "\\left( \\frac{a}{b} \\right]",
+   "\\left| \\frac{x}{y} \\right|",
+   "\\left( \\frac{a}{b} \\middle| c \\right)",
+   "[0,1) \\cup (2,5]",
+   "f'(x)+g''(x)",
+   "2,5+f(2, 5)",
+   "90^\\circ",
+   "\\text{если }x>0",
+   "\\operatorname{rg} A",
+   "a \\not= b \\not\\in C",
+   "\\binom{n}{k}",
+   "\\boxed{x=1}",
+   "\\cancel{x}",
+   "\\alpha+\\beta+\\Gamma+\\Omega",
+   "\\sin x + \\cos^2 y + \\tan z + \\ln w",
+   "\\overset{a}{=}\\underset{b}{=}",
+   "x \\in A \\cup B \\subset \\mathbb{R}",
+   "a \\leq b \\neq c \\approx d \\equiv e",
+   "\\forall x\\, \\exists y : x \\perp y",
+   "a \\cdot b \\times c \\div d \\pm e",
+   "100\\%",
+   "a\\,b\\;c\\quad d\\qquad e\\!f",
+   "e^{-\\frac{x^{2}}{2}}",
+   "x_1, x_2, \\ldots, x_n",
+   "\\nabla \\cdot \\vec{E} = \\frac{\\rho}{\\varepsilon_0}",
+   "\\frac{\\partial^2 u}{\\partial t^2} = c^2 \\Delta u",
+   "\\hbar\\omega = \\ell",
+   "a \\to b \\Rightarrow c \\Leftrightarrow d",
+   "\\begin{align}a&=b&c&=d\\\\e&=f&g&=h\\end{align}",
+   "\\substack{a}",
+   "\\foo{x}+1",
+   "\\frac{1",
+   "}{",
+   "^2_3",
+   "x^{",
+   "\\begin{weird}a\\end{weird}",
+   "\\left(",
+   "\\sqrt",
+   "{}^{14}_{6}C",
+   "|x|+\\|v\\|",
+   "\\tag{1} x",
+   "\\mathbf{F}=m\\mathbf{a}",
+   "скорость = \\frac{путь}{время}"
+  ]
+ }
+}

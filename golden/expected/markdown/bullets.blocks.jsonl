@@ -1,0 +1,6 @@
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "один"}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "два"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "два с половиной"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "глубже"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 3, "rows": [], "spans": [{"is": "Span", "text": "ещё глубже"}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "три"}], "widths": []}

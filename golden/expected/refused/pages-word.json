@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "bad page list: 'all'",
+   "values": {}
+  }
+ },
+ "case": {
+  "pages": "all",
+  "source": {
+   "file": "pages.pdf"
+  }
+ }
+}

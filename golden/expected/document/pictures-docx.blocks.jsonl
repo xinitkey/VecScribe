@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Снимок прибора:"}], "widths": []}
+{"align": "center", "is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "scale.png", "width": 50.0}, "rows": [], "seen": {"grey_sha256": "574b3bb333eb9405019ecd9ba38e43ff17d2d15718fa485a0fd4a391c5c6c94b", "height": 225, "width": 300}, "spans": [], "widths": []}
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Рисунок 1 — шкала"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "А вот тон:"}], "widths": []}
+{"is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "tone.png", "width": 33.333333}, "rows": [], "seen": {"grey_sha256": "271954896c7acb2f16baf3e6f9d2e67bd8fe8db81282c7e74aefeb9dfe2d17c1", "height": 240, "width": 240}, "spans": [], "widths": []}

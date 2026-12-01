@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 127.037,
+     "points": 458,
+     "strokes": 30
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      12.25,
+      89.62,
+      46.24
+     ],
+     "draw_mm": 126.656,
+     "lines": 375,
+     "seconds": 34.28,
+     "strokes": 30,
+     "travel_mm": 219.886
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\int\\limits_0^1 x$ и ещё\n\n$$\\int\\limits_0^1 x$$"
+  }
+ }
+}

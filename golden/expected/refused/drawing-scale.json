@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "unknown drawing setting",
+   "values": {}
+  }
+ },
+ "case": {
+  "drawing": {
+   "scale": -1
+  },
+  "source": {
+   "file": "plate.dxf"
+  }
+ }
+}

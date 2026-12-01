@@ -1,0 +1,49 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [
+   {
+    "code": "graph_dense",
+    "message": "the curves are too dense to be drawn",
+    "values": {}
+   }
+  ],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 53.601,
+     "points": 215,
+     "strokes": 7
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.07,
+      38.56,
+      45.14
+     ],
+     "draw_mm": 53.382,
+     "lines": 156,
+     "seconds": 9.73,
+     "strokes": 7,
+     "travel_mm": 104.769
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "до\n\n```graph\ny = sin(300x)\ny = sin(301x)\ny = sin(302x)\ny = sin(303x)\ny = sin(304x)\ny = sin(305x)\ny = sin(306x)\ny = sin(307x)\ny = sin(308x)\ny = sin(309x)\ny = sin(310x)\ny = sin(311x)\ny = sin(312x)\ny = sin(313x)\ny = sin(314x)\ny = sin(315x)\n```\n\nпосле"
+  }
+ }
+}

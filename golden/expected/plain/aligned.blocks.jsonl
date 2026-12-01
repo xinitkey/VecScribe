@@ -1,0 +1,3 @@
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "по центру"}], "widths": []}
+{"align": "right", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "справа"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "слева"}], "widths": []}

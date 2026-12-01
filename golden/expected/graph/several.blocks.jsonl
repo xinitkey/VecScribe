@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = sin x\ny = cos x\ny = x/3\nf(x) = 1", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "bd18eb7391dd0b7faa6646977946473abe3a8b54dc6c16d4bb463bf8b49bc074", "size": 36}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

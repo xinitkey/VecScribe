@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "До графика."}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "fenced": "y = sin(x)\nx: -2pi..2pi", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "0d87baf41031e242ca5e68ac4cf0c742dca4ddb739ad0d5876d6fc35b1b58c92", "size": 23}, "is": "Picture", "name": "plot.graph", "options": [["comma", "true"], ["fence", "график"]]}, "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Съешь же ещё этих мягких французских булок, да выпей чаю. Электрификация железнодорожного транспорта началась в тысяча девятьсот двадцать шестом году, 2,5 и 10 % — не одно и то же."}], "widths": []}

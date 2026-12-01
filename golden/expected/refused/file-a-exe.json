@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "unsupported file type: .exe",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "x",
+   "name": "a.exe"
+  }
+ }
+}

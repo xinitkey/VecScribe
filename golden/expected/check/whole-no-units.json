@@ -1,0 +1,27 @@
+{
+ "answer": {
+  "ink": [],
+  "lines": [
+   "G0X1Y1"
+  ],
+  "ok": false,
+  "pen_up_after": [
+   false
+  ],
+  "report": {
+   "bounds": null,
+   "draw_mm": 0.0,
+   "lines": 1,
+   "seconds": 0.0,
+   "strokes": 0,
+   "travel_mm": 0.0
+  },
+  "violations": [
+   "line 1 (G0X1Y1): motion before G21 and G90",
+   "line 1 (G0X1Y1): the program does not end with the pen up"
+  ]
+ },
+ "case": {
+  "gcode": "G0X1Y1"
+ }
+}

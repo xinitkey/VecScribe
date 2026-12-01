@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 510.785,
+     "points": 1110,
+     "strokes": 82
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      8.3,
+      107.27,
+      116.85
+     ],
+     "draw_mm": 509.724,
+     "lines": 983,
+     "seconds": 98.28,
+     "strokes": 81,
+     "travel_mm": 659.992
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "# Заголовок $x^2$\n\n- пункт $\\frac{a}{b}$\n\n> цитата $\\sqrt{x}$\n\n| $\\alpha$ | b |\n|---|---|\n| $\\frac{1}{2}$ | $x_1$ |\n\n**жирная $x$** ~~$y$~~"
+  }
+ }
+}

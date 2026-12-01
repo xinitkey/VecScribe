@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "slant must be within -30..45",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  },
+  "style": {
+   "slant": 90
+  }
+ }
+}

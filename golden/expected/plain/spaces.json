@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 191.959,
+     "points": 697,
+     "strokes": 33
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.24,
+      128.0,
+      17.16
+     ],
+     "draw_mm": 191.246,
+     "lines": 527,
+     "seconds": 38.97,
+     "strokes": 33,
+     "travel_mm": 228.714
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "   отступ   и    пробелы\t табуляция   "
+  }
+ }
+}

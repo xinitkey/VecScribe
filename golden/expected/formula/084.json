@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 140.392,
+     "points": 532,
+     "strokes": 30
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      10.24,
+      95.28,
+      25.32
+     ],
+     "draw_mm": 139.886,
+     "lines": 418,
+     "seconds": 34.15,
+     "strokes": 30,
+     "travel_mm": 184.438
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\mathbf{F}=m\\mathbf{a}$ и ещё\n\n$$\\mathbf{F}=m\\mathbf{a}$$"
+  }
+ }
+}

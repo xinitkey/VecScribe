@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 132.595,
+     "points": 452,
+     "strokes": 36
+    },
+    "program": {
+     "bounds": [
+      25.18,
+      10.81,
+      89.85,
+      35.34
+     ],
+     "draw_mm": 132.196,
+     "lines": 402,
+     "seconds": 39.72,
+     "strokes": 36,
+     "travel_mm": 209.515
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\sum_{i=1}^{n} i$ и ещё\n\n$$\\sum_{i=1}^{n} i$$"
+  }
+ }
+}

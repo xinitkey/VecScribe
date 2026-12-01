@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 207.536,
+     "points": 752,
+     "strokes": 58
+    },
+    "program": {
+     "bounds": [
+      25.11,
+      9.45,
+      95.77,
+      33.42
+     ],
+     "draw_mm": 206.875,
+     "lines": 648,
+     "seconds": 62.36,
+     "strokes": 58,
+     "travel_mm": 247.261
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\lim_{x\\to 0} \\frac{\\sin x}{x}$ и ещё\n\n$$\\lim_{x\\to 0} \\frac{\\sin x}{x}$$"
+  }
+ }
+}

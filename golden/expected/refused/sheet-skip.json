@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "lines to skip must be within 0..200",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "skip": 201
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

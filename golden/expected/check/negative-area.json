@@ -1,0 +1,37 @@
+{
+ "answer": {
+  "ink": [],
+  "lines": [
+   "G21",
+   "G90",
+   "G1Z0F500",
+   "G0X-10Y10",
+   "G1Z0F500"
+  ],
+  "ok": true,
+  "pen_up_after": [
+   false,
+   false,
+   true,
+   true,
+   true
+  ],
+  "report": {
+   "bounds": null,
+   "draw_mm": 0.0,
+   "lines": 5,
+   "seconds": 0.0,
+   "strokes": 0,
+   "travel_mm": 0.0
+  },
+  "violations": []
+ },
+ "case": {
+  "gcode": "G21\nG90\nG1Z0F500\nG0X-10Y10\nG1Z0F500\n",
+  "profile": {
+   "axes": {
+    "corner": "top-right"
+   }
+  }
+ }
+}

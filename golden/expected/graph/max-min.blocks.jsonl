@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = max(x; -x)\ny = min(x; 1)", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "c1d80ba2c6efeaab34c271af207c3624135b118e6abee835163d286d9eef1306", "size": 28}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

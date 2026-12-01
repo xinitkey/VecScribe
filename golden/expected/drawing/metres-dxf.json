@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 0.001146,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 2399.056,
+     "points": 9290,
+     "strokes": 111
+    },
+    "program": {
+     "bounds": [
+      0.15,
+      47.26,
+      164.85,
+      157.74
+     ],
+     "draw_mm": 2397.79,
+     "lines": 1377,
+     "seconds": 205.44,
+     "strokes": 111,
+     "travel_mm": 2227.252
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {},
+  "source": {
+   "file": "metres.dxf"
+  }
+ }
+}

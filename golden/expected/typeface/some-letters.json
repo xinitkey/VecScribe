@@ -1,0 +1,10 @@
+{
+ "answer": {
+  "letters": "абв",
+  "name": "Neucha"
+ },
+ "case": {
+  "chars": "абв",
+  "font_file": "neucha-letters.ttf"
+ }
+}

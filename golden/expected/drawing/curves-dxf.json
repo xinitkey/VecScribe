@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.497273,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 950.281,
+     "points": 379,
+     "strokes": 17
+    },
+    "program": {
+     "bounds": [
+      0.15,
+      13.64,
+      164.85,
+      191.36
+     ],
+     "draw_mm": 950.307,
+     "lines": 456,
+     "seconds": 57.08,
+     "strokes": 17,
+     "travel_mm": 885.037
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {},
+  "source": {
+   "file": "curves.dxf"
+  }
+ }
+}

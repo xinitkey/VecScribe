@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "drawing_unreadable",
+   "message": "cannot read the SVG: ParseError: unclosed token: line 1, column 0",
+   "values": {
+    "why": "unclosed token: line 1, column 0"
+   }
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "<svg",
+   "name": "a.svg"
+  }
+ }
+}

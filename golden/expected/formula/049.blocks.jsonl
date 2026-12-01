@@ -1,0 +1,2 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "текст "}, {"is": "Span", "math": {"is": "Formula", "source": "90^\\circ", "tree": {"is": "Row", "items": [{"is": "Sym", "text": "90°"}]}}, "text": "90°"}, {"is": "Span", "text": " и ещё"}], "widths": []}
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "math": {"display": true, "is": "Formula", "source": "90^\\circ", "tree": {"is": "Row", "items": [{"is": "Sym", "text": "90°"}]}}, "text": "90°"}], "widths": []}

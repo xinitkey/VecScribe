@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "photo: darkness must be within -50..50, size within 10..100 %",
+   "values": {}
+  }
+ },
+ "case": {
+  "photo": {
+   "dark": 80
+  },
+  "source": {
+   "file": "face.png"
+  }
+ }
+}

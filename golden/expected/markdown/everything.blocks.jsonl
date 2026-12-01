@@ -1,0 +1,16 @@
+{"align": "center", "is": "Block", "kind": "heading", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "Лекция 5"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Съешь же ещё этих мягких французских булок, да выпей чаю. Электрификация железнодорожного транспорта началась в тысяча девятьсот двадцать шестом году, 2,5 и 10 % — не одно и то же."}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Вывод"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "раз"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "два"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "quote", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "цитата"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "math": {"display": true, "is": "Formula", "source": "\\int_0^1 x\\,dx = \\frac12", "tree": {"is": "Row", "items": [{"is": "Big", "sign": "∫", "sub": {"is": "Row", "items": [{"is": "Sym", "text": "0"}]}, "sup": {"is": "Row", "items": [{"is": "Sym", "text": "1"}]}}, {"is": "Sym", "text": "x"}, {"is": "Gap", "width": 0.25}, {"is": "Sym", "text": "dx"}, {"is": "Sym", "kind": "rel", "text": "="}, {"bottom": {"is": "Row", "items": [{"is": "Sym", "text": "2"}]}, "is": "Frac", "top": {"is": "Row", "items": [{"is": "Sym", "text": "1"}]}}]}}, "text": "∫_0^1 x dx = 1/2"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"header": 1, "is": "Block", "kind": "table", "rows": [[{"is": "Cell", "spans": [{"is": "Span", "text": "a"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "b"}]}], [{"is": "Cell", "spans": [{"is": "Span", "text": "1"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "2,5"}]}]], "spans": [], "widths": [null, null]}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"checked": true, "is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "готово", "wavy": true}], "widths": []}

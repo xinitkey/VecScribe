@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 0.5,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 257.576,
+     "points": 70,
+     "strokes": 2
+    },
+    "program": {
+     "bounds": [
+      57.1,
+      83.45,
+      107.9,
+      121.55
+     ],
+     "draw_mm": 257.57,
+     "lines": 91,
+     "seconds": 12.26,
+     "strokes": 2,
+     "travel_mm": 182.487
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "scale": 0.5
+  },
+  "source": {
+   "file": "inch.dxf"
+  }
+ }
+}

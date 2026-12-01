@@ -1,0 +1,44 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1923.916,
+     "points": 5326,
+     "strokes": 403
+    },
+    "program": {
+     "bounds": [
+      14.95,
+      11.04,
+      152.68,
+      105.07
+     ],
+     "draw_mm": 1919.657,
+     "lines": 4430,
+     "seconds": 453.04,
+     "strokes": 401,
+     "travel_mm": 2242.564
+    }
+   }
+  ]
+ },
+ "case": {
+  "font": "technical",
+  "source": {
+   "format": "plain",
+   "text": "Съешь ещё этих мягких французских булок, да выпей чаю.\nВ чащах юга жил бы цитрус? Да, но фальшивый экземпляр!\nThe quick brown fox jumps over the lazy dog.\n0123456789 + − = ( ) [ ] { } « » „ “ ” ! ? № % $ € & @ # * / \\ ~ ^ _ | < >\nαβγδεζηθικλμνξοπρστυφχψω ΓΔΘΛΞΠΣΦΨΩ ≤ ≥ ≠ ≈ ∞ ∫ ∑ √ → ⇒ ↔ ∈ ∉ ⊂ ∪ ∩ ∀ ∃ ∅ ° ± × ÷"
+  }
+ }
+}

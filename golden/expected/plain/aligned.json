@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 164.3,
+     "points": 602,
+     "strokes": 25
+    },
+    "program": {
+     "bounds": [
+      25.13,
+      11.74,
+      156.96,
+      35.12
+     ],
+     "draw_mm": 163.696,
+     "lines": 441,
+     "seconds": 31.98,
+     "strokes": 25,
+     "travel_mm": 283.945
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "-> по центру <-\n-> справа ->\nслева"
+  }
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 389.297,
+     "points": 453,
+     "strokes": 38
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      10.0,
+      65.0,
+      30.0
+     ],
+     "draw_mm": 388.971,
+     "lines": 418,
+     "seconds": 49.94,
+     "strokes": 37,
+     "travel_mm": 312.025
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "| **ж** | *к* | ~~з~~ | `код` |\n|---|---|---|---|\n| $x^2$ | $\\frac{a}{b}$ | H$_2$O | — |"
+  }
+ }
+}

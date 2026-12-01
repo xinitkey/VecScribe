@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "до"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"header": 1, "is": "Block", "kind": "table", "rows": [[{"align": "center", "is": "Cell", "spans": [{"is": "Span", "text": "Опыт"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "Ток, А"}]}, {"is": "Cell", "spans": [{"is": "Span", "text": "Примечание"}]}], [{"align": "center", "is": "Cell", "spans": [{"is": "Span", "text": "1"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "0,5"}]}, {"is": "Cell", "spans": [{"is": "Span", "text": "первый"}]}], [{"align": "center", "is": "Cell", "spans": [{"is": "Span", "text": "2"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "1,25"}]}, {"is": "Cell", "spans": [{"is": "Span", "text": "второй, с длинным текстом в ячейке"}]}]], "spans": [], "widths": [null, null, null]}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "после"}], "widths": []}

@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "unknown photo setting: colour",
+   "values": {}
+  }
+ },
+ "case": {
+  "photo": {
+   "colour": 1
+  },
+  "source": {
+   "file": "face.png"
+  }
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 515.359,
+     "points": 964,
+     "strokes": 70
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      79.72
+     ],
+     "draw_mm": 514.479,
+     "lines": 737,
+     "seconds": 94.28,
+     "strokes": 70,
+     "travel_mm": 1048.227
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = e^(-x^2)\n```"
+  }
+ }
+}

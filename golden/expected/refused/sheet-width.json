@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "sheet sides must be within 20..600 mm",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "width": 5
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

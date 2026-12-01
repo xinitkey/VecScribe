@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "до"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "fenced": "просто слова", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "5cc6bbf74866f45e68fc1acf528cfdcf2090baa3f91f5945b3ecf3e15c53cd9b", "size": 23}, "is": "Picture", "name": "plot.graph", "options": [["comma", "true"]]}, "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "после"}], "widths": []}

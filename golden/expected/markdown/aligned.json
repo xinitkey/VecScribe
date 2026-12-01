@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 151.451,
+     "points": 481,
+     "strokes": 25
+    },
+    "program": {
+     "bounds": [
+      71.94,
+      11.74,
+      156.77,
+      26.95
+     ],
+     "draw_mm": 150.997,
+     "lines": 372,
+     "seconds": 31.09,
+     "strokes": 25,
+     "travel_mm": 271.062
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "-> по **центру** <-\n-> справа $x^2$ ->"
+  }
+ }
+}

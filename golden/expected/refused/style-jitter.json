@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "jitter must be within 0..2",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  },
+  "style": {
+   "jitter": 3
+  }
+ }
+}

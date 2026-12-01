@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "код:"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "fenced": "HELLO WORLD", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "787ec76dcafd20c1908eb0936a12f91edd105ab5cd7ecc2b1ae2032648345dff", "size": 11}, "is": "Picture", "name": "code.qr"}, "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "после"}], "widths": []}

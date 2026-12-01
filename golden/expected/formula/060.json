@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 231.069,
+     "points": 838,
+     "strokes": 52
+    },
+    "program": {
+     "bounds": [
+      25.09,
+      9.92,
+      105.66,
+      26.06
+     ],
+     "draw_mm": 230.342,
+     "lines": 686,
+     "seconds": 58.37,
+     "strokes": 52,
+     "travel_mm": 298.027
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $a \\leq b \\neq c \\approx d \\equiv e$ и ещё\n\n$$a \\leq b \\neq c \\approx d \\equiv e$$"
+  }
+ }
+}

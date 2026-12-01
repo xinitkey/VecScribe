@@ -1,0 +1,50 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 381.372,
+     "points": 1308,
+     "strokes": 71
+    },
+    "program": {
+     "bounds": [
+      158.2,
+      11.27,
+      196.68,
+      149.88
+     ],
+     "draw_mm": 380.189,
+     "lines": 1018,
+     "seconds": 84.16,
+     "strokes": 71,
+     "travel_mm": 594.264
+    }
+   }
+  ]
+ },
+ "case": {
+  "profile": {
+   "axes": {
+    "corner": "bottom-right",
+    "x_dir": "up",
+    "y_dir": "left"
+   }
+  },
+  "source": {
+   "format": "markdown",
+   "text": "# Угол\n\nНаписано к краю листа, чтобы было видно, где верх."
+  }
+ }
+}

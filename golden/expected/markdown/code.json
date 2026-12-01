@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 233.017,
+     "points": 774,
+     "strokes": 56
+    },
+    "program": {
+     "bounds": [
+      14.97,
+      9.78,
+      90.74,
+      45.2
+     ],
+     "draw_mm": 232.273,
+     "lines": 667,
+     "seconds": 62.69,
+     "strokes": 56,
+     "travel_mm": 335.861
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "строка с `x = 1` и ``a`b``\n\n```\ndef f(x):\n    return x ** 2\n```"
+  }
+ }
+}

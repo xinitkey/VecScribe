@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = sin(1/x)\nx: -1..1", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "6359847952fb44a74f7466d4014215e6e909c76fcb743fddae2c0adf9344ce6f", "size": 21}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

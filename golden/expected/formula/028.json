@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 219.773,
+     "points": 746,
+     "strokes": 54
+    },
+    "program": {
+     "bounds": [
+      25.09,
+      13.35,
+      96.98,
+      38.95
+     ],
+     "draw_mm": 219.189,
+     "lines": 633,
+     "seconds": 60.38,
+     "strokes": 54,
+     "travel_mm": 331.577
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\begin{cases}x&x>0\\\\-x&x\\le 0\\end{cases}$ и ещё\n\n$$\\begin{cases}x&x>0\\\\-x&x\\le 0\\end{cases}$$"
+  }
+ }
+}

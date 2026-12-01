@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "the cell must be within 0..50 mm",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "cell": 60
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

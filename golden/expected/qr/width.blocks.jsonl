@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "код:"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "fenced": "https://example.org\nwidth = 45", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "68d789dcbaae87ed305dbafe29dc1b6d3b2c440e45ed593e416ed41616e6ebe4", "size": 30}, "is": "Picture", "name": "code.qr", "width": 45.0}, "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "после"}], "widths": []}

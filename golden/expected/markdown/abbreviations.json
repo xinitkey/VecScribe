@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1226.429,
+     "points": 2776,
+     "strokes": 128
+    },
+    "program": {
+     "bounds": [
+      14.97,
+      9.11,
+      153.86,
+      45.85
+     ],
+     "draw_mm": 1224.439,
+     "lines": 2097,
+     "seconds": 168.3,
+     "strokes": 128,
+     "travel_mm": 1065.796
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "США СССР МГТУ США СССР МГТУ США СССР МГТУ США СССР МГТУ США СССР МГТУ США СССР МГТУ США СССР МГТУ США СССР МГТУ "
+  }
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 145.999,
+     "points": 456,
+     "strokes": 28
+    },
+    "program": {
+     "bounds": [
+      25.14,
+      8.69,
+      88.97,
+      34.67
+     ],
+     "draw_mm": 145.601,
+     "lines": 374,
+     "seconds": 32.53,
+     "strokes": 28,
+     "travel_mm": 184.206
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\binom{n}{k}$ и ещё\n\n$$\\binom{n}{k}$$"
+  }
+ }
+}

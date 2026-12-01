@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 228.629,
+     "points": 744,
+     "strokes": 84
+    },
+    "program": {
+     "bounds": [
+      25.11,
+      11.0,
+      109.53,
+      25.34
+     ],
+     "draw_mm": 228.179,
+     "lines": 769,
+     "seconds": 88.21,
+     "strokes": 84,
+     "travel_mm": 366.261
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\vec{v}+\\hat{x}+\\bar{x}+\\dot{x}+\\ddot{x}+\\tilde{x}$ и ещё\n\n$$\\vec{v}+\\hat{x}+\\bar{x}+\\dot{x}+\\ddot{x}+\\tilde{x}$$"
+  }
+ }
+}

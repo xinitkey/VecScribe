@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 156.654,
+     "points": 121,
+     "strokes": 11
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      10.0,
+      35.0,
+      30.0
+     ],
+     "draw_mm": 156.576,
+     "lines": 124,
+     "seconds": 15.96,
+     "strokes": 10,
+     "travel_mm": 129.233
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "| a | b |\n|---|---|\n| 1 | 2 |"
+  }
+ }
+}

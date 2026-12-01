@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "only PDF pages can be traced",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "file": "letter.txt"
+  },
+  "trace": true
+ }
+}

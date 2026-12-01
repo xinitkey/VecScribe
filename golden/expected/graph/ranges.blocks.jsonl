@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = x^2\nx: -3..3\ny: -2..8", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "01fbe976959d41af780fc939273980b2c0cb93fa5d80716fa9367e909070116d", "size": 25}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

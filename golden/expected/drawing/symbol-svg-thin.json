@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.833332,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 541.548,
+     "points": 99,
+     "strokes": 8
+    },
+    "program": {
+     "bounds": [
+      0.0,
+      33.75,
+      165.0,
+      171.25
+     ],
+     "draw_mm": 541.539,
+     "lines": 142,
+     "seconds": 31.35,
+     "strokes": 8,
+     "travel_mm": 504.586
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "thick": false
+  },
+  "source": {
+   "file": "symbol.svg"
+  }
+ }
+}

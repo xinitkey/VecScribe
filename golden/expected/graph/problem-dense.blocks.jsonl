@@ -1,0 +1,5 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "до"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "fenced": "y = sin(300x)\ny = sin(301x)\ny = sin(302x)\ny = sin(303x)\ny = sin(304x)\ny = sin(305x)\ny = sin(306x)\ny = sin(307x)\ny = sin(308x)\ny = sin(309x)\ny = sin(310x)\ny = sin(311x)\ny = sin(312x)\ny = sin(313x)\ny = sin(314x)\ny = sin(315x)", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "b44d6e1c2ef323f4a6339da5b5739c6ec4dd61304e564c8d691b14f78516f332", "size": 223}, "is": "Picture", "name": "plot.graph", "options": [["comma", "true"]]}, "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "после"}], "widths": []}

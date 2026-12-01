@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "SVG files that define entities are not accepted",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "<!DOCTYPE s [<!ENTITY a \"b\">]><svg/>",
+   "name": "entities.svg"
+  }
+ }
+}

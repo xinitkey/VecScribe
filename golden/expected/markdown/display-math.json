@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 130.376,
+     "points": 470,
+     "strokes": 20
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.07,
+      95.73,
+      49.59
+     ],
+     "draw_mm": 129.834,
+     "lines": 338,
+     "seconds": 26.8,
+     "strokes": 20,
+     "travel_mm": 317.093
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "до\n\n$$E = mc^2$$\n\nпосле\n\n$$\n\\frac{a}{b}\n= c\n$$"
+  }
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "answer": {
+  "refused": {
+   "code": "ProfileError",
+   "message": "bad value for corner: 'middle' ('middle' is not a valid Corner)",
+   "values": {}
+  }
+ },
+ "case": {
+  "profile": {
+   "axes": {
+    "corner": "middle"
+   }
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

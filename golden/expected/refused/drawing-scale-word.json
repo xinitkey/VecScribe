@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "a drawing setting is not a number",
+   "values": {}
+  }
+ },
+ "case": {
+  "drawing": {
+   "scale": "big"
+  },
+  "source": {
+   "file": "plate.dxf"
+  }
+ }
+}

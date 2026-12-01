@@ -1,0 +1,47 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 151.266,
+     "points": 728,
+     "strokes": 13
+    },
+    "program": {
+     "bounds": [
+      65.94,
+      76.19,
+      99.31,
+      128.97
+     ],
+     "draw_mm": 150.635,
+     "lines": 213,
+     "seconds": 22.34,
+     "strokes": 13,
+     "travel_mm": 407.152
+    }
+   }
+  ]
+ },
+ "case": {
+  "photo": {
+   "detail": "fine",
+   "mode": "contours",
+   "size": 30
+  },
+  "source": {
+   "file": "face.png"
+  }
+ }
+}

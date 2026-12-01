@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 268.011,
+     "points": 901,
+     "strokes": 70
+    },
+    "program": {
+     "bounds": [
+      25.14,
+      8.84,
+      87.18,
+      27.37
+     ],
+     "draw_mm": 267.198,
+     "lines": 809,
+     "seconds": 75.96,
+     "strokes": 70,
+     "travel_mm": 309.469
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "# не заголовок\n**не жирный** $x^2$"
+  }
+ }
+}

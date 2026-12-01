@@ -1,0 +1,83 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 56.698,
+     "points": 218,
+     "strokes": 8
+    },
+    "program": {
+     "bounds": [
+      24.96,
+      9.56,
+      41.79,
+      16.89
+     ],
+     "draw_mm": 56.513,
+     "lines": 160,
+     "seconds": 10.06,
+     "strokes": 8,
+     "travel_mm": 57.674
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 58.165,
+     "points": 222,
+     "strokes": 8
+    },
+    "program": {
+     "bounds": [
+      25.09,
+      9.6,
+      43.15,
+      17.03
+     ],
+     "draw_mm": 57.91,
+     "lines": 160,
+     "seconds": 10.15,
+     "strokes": 8,
+     "travel_mm": 60.927
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 51.953,
+     "points": 216,
+     "strokes": 8
+    },
+    "program": {
+     "bounds": [
+      25.04,
+      11.78,
+      44.28,
+      17.22
+     ],
+     "draw_mm": 51.745,
+     "lines": 160,
+     "seconds": 9.96,
+     "strokes": 8,
+     "travel_mm": 60.809
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "первая\n\n\\newpage\n\nвторая\n\n<!-- pagebreak -->\n\nтретья"
+  }
+ }
+}

@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": "lines",
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 373.945,
+     "points": 537,
+     "strokes": 8
+    },
+    "program": {
+     "bounds": [
+      61.14,
+      88.78,
+      103.25,
+      115.39
+     ],
+     "draw_mm": 373.922,
+     "lines": 582,
+     "seconds": 21.22,
+     "strokes": 8,
+     "travel_mm": 180.553
+    }
+   }
+  ]
+ },
+ "case": {
+  "photo": {
+   "size": 30
+  },
+  "source": {
+   "file": "handwriting.png"
+  }
+ }
+}

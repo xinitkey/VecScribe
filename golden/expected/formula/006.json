@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 105.082,
+     "points": 446,
+     "strokes": 28
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      10.59,
+      89.5,
+      25.19
+     ],
+     "draw_mm": 104.639,
+     "lines": 354,
+     "seconds": 31.22,
+     "strokes": 28,
+     "travel_mm": 178.609
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $x^{y^{z}}$ и ещё\n\n$$x^{y^{z}}$$"
+  }
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1737.215,
+     "points": 1630,
+     "strokes": 72
+    },
+    "program": {
+     "bounds": [
+      24.95,
+      10.03,
+      102.82,
+      95.14
+     ],
+     "draw_mm": 1737.536,
+     "lines": 1819,
+     "seconds": 131.22,
+     "strokes": 72,
+     "travel_mm": 934.698
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "код:\n\n```qr\nhttps://example.org\nwidth = 45\n```\n\nпосле"
+  }
+ }
+}

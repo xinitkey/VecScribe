@@ -1,0 +1,124 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 683.316,
+     "points": 2038,
+     "strokes": 148
+    },
+    "program": {
+     "bounds": [
+      24.81,
+      9.49,
+      60.38,
+      195.17
+     ],
+     "draw_mm": 681.589,
+     "lines": 1733,
+     "seconds": 168.14,
+     "strokes": 148,
+     "travel_mm": 957.064
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 672.377,
+     "points": 2120,
+     "strokes": 138
+    },
+    "program": {
+     "bounds": [
+      24.88,
+      10.71,
+      67.0,
+      161.32
+     ],
+     "draw_mm": 670.495,
+     "lines": 1710,
+     "seconds": 157.35,
+     "strokes": 138,
+     "travel_mm": 855.257
+    }
+   }
+  ],
+  "text": [
+   "1\\. $_{2}^{4}He$",
+   "",
+   "2\\. $\\overset{def}{=}$",
+   "",
+   "3\\. $\\xrightarrow{t}$",
+   "",
+   "4\\. $\\sum\\limits_{i}^{n}$",
+   "",
+   "5\\. $(a+1)/b$",
+   "",
+   "6\\. $a/b$",
+   "",
+   "7\\. $\\begin{matrix}n \\\\ k\\end{matrix}$",
+   "",
+   "8\\. $\\operatorname{erf}x$",
+   "",
+   "9\\. $\\cos^{2}x$",
+   "",
+   "10\\. $(0;1)$",
+   "",
+   "11\\. $(a\\mid b)$",
+   "",
+   "12\\. $\\left\\lfloor x\\right\\rfloor$",
+   "",
+   "13\\. $\\begin{aligned}a & =b \\\\ cc & =d\\end{aligned}$",
+   "",
+   "14\\. $E=m\\qquad 1$",
+   "",
+   "15\\. $\\oint F$",
+   "",
+   "16\\. $\\dot{x}$",
+   "",
+   "17\\. $\\underline{x}$",
+   "",
+   "18\\. $\\cancel{x}$",
+   "",
+   "19\\. $\\overbrace{x}$",
+   "",
+   "20\\. $\\xrightarrow{t}$",
+   "",
+   "21\\. $+y$",
+   "",
+   "22\\. $\\text{если x}$",
+   "",
+   "23\\. $ℕ$",
+   "",
+   "24\\. $x+\\alpha=h$",
+   "",
+   "25\\. $\\overline{a}+\\vec{b}$",
+   "",
+   "26\\. $a\\ne b$",
+   "",
+   "27\\. $\\begin{array}{lr}aaa & b \\\\ c & ddd\\end{array}$",
+   "",
+   "28\\. $x\\frac{1}{2}$",
+   "",
+   "29\\. $90°$",
+   "",
+   "30\\. $2,5+f(1, 2)$",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "rare-formulas.docx"
+  }
+ }
+}

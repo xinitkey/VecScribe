@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = sqrt(x-3)\nx: 0..10", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "51a68cd20ce4b2899aebab3dcddcedcabb3dd05b87073649ef8ecc0bf227a366", "size": 22}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

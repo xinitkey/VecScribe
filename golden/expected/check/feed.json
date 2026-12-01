@@ -1,0 +1,36 @@
+{
+ "answer": {
+  "ink": [],
+  "lines": [
+   "G21",
+   "G90",
+   "G1Z0F500",
+   "G0X1Y1",
+   "G1X2Y2F9000",
+   "G1Z0F500"
+  ],
+  "ok": false,
+  "pen_up_after": [
+   false,
+   false,
+   true,
+   true,
+   true,
+   true
+  ],
+  "report": {
+   "bounds": null,
+   "draw_mm": 0.0,
+   "lines": 6,
+   "seconds": 0.04,
+   "strokes": 0,
+   "travel_mm": 1.414
+  },
+  "violations": [
+   "line 5 (G1X2Y2F9000): feed must be within 1..5000 mm/min"
+  ]
+ },
+ "case": {
+  "gcode": "G21\nG90\nG1Z0F500\nG0X1Y1\nG1X2Y2F9000\nG1Z0F500\n"
+ }
+}

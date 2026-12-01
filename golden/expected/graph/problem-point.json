@@ -1,0 +1,54 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [
+   {
+    "code": "graph_formula",
+    "message": "graph, line 1: points are written as (1; 2) (3; 4.5)",
+    "values": {
+     "line": 1,
+     "reason": "point",
+     "what": "",
+     "why": "points are written as (1; 2) (3; 4.5)"
+    }
+   }
+  ],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 53.601,
+     "points": 215,
+     "strokes": 7
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.07,
+      38.56,
+      45.14
+     ],
+     "draw_mm": 53.382,
+     "lines": 156,
+     "seconds": 9.73,
+     "strokes": 7,
+     "travel_mm": 104.769
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "до\n\n```graph\n(1; 2; 3)\n```\n\nпосле"
+  }
+ }
+}

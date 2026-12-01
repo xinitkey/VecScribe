@@ -1,0 +1,4 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "строка с "}, {"is": "Span", "text": "x = 1"}, {"is": "Span", "text": " и "}, {"is": "Span", "text": "a`b"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "code", "rows": [], "spans": [{"is": "Span", "text": "def f(x):"}], "widths": []}
+{"is": "Block", "kind": "code", "rows": [], "spans": [{"is": "Span", "text": "    return x ** 2"}], "widths": []}

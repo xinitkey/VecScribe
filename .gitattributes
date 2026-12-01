@@ -1,0 +1,3 @@
+# compared byte for byte
+golden/inputs/** -text
+golden/expected/** -text linguist-generated

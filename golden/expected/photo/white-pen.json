@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "photo_faint",
+   "message": "nothing dark enough to draw was found: make it darker",
+   "values": {}
+  }
+ },
+ "case": {
+  "photo": {
+   "mode": "pen",
+   "size": 25
+  },
+  "source": {
+   "file": "white.png"
+  }
+ }
+}

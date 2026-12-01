@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 227.544,
+     "points": 837,
+     "strokes": 47
+    },
+    "program": {
+     "bounds": [
+      25.01,
+      9.05,
+      147.59,
+      17.07
+     ],
+     "draw_mm": 226.723,
+     "lines": 666,
+     "seconds": 53.71,
+     "strokes": 47,
+     "travel_mm": 302.636
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "это 5$ и 10$, а $x$ — формула, $5 нет"
+  }
+ }
+}

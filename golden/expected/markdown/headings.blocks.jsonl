@@ -1,0 +1,7 @@
+{"align": "center", "is": "Block", "kind": "heading", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "Первый"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Второй"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 3, "rows": [], "spans": [{"is": "Span", "text": "Третий"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 4, "rows": [], "spans": [{"is": "Span", "text": "Четвёртый"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 5, "rows": [], "spans": [{"is": "Span", "text": "Пятый"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 6, "rows": [], "spans": [{"is": "Span", "text": "Шестой"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "текст"}], "widths": []}

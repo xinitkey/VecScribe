@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 350.883,
+     "points": 1376,
+     "strokes": 89
+    },
+    "program": {
+     "bounds": [
+      17.17,
+      8.94,
+      153.67,
+      26.16
+     ],
+     "draw_mm": 349.396,
+     "lines": 1043,
+     "seconds": 96.94,
+     "strokes": 89,
+     "travel_mm": 404.326
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "$$f(x) = a_0 + a_1 x + a_2 x^2 + a_3 x^3 + a_4 x^4 + a_5 x^5 + a_6 x^6 + a_7 x^7 + a_8 x^8 + a_9 x^9$$"
+  }
+ }
+}

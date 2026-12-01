@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = x\ngrid = yes\nequal = yes\nx: -4..4\ny: -3..3", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "3ac3dadc009e6984716f250629804fde17436658738106d6e8a9a0e46bff6587", "size": 46}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

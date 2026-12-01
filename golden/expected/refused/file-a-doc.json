@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "file_old",
+   "message": "old .doc files are not read: save it as .docx",
+   "values": {
+    "ext": ".doc"
+   }
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "x",
+   "name": "a.doc"
+  }
+ }
+}

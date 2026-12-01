@@ -1,0 +1,2 @@
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "по "}, {"is": "Span", "text": "центру", "underline": true}], "widths": []}
+{"align": "right", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "справа "}, {"is": "Span", "math": {"is": "Formula", "source": "x^2", "tree": {"is": "Row", "items": [{"base": {"is": "Sym", "text": "x"}, "is": "Script", "sup": {"is": "Row", "items": [{"is": "Sym", "text": "2"}]}}]}}, "text": "x^2"}], "widths": []}

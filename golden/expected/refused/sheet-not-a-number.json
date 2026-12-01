@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "bad value for width: 'wide'",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "width": "wide"
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

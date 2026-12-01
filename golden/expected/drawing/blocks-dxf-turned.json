@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 0.984135,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 821.58,
+     "points": 189,
+     "strokes": 25
+    },
+    "program": {
+     "bounds": [
+      45.62,
+      0.15,
+      119.38,
+      204.85
+     ],
+     "draw_mm": 821.437,
+     "lines": 260,
+     "seconds": 62.16,
+     "strokes": 24,
+     "travel_mm": 1068.154
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "rotate": 90
+  },
+  "source": {
+   "file": "blocks.dxf"
+  }
+ }
+}

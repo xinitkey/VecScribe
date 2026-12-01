@@ -1,0 +1,50 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   143.0,
+   188.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1289.252,
+     "points": 1880,
+     "strokes": 108
+    },
+    "program": {
+     "bounds": [
+      0.41,
+      0.0,
+      141.38,
+      50.0
+     ],
+     "draw_mm": 1287.445,
+     "lines": 1451,
+     "seconds": 148.68,
+     "strokes": 107,
+     "travel_mm": 904.529
+    }
+   }
+  ]
+ },
+ "case": {
+  "overrides": {
+   "from_zero": true
+  },
+  "profile": {
+   "travel_x": 143,
+   "travel_y": 188
+  },
+  "source": {
+   "format": "markdown",
+   "text": "| Опыт | Ток, А | Примечание |\n|:----:|------:|------------|\n| 1 | 0,5 | первый |\n| 2 | 1,25 | второй, с длинным текстом в ячейке |"
+  }
+ }
+}

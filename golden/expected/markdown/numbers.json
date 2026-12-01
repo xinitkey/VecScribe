@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 374.706,
+     "points": 1312,
+     "strokes": 69
+    },
+    "program": {
+     "bounds": [
+      15.03,
+      10.26,
+      62.25,
+      65.28
+     ],
+     "draw_mm": 373.481,
+     "lines": 993,
+     "seconds": 79.51,
+     "strokes": 69,
+     "travel_mm": 391.509
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "1. один\n2. два\n   1) вложенный\n   2) второй\n10. десять\n100. сто"
+  }
+ }
+}

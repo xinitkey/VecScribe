@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 220.809,
+     "points": 754,
+     "strokes": 38
+    },
+    "program": {
+     "bounds": [
+      25.23,
+      12.92,
+      135.06,
+      21.09
+     ],
+     "draw_mm": 220.117,
+     "lines": 548,
+     "seconds": 44.99,
+     "strokes": 38,
+     "travel_mm": 273.003
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "Если $a^2 + b^2 = c^2$, то $c = \\sqrt{a^2 + b^2}$, и всё."
+  }
+ }
+}

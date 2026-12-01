@@ -1,0 +1,52 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 303.067,
+     "points": 1131,
+     "strokes": 44
+    },
+    "program": {
+     "bounds": [
+      24.87,
+      10.07,
+      80.16,
+      45.1
+     ],
+     "draw_mm": 301.873,
+     "lines": 803,
+     "seconds": 53.28,
+     "strokes": 44,
+     "travel_mm": 292.422
+    }
+   }
+  ],
+  "text": [
+   "до после",
+   "",
+   "в рамке",
+   "",
+   "угол α и °",
+   "",
+   "вставлено осталось",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "boxes.docx"
+  }
+ }
+}

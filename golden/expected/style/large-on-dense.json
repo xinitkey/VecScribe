@@ -1,0 +1,47 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 999.757,
+     "points": 2312,
+     "strokes": 156
+    },
+    "program": {
+     "bounds": [
+      15.03,
+      10.53,
+      141.49,
+      33.35
+     ],
+     "draw_mm": 998.201,
+     "lines": 2245,
+     "seconds": 186.64,
+     "strokes": 156,
+     "travel_mm": 1062.708
+    }
+   }
+  ]
+ },
+ "case": {
+  "sheet": "notebook-dense",
+  "source": {
+   "format": "markdown",
+   "text": "крупно на частых строках крупно на частых строках крупно на частых строках крупно на частых строках "
+  },
+  "style": {
+   "x_height": 4
+  }
+ }
+}

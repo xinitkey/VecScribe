@@ -1,0 +1,12 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Картинка старого вида:"}], "widths": []}
+{"is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "old.png", "width": 25.4}, "rows": [], "seen": {"grey_sha256": "a2ce86ed5c6fbd62d295dc933db6062ae932330cd9cbb5ccd75cf6353289b01e", "height": 150, "width": 200}, "spans": [], "widths": []}
+{"is": "Block", "kind": "picture", "picture": {"is": "Picture", "name": "old.png", "width": 30.0}, "rows": [], "seen": {"grey_sha256": "a2ce86ed5c6fbd62d295dc933db6062ae932330cd9cbb5ccd75cf6353289b01e", "height": 150, "width": 200}, "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "старая рамка"}], "widths": []}
+{"is": "Block", "kind": "table", "rows": [[{"is": "Cell", "spans": [{"is": "Span", "text": "снаружи"}, {"is": "Span", "text": "\n"}, {"is": "Span", "text": "внутри"}, {"is": "Span", "text": "  "}, {"is": "Span", "text": "таблицы"}]}, {"is": "Cell", "spans": [{"is": "Span", "text": "рядом"}]}]], "spans": [], "widths": [null, null]}
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "первый"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "глубже"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 2, "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "ещё глубже"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "второй"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "ссылка "}, {"is": "Span", "text": "с текстом"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "видимое"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 4, "rows": [], "spans": [{"is": "Span", "text": "ЗАГОЛОВОК ЗАГЛАВНЫМИ"}], "widths": []}

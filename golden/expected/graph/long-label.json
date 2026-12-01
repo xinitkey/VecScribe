@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 617.283,
+     "points": 877,
+     "strokes": 56
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      80.0
+     ],
+     "draw_mm": 616.412,
+     "lines": 674,
+     "seconds": 81.85,
+     "strokes": 56,
+     "travel_mm": 843.27
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = sin(x)cos(x) + sin(2x)cos(2x) + x/10\n```"
+  }
+ }
+}

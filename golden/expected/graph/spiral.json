@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 627.803,
+     "points": 1127,
+     "strokes": 64
+    },
+    "program": {
+     "bounds": [
+      47.58,
+      10.0,
+      124.42,
+      80.0
+     ],
+     "draw_mm": 626.963,
+     "lines": 830,
+     "seconds": 89.65,
+     "strokes": 64,
+     "travel_mm": 870.234
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\nx = t*cos(t), y = t*sin(t)\nt: 0..6pi\nequal = yes\n```"
+  }
+ }
+}

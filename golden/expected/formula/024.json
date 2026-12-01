@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 250.563,
+     "points": 584,
+     "strokes": 34
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      12.26,
+      92.08,
+      40.06
+     ],
+     "draw_mm": 250.096,
+     "lines": 473,
+     "seconds": 41.72,
+     "strokes": 34,
+     "travel_mm": 228.97
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}$ и ещё\n\n$$\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}$$"
+  }
+ }
+}

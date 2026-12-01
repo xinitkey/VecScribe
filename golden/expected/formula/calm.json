@@ -1,0 +1,67 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 735.365,
+     "points": 2107,
+     "strokes": 147
+    },
+    "program": {
+     "bounds": [
+      65.04,
+      13.5,
+      107.49,
+      190.76
+     ],
+     "draw_mm": 733.786,
+     "lines": 1740,
+     "seconds": 168.96,
+     "strokes": 147,
+     "travel_mm": 969.971
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 744.805,
+     "points": 1876,
+     "strokes": 131
+    },
+    "program": {
+     "bounds": [
+      64.47,
+      8.2,
+      107.95,
+      161.32
+     ],
+     "draw_mm": 743.226,
+     "lines": 1550,
+     "seconds": 152.39,
+     "strokes": 131,
+     "travel_mm": 805.199
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "$$\\begin{Bmatrix}a\\\\b\\end{Bmatrix}$$\n\n$$\\begin{matrix}a&b\\\\c&d\\end{matrix}$$\n\n$$\\begin{pmatrix}\\frac12&0&\\cdots\\\\\\vdots&\\ddots&0\\\\0&0&1\\end{pmatrix}$$\n\n$$\\begin{cases}x&x>0\\\\-x&x\\le 0\\end{cases}$$\n\n$$\\begin{aligned}a&=b\\\\c&=d+e\\end{aligned}$$\n\n$$\\begin{array}{lr}a&bbb\\\\ccc&d\\end{array}$$\n\n$$\\begin{gathered}a\\\\bb\\end{gathered}$$\n\n$$\\vec{v}+\\hat{x}+\\bar{x}+\\dot{x}+\\ddot{x}+\\tilde{x}$$\n\n$$\\overline{AB}+\\underline{x}$$\n\n$$\\overrightarrow{AB}$$\n\n$$\\overbrace{a+b}^{n}+\\underbrace{c+d}_{m}$$\n\n$$A\\xrightarrow{f}B$$\n\n$$A\\xrightarrow[g]{f}B$$\n\n$$A\\xleftarrow{f}B\\xRightarrow{t}C$$\n\n$$2H_2+O_2\\xrightleftarrows[p]{t}2H_2O$$\n\n$$\\left\\{ x \\right.$$\n\n$$\\left\\langle x \\right\\rangle$$\n\n$$\\left\\lfloor \\frac{x}{2} \\right\\rfloor+\\left\\lceil x \\right\\rceil$$\n\n$$\\left( \\frac{a}{b} \\right]$$\n\n$$\\left| \\frac{x}{y} \\right|$$\n\n$$\\left( \\frac{a}{b} \\middle| c \\right)$$\n\n$$[0,1) \\cup (2,5]$$\n\n$$f'(x)+g''(x)$$\n\n$$2,5+f(2, 5)$$"
+  },
+  "style": {
+   "jitter": 0,
+   "variety": 0
+  }
+ }
+}

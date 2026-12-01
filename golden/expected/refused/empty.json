@@ -1,0 +1,38 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 0,
+     "points": 0,
+     "strokes": 0
+    },
+    "program": {
+     "bounds": null,
+     "draw_mm": 0.0,
+     "lines": 13,
+     "seconds": 0.41,
+     "strokes": 0,
+     "travel_mm": 0.0
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": ""
+  }
+ }
+}

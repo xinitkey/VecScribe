@@ -1,0 +1,22 @@
+{
+ "answer": {
+  "ink": [],
+  "lines": [],
+  "ok": false,
+  "pen_up_after": [],
+  "report": {
+   "bounds": null,
+   "draw_mm": 0.0,
+   "lines": 0,
+   "seconds": 0.0,
+   "strokes": 0,
+   "travel_mm": 0.0
+  },
+  "violations": [
+   "the program is empty"
+  ]
+ },
+ "case": {
+  "gcode": "; a\n(b)\n%\n"
+ }
+}

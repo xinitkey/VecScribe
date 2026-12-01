@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 484.501,
+     "points": 1824,
+     "strokes": 90
+    },
+    "program": {
+     "bounds": [
+      14.87,
+      11.58,
+      150.67,
+      45.73
+     ],
+     "draw_mm": 482.635,
+     "lines": 1339,
+     "seconds": 103.14,
+     "strokes": 90,
+     "travel_mm": 488.976
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "высокая $\\frac{\\frac{a}{b}}{\\frac{c}{d}}$ в строке высокая $\\frac{\\frac{a}{b}}{\\frac{c}{d}}$ в строке высокая $\\frac{\\frac{a}{b}}{\\frac{c}{d}}$ в строке "
+  }
+ }
+}

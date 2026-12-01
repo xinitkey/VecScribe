@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "a photo setting is not a number",
+   "values": {}
+  }
+ },
+ "case": {
+  "photo": {
+   "dark": "very"
+  },
+  "source": {
+   "file": "face.png"
+  }
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 34.4,
+     "points": 127,
+     "strokes": 6
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.0,
+      36.5,
+      15.02
+     ],
+     "draw_mm": 34.279,
+     "lines": 106,
+     "seconds": 7.55,
+     "strokes": 6,
+     "travel_mm": 54.408
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 31.871,
+     "points": 133,
+     "strokes": 3
+    },
+    "program": {
+     "bounds": [
+      25.18,
+      9.7,
+      31.99,
+      15.13
+     ],
+     "draw_mm": 31.769,
+     "lines": 92,
+     "seconds": 4.53,
+     "strokes": 3,
+     "travel_mm": 37.293
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 25.319,
+     "points": 94,
+     "strokes": 5
+    },
+    "program": {
+     "bounds": [
+      25.05,
+      12.0,
+      34.41,
+      17.2
+     ],
+     "draw_mm": 25.213,
+     "lines": 79,
+     "seconds": 6.25,
+     "strokes": 5,
+     "travel_mm": 45.441
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "одна\fдве\fтри"
+  }
+ }
+}

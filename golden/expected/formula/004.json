@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 172.749,
+     "points": 466,
+     "strokes": 42
+    },
+    "program": {
+     "bounds": [
+      25.22,
+      9.02,
+      92.15,
+      42.77
+     ],
+     "draw_mm": 172.353,
+     "lines": 445,
+     "seconds": 47.0,
+     "strokes": 42,
+     "travel_mm": 252.639
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\cfrac{1}{1+\\cfrac{1}{x}}$ и ещё\n\n$$\\cfrac{1}{1+\\cfrac{1}{x}}$$"
+  }
+ }
+}

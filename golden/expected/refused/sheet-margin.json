@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "margins cannot be negative",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "left": -1
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

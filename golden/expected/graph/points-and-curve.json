@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 498.928,
+     "points": 872,
+     "strokes": 73
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      79.72
+     ],
+     "draw_mm": 498.111,
+     "lines": 716,
+     "seconds": 87.61,
+     "strokes": 73,
+     "travel_mm": 451.692
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = x^2\n(1; 1) (2; 4) (-1; 1)\n```"
+  }
+ }
+}

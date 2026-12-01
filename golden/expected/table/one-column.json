@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 248.245,
+     "points": 409,
+     "strokes": 18
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      10.0,
+      35.0,
+      40.0
+     ],
+     "draw_mm": 247.829,
+     "lines": 308,
+     "seconds": 25.71,
+     "strokes": 17,
+     "travel_mm": 178.917
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "| слово |\n|---|\n| раз |\n| два |"
+  }
+ }
+}

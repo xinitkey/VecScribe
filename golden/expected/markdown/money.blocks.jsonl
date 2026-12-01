@@ -1,0 +1,1 @@
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "это 5$ и 10$, а "}, {"is": "Span", "math": {"is": "Formula", "source": "x", "tree": {"is": "Row", "items": [{"is": "Sym", "text": "x"}]}}, "text": "x"}, {"is": "Span", "text": " — формула, $5 нет"}], "widths": []}

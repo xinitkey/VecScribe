@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "unknown text format: html",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "format": "html",
+   "text": "текст"
+  }
+ }
+}

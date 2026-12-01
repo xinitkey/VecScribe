@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "unknown setting: colour",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  },
+  "style": {
+   "colour": 1
+  }
+ }
+}

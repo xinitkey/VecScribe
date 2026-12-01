@@ -1,0 +1,50 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 495.055,
+     "points": 932,
+     "strokes": 48
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      10.0,
+      55.0,
+      40.0
+     ],
+     "draw_mm": 494.097,
+     "lines": 711,
+     "seconds": 64.2,
+     "strokes": 48,
+     "travel_mm": 388.819
+    }
+   }
+  ],
+  "text": [
+   "| месяц | дней |",
+   "| --- | --: |",
+   "| январь | 31 |",
+   "| февраль | 28 |",
+   ""
+  ]
+ },
+ "case": {
+  "pages": "2",
+  "source": {
+   "file": "book.xlsx"
+  }
+ }
+}

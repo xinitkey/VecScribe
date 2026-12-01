@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1314.61,
+     "points": 1957,
+     "strokes": 184
+    },
+    "program": {
+     "bounds": [
+      25.1,
+      10.12,
+      125.85,
+      105.59
+     ],
+     "draw_mm": 1313.192,
+     "lines": 1900,
+     "seconds": 224.19,
+     "strokes": 183,
+     "travel_mm": 1337.319
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "Текст до.\n\n![](plate.dxf){width=80}\n\nТекст после."
+  }
+ }
+}

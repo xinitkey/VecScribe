@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "sheet_empty",
+   "message": "the table is empty",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": " ;; \n;;",
+   "name": "a.csv"
+  }
+ }
+}

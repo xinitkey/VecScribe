@@ -1,0 +1,49 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 278.233,
+     "points": 340,
+     "strokes": 22
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      10.0,
+      45.0,
+      40.0
+     ],
+     "draw_mm": 277.921,
+     "lines": 290,
+     "seconds": 30.73,
+     "strokes": 21,
+     "travel_mm": 211.24
+    }
+   }
+  ],
+  "text": [
+   "<!-- table: noheader -->",
+   "| Шапка | << |",
+   "| --- | --: |",
+   "| a  b<br>c | 1,50 |",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "table.ods"
+  }
+ }
+}

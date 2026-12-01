@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "drawing_unreadable",
+   "message": "cannot read the DXF: Invalid group code \"garbage\" at line 1.",
+   "values": {
+    "why": "Invalid group code \"garbage\" at line 1."
+   }
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "garbage",
+   "name": "a.dxf"
+  }
+ }
+}

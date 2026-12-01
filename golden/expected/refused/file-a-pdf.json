@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "cannot read the PDF: Failed to load document (PDFium: Data format error).",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "bytes": "garbage",
+   "name": "a.pdf"
+  }
+ }
+}

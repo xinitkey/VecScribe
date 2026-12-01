@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [
+   "\\begin{weird}"
+  ],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 89.187,
+     "points": 380,
+     "strokes": 18
+    },
+    "program": {
+     "bounds": [
+      25.28,
+      10.83,
+      87.88,
+      24.85
+     ],
+     "draw_mm": 88.806,
+     "lines": 291,
+     "seconds": 21.42,
+     "strokes": 18,
+     "travel_mm": 158.338
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\begin{weird}a\\end{weird}$ и ещё\n\n$$\\begin{weird}a\\end{weird}$$"
+  }
+ }
+}

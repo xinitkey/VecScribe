@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 745.764,
+     "points": 1715,
+     "strokes": 242
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      80.0
+     ],
+     "draw_mm": 744.391,
+     "lines": 1922,
+     "seconds": 264.54,
+     "strokes": 242,
+     "travel_mm": 1594.753
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = sin x\ny = cos x\ny = x/3\nf(x) = 1\n```"
+  }
+ }
+}

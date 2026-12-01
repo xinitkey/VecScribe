@@ -1,0 +1,8 @@
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Physics of the direct current"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "The current is proportional to the voltage and inversely proportional to the resistance, as every schoolbook says. It was found in 1827."}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "first point"}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "second point"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "a numbered one"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "another one"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Лабораторная работа №3"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Цель: измерить сопротивление проводника и сравнить его с табличным значением."}], "widths": []}

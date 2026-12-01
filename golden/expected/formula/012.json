@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 158.867,
+     "points": 522,
+     "strokes": 44
+    },
+    "program": {
+     "bounds": [
+      25.18,
+      9.81,
+      90.73,
+      36.09
+     ],
+     "draw_mm": 158.428,
+     "lines": 473,
+     "seconds": 48.03,
+     "strokes": 44,
+     "travel_mm": 230.588
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\prod_{k=1}^{n} k$ и ещё\n\n$$\\prod_{k=1}^{n} k$$"
+  }
+ }
+}

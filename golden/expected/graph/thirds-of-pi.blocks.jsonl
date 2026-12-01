@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = cos(x)\nx: -pi/2..3pi/2", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "ba9c9325c23768627d621708350c604a474348fcf17c486d986049d2d26f9525", "size": 26}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

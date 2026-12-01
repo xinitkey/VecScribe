@@ -1,0 +1,16 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "unknown sheet: papyrus",
+   "values": {}
+  }
+ },
+ "case": {
+  "sheet": "papyrus",
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

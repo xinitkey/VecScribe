@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 383.25,
+     "points": 1368,
+     "strokes": 65
+    },
+    "program": {
+     "bounds": [
+      24.95,
+      9.51,
+      106.95,
+      37.5
+     ],
+     "draw_mm": 381.925,
+     "lines": 1021,
+     "seconds": 75.5,
+     "strokes": 65,
+     "travel_mm": 344.388
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "Первый абзац\nпродолжается.\n\nВторой абзац.\n\nТретий."
+  }
+ }
+}

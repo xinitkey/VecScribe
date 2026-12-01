@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 325.093,
+     "points": 1102,
+     "strokes": 62
+    },
+    "program": {
+     "bounds": [
+      25.27,
+      9.44,
+      110.05,
+      33.84
+     ],
+     "draw_mm": 324.139,
+     "lines": 803,
+     "seconds": 70.91,
+     "strokes": 62,
+     "travel_mm": 344.538
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $2H_2+O_2\\xrightleftarrows[p]{t}2H_2O$ и ещё\n\n$$2H_2+O_2\\xrightleftarrows[p]{t}2H_2O$$"
+  }
+ }
+}

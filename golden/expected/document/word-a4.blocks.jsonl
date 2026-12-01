@@ -1,0 +1,15 @@
+{"align": "center", "is": "Block", "kind": "heading", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "Конспект"}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Введение"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Обычный текст с "}, {"is": "Span", "text": "жирным", "underline": true}, {"is": "Span", "text": ", "}, {"is": "Span", "text": "курсивом", "wavy": true}, {"is": "Span", "text": " и "}, {"is": "Span", "strike": true, "text": "зачёркнутым"}, {"is": "Span", "text": ", x"}, {"is": "Span", "shift": 1, "text": "2"}, {"is": "Span", "text": " и H"}, {"is": "Span", "shift": -1, "text": "2"}, {"is": "Span", "text": "O."}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "первый"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "второй"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "вложенный"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "3.", "rows": [], "spans": [{"is": "Span", "text": "третий"}], "widths": []}
+{"is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "пункт"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "по центру"}], "widths": []}
+{"align": "right", "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "справа"}], "widths": []}
+{"is": "Block", "kind": "page_break", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "до разрыва"}, {"is": "Span", "text": " "}], "widths": []}
+{"is": "Block", "kind": "heading", "level": 3, "rows": [], "spans": [{"is": "Span", "text": "Мелкий заголовок"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Строка с "}, {"is": "Span", "text": " "}, {"is": "Span", "text": "переносом и"}, {"is": "Span", "text": " "}, {"is": "Span", "text": "табуляцией."}], "widths": []}

@@ -1,0 +1,17 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "unknown photo setting",
+   "values": {}
+  }
+ },
+ "case": {
+  "photo": {
+   "rotate": 45
+  },
+  "source": {
+   "file": "face.png"
+  }
+ }
+}

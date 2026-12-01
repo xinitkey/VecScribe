@@ -1,0 +1,64 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   210.0,
+   297.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1027.143,
+     "points": 2434,
+     "strokes": 208
+    },
+    "program": {
+     "bounds": [
+      93.62,
+      19.14,
+      126.8,
+      272.64
+     ],
+     "draw_mm": 1024.998,
+     "lines": 2200,
+     "seconds": 235.57,
+     "strokes": 208,
+     "travel_mm": 1177.224
+    }
+   },
+   {
+    "laid_out": {
+     "mm": 153.025,
+     "points": 270,
+     "strokes": 16
+    },
+    "program": {
+     "bounds": [
+      103.92,
+      17.1,
+      116.08,
+      43.81
+     ],
+     "draw_mm": 152.775,
+     "lines": 233,
+     "seconds": 22.23,
+     "strokes": 16,
+     "travel_mm": 211.717
+    }
+   }
+  ]
+ },
+ "case": {
+  "sheet": "a4",
+  "source": {
+   "format": "markdown",
+   "text": "$$\\frac{a+b}{2}$$\n\n$$\\frac{\\frac{1}{x}}{y}$$\n\n$$\\dfrac{1}{2}+\\tfrac{1}{2}$$\n\n$$\\cfrac{1}{1+\\cfrac{1}{x}}$$\n\n$$x_{i}^{2}$$\n\n$$x^{y^{z}}$$\n\n$$a_{b_{c}}$$\n\n$$\\sqrt{x}$$\n\n$$\\sqrt[3]{x+1}$$\n\n$$\\sqrt{\\frac{a}{\\sqrt{b}}}$$\n\n$$\\sum_{i=1}^{n} i$$\n\n$$\\prod_{k=1}^{n} k$$\n\n$$\\int_0^1 f(x)\\,dx$$\n\n$$\\iint_D f + \\iiint g$$\n\n$$\\oint f$$\n\n$$\\int\\limits_0^1 x$$\n\n$$\\sum\\nolimits_i a_i$$\n\n$$\\bigcup_i A_i \\bigcap_j B_j$$\n\n$$\\lim_{x\\to 0} \\frac{\\sin x}{x}$$\n\n$$\\max_{x} f + \\min_y g$$\n\n$$\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}$$\n\n$$\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}$$\n\n$$\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}$$\n\n$$\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}$$"
+  }
+ }
+}

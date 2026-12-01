@@ -1,0 +1,48 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [
+   "Å",
+   "ï",
+   "ñ",
+   "œ"
+  ],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 242.645,
+     "points": 934,
+     "strokes": 46
+    },
+    "program": {
+     "bounds": [
+      24.96,
+      9.43,
+      143.01,
+      16.88
+     ],
+     "draw_mm": 241.663,
+     "lines": 703,
+     "seconds": 52.57,
+     "strokes": 46,
+     "travel_mm": 255.321
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "plain",
+   "text": "Größe, naïve café, Ångström, señor, œuvre, ß"
+  }
+ }
+}

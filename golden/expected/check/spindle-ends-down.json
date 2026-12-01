@@ -1,0 +1,63 @@
+{
+ "answer": {
+  "ink": [
+   [
+    5,
+    6,
+    [
+     [
+      1.0,
+      1.0
+     ],
+     [
+      2.0,
+      2.0
+     ]
+    ]
+   ]
+  ],
+  "lines": [
+   "G21",
+   "G90",
+   "M3S5",
+   "G0X1Y1",
+   "S20",
+   "G1X2Y2F900"
+  ],
+  "ok": false,
+  "pen_up_after": [
+   false,
+   false,
+   true,
+   true,
+   false,
+   false
+  ],
+  "report": {
+   "bounds": [
+    1.0,
+    1.0,
+    2.0,
+    2.0
+   ],
+   "draw_mm": 1.414,
+   "lines": 6,
+   "seconds": 0.09,
+   "strokes": 1,
+   "travel_mm": 0.0
+  },
+  "violations": [
+   "line 6 (G1X2Y2F900): the program does not end with the pen up"
+  ]
+ },
+ "case": {
+  "gcode": "G21\nG90\nM3S5\nG0X1Y1\nS20\nG1X2Y2F900",
+  "profile": {
+   "pen": {
+    "mechanism": "spindle",
+    "s_down": 20,
+    "s_up": 5
+   }
+  }
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "the book has 3 sheets; no sheet 9",
+   "values": {}
+  }
+ },
+ "case": {
+  "pages": "9",
+  "source": {
+   "file": "book.xlsx"
+  }
+ }
+}

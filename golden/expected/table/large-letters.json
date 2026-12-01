@@ -1,0 +1,46 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1546.299,
+     "points": 1880,
+     "strokes": 108
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      8.88,
+      157.0,
+      60.0
+     ],
+     "draw_mm": 1544.934,
+     "lines": 1665,
+     "seconds": 161.64,
+     "strokes": 108,
+     "travel_mm": 1196.218
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "| Опыт | Ток, А | Примечание |\n|:----:|------:|------------|\n| 1 | 0,5 | первый |\n| 2 | 1,25 | второй, с длинным текстом в ячейке |"
+  },
+  "style": {
+   "x_height": 4
+  }
+ }
+}

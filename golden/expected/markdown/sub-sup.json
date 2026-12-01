@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 94.691,
+     "points": 337,
+     "strokes": 20
+    },
+    "program": {
+     "bounds": [
+      24.99,
+      9.5,
+      78.58,
+      15.98
+     ],
+     "draw_mm": 94.398,
+     "lines": 247,
+     "seconds": 23.42,
+     "strokes": 20,
+     "travel_mm": 158.001
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "H$_2$O и x$^2$, 10$^{-3}$, $v_0$"
+  }
+ }
+}

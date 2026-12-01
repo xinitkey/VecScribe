@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 157.536,
+     "points": 484,
+     "strokes": 34
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      10.34,
+      92.99,
+      25.26
+     ],
+     "draw_mm": 157.08,
+     "lines": 402,
+     "seconds": 38.51,
+     "strokes": 34,
+     "travel_mm": 200.3
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\sqrt[3]{x+1}$ и ещё\n\n$$\\sqrt[3]{x+1}$$"
+  }
+ }
+}

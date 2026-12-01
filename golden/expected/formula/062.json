@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 199.881,
+     "points": 746,
+     "strokes": 46
+    },
+    "program": {
+     "bounds": [
+      25.09,
+      9.92,
+      101.99,
+      25.39
+     ],
+     "draw_mm": 199.185,
+     "lines": 605,
+     "seconds": 51.47,
+     "strokes": 46,
+     "travel_mm": 259.531
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $a \\cdot b \\times c \\div d \\pm e$ и ещё\n\n$$a \\cdot b \\times c \\div d \\pm e$$"
+  }
+ }
+}

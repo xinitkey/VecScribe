@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = floor(x)\nx: -3..3", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "bee2d5528d9df384171266d20913aab815ff5a8ef96c01710310e0611cfe6752", "size": 21}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

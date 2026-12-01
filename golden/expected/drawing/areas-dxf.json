@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.22,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1932.004,
+     "points": 637,
+     "strokes": 231
+    },
+    "program": {
+     "bounds": [
+      0.15,
+      58.58,
+      164.85,
+      146.42
+     ],
+     "draw_mm": 1932.105,
+     "lines": 1042,
+     "seconds": 190.85,
+     "strokes": 133,
+     "travel_mm": 876.416
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {},
+  "source": {
+   "file": "areas.dxf"
+  }
+ }
+}

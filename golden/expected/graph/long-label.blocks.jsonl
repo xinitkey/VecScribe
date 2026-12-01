@@ -1,0 +1,1 @@
+{"align": "center", "fenced": "y = sin(x)cos(x) + sin(2x)cos(2x) + x/10", "is": "Block", "kind": "picture", "picture": {"data": {"sha256": "5cd75e62a83b43d8c40b3090232211aa069d41ef075c78690d894183990c02f7", "size": 40}, "is": "Picture", "name": "plot.graph"}, "rows": [], "spans": [], "widths": []}

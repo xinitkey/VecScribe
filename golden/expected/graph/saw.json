@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 590.952,
+     "points": 973,
+     "strokes": 74
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      79.72
+     ],
+     "draw_mm": 589.943,
+     "lines": 759,
+     "seconds": 90.82,
+     "strokes": 74,
+     "travel_mm": 416.714
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = frac(x)\nx: 0..4\n```"
+  }
+ }
+}

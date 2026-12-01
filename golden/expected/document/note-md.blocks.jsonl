@@ -1,0 +1,21 @@
+{"align": "center", "is": "Block", "kind": "heading", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "Закон Ома"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "Ток "}, {"is": "Span", "text": "прямо пропорционален", "underline": true}, {"is": "Span", "text": " напряжению и "}, {"is": "Span", "text": "обратно", "wavy": true}, {"is": "Span", "text": " — сопротивлению: "}, {"is": "Span", "math": {"is": "Formula", "source": "I = \\frac{U}{R}", "tree": {"is": "Row", "items": [{"is": "Sym", "text": "I"}, {"is": "Sym", "kind": "rel", "text": "="}, {"bottom": {"is": "Row", "items": [{"is": "Sym", "text": "R"}]}, "is": "Frac", "top": {"is": "Row", "items": [{"is": "Sym", "text": "U"}]}}]}}, "text": "I = U/R"}, {"is": "Span", "text": "."}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "heading", "level": 2, "rows": [], "spans": [{"is": "Span", "text": "Опыт"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "1.", "rows": [], "spans": [{"is": "Span", "text": "Собрать цепь"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "2.", "rows": [], "spans": [{"is": "Span", "text": "Снять показания"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "вольтметр"}], "widths": []}
+{"is": "Block", "kind": "list_item", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "амперметр"}], "widths": []}
+{"is": "Block", "kind": "list_item", "marker": "3)", "rows": [], "spans": [{"is": "Span", "text": "Записать"}], "widths": []}
+{"checked": true, "is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "готово"}], "widths": []}
+{"checked": false, "is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "не готово"}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "quote", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "Цитата, которая занимает больше одной строки и поэтому переносится на следующую."}], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"header": 1, "is": "Block", "kind": "table", "rows": [[{"is": "Cell", "spans": [{"is": "Span", "text": "Опыт"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "U, В"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "I, А"}]}], [{"is": "Cell", "spans": [{"is": "Span", "text": "1"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "2,0"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "0,5"}]}], [{"is": "Cell", "spans": [{"is": "Span", "text": "2"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "4,0"}]}, {"align": "right", "is": "Cell", "spans": [{"is": "Span", "text": "1,0"}]}]], "spans": [], "widths": [null, null, null]}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "rule", "rows": [], "spans": [], "widths": []}
+{"is": "Block", "kind": "blank", "rows": [], "spans": [], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "strike": true, "text": "Зачёркнуто"}, {"is": "Span", "text": ", "}, {"is": "Span", "text": "код"}, {"is": "Span", "text": ", "}, {"is": "Span", "text": "ссылка"}, {"is": "Span", "text": ", "}, {"is": "Span", "text": "всё сразу", "underline": true, "wavy": true}, {"is": "Span", "text": "."}], "widths": []}

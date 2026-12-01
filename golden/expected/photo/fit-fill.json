@@ -1,0 +1,47 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 6839.0,
+     "points": 748,
+     "strokes": 374
+    },
+    "program": {
+     "bounds": [
+      53.62,
+      90.67,
+      111.36,
+      138.37
+     ],
+     "draw_mm": 6844.022,
+     "lines": 1985,
+     "seconds": 491.71,
+     "strokes": 306,
+     "travel_mm": 715.211
+    }
+   }
+  ]
+ },
+ "case": {
+  "photo": {
+   "fit": "fill",
+   "mode": "hatch",
+   "size": 35
+  },
+  "source": {
+   "file": "landscape.png"
+  }
+ }
+}

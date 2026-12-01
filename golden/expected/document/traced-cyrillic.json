@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 385.268,
+     "points": 902,
+     "strokes": 117
+    },
+    "program": {
+     "bounds": [
+      20.93,
+      9.25,
+      121.22,
+      31.76
+     ],
+     "draw_mm": 385.391,
+     "lines": 1383,
+     "seconds": 122.26,
+     "strokes": 117,
+     "travel_mm": 330.215
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "cyrillic.pdf"
+  },
+  "trace": true
+ }
+}

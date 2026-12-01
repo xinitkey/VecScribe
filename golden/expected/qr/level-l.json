@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 825.585,
+     "points": 1458,
+     "strokes": 122
+    },
+    "program": {
+     "bounds": [
+      24.95,
+      10.03,
+      97.85,
+      80.14
+     ],
+     "draw_mm": 824.806,
+     "lines": 1847,
+     "seconds": 151.02,
+     "strokes": 122,
+     "travel_mm": 1070.773
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "код:\n\n```qr\nlevel = L\nСъешь ещё этих мягких французских булок\n```\n\nпосле"
+  }
+ }
+}

@@ -1,0 +1,54 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.145739,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 2442.652,
+     "points": 1450,
+     "strokes": 159
+    },
+    "program": {
+     "bounds": [
+      0.15,
+      47.26,
+      164.85,
+      157.74
+     ],
+     "draw_mm": 2441.915,
+     "lines": 1665,
+     "seconds": 173.93,
+     "strokes": 159,
+     "travel_mm": 2244.745
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {},
+  "profile": {
+   "axes": {
+    "corner": "bottom-left",
+    "y_dir": "up"
+   },
+   "pen": {
+    "mechanism": "spindle",
+    "s_down": 20,
+    "s_up": 5
+   }
+  },
+  "source": {
+   "file": "plate.dxf"
+  }
+ }
+}

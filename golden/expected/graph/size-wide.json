@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 396.384,
+     "points": 671,
+     "strokes": 58
+    },
+    "program": {
+     "bounds": [
+      21.0,
+      10.0,
+      151.0,
+      40.0
+     ],
+     "draw_mm": 395.751,
+     "lines": 542,
+     "seconds": 69.03,
+     "strokes": 58,
+     "travel_mm": 325.263
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = sin x\nwidth = 130\nheight = 30\n```"
+  }
+ }
+}

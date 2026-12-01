@@ -1,0 +1,48 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 855.984,
+     "points": 3266,
+     "strokes": 175
+    },
+    "program": {
+     "bounds": [
+      14.84,
+      11.1,
+      154.52,
+      35.89
+     ],
+     "draw_mm": 852.83,
+     "lines": 2154,
+     "seconds": 185.23,
+     "strokes": 164,
+     "travel_mm": 778.403
+    }
+   }
+  ]
+ },
+ "case": {
+  "font": "yomogi",
+  "source": {
+   "format": "markdown",
+   "text": "Съешь же ещё этих мягких французских булок, да выпей чаю. Электрификация железнодорожного транспорта началась "
+  },
+  "style": {
+   "joined": true,
+   "seed": 3
+  }
+ }
+}

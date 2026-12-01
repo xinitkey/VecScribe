@@ -1,0 +1,47 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [
+   "漢"
+  ],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 0.5,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 442.689,
+     "points": 775,
+     "strokes": 57
+    },
+    "program": {
+     "bounds": [
+      45.0,
+      85.0,
+      120.0,
+      120.0
+     ],
+     "draw_mm": 441.941,
+     "lines": 599,
+     "seconds": 70.24,
+     "strokes": 57,
+     "travel_mm": 374.969
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "scale": 0.5
+  },
+  "source": {
+   "file": "lettering.dxf"
+  }
+ }
+}

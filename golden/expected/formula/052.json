@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 179.777,
+     "points": 616,
+     "strokes": 38
+    },
+    "program": {
+     "bounds": [
+      25.22,
+      9.44,
+      96.65,
+      26.04
+     ],
+     "draw_mm": 179.182,
+     "lines": 519,
+     "seconds": 42.97,
+     "strokes": 38,
+     "travel_mm": 213.113
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $a \\not= b \\not\\in C$ и ещё\n\n$$a \\not= b \\not\\in C$$"
+  }
+ }
+}

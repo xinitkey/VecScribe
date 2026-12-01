@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 539.403,
+     "points": 1229,
+     "strokes": 162
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      80.0
+     ],
+     "draw_mm": 538.425,
+     "lines": 1294,
+     "seconds": 181.01,
+     "strokes": 161,
+     "travel_mm": 1306.406
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = ln x\ny = lg x\ny = log2(x)\n```"
+  }
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "the margins and the plotter's reach leave no room for text",
+   "values": {}
+  }
+ },
+ "case": {
+  "overrides": {
+   "bottom": 60,
+   "top": 150
+  },
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  }
+ }
+}

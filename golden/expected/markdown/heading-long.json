@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 713.329,
+     "points": 2212,
+     "strokes": 115
+    },
+    "program": {
+     "bounds": [
+      16.22,
+      8.62,
+      155.06,
+      37.35
+     ],
+     "draw_mm": 711.459,
+     "lines": 1775,
+     "seconds": 135.59,
+     "strokes": 115,
+     "travel_mm": 693.683
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "# Очень длинный заголовок, который не помещается на одну строку тетради и переносится"
+  }
+ }
+}

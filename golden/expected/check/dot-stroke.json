@@ -1,0 +1,54 @@
+{
+ "answer": {
+  "ink": [
+   [
+    5,
+    5,
+    [
+     [
+      5.0,
+      5.0
+     ]
+    ]
+   ]
+  ],
+  "lines": [
+   "G21",
+   "G90",
+   "G1Z0F500",
+   "G0X5Y5",
+   "G1Z2F500",
+   "G4P0.2",
+   "G1Z0F500",
+   "G1Z0F500"
+  ],
+  "ok": true,
+  "pen_up_after": [
+   false,
+   false,
+   true,
+   true,
+   false,
+   false,
+   true,
+   true
+  ],
+  "report": {
+   "bounds": [
+    5.0,
+    5.0,
+    5.0,
+    5.0
+   ],
+   "draw_mm": 0.0,
+   "lines": 8,
+   "seconds": 0.68,
+   "strokes": 1,
+   "travel_mm": 0.0
+  },
+  "violations": []
+ },
+ "case": {
+  "gcode": "G21\nG90\nG1Z0F500\nG0X5Y5\nG1Z2F500\nG4P0.2\nG1Z0F500\nG1Z0F500\n"
+ }
+}

@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 191.719,
+     "points": 582,
+     "strokes": 30
+    },
+    "program": {
+     "bounds": [
+      25.08,
+      8.59,
+      93.69,
+      34.75
+     ],
+     "draw_mm": 191.222,
+     "lines": 440,
+     "seconds": 36.01,
+     "strokes": 30,
+     "travel_mm": 205.317
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\left( \\frac{a}{b} \\middle| c \\right)$ и ещё\n\n$$\\left( \\frac{a}{b} \\middle| c \\right)$$"
+  }
+ }
+}

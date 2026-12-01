@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 244.628,
+     "points": 620,
+     "strokes": 38
+    },
+    "program": {
+     "bounds": [
+      25.18,
+      9.79,
+      101.06,
+      28.47
+     ],
+     "draw_mm": 244.127,
+     "lines": 512,
+     "seconds": 45.1,
+     "strokes": 38,
+     "travel_mm": 225.728
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\iint_D f + \\iiint g$ и ещё\n\n$$\\iint_D f + \\iiint g$$"
+  }
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 460.19,
+     "points": 579,
+     "strokes": 38
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      10.0,
+      50.0,
+      50.0
+     ],
+     "draw_mm": 459.52,
+     "lines": 488,
+     "seconds": 52.29,
+     "strokes": 37,
+     "travel_mm": 324.876
+    }
+   }
+  ],
+  "text": [
+   "| имя | цена |",
+   "| --- | --- |",
+   "| Болт | 1,5 |",
+   "|   |   |",
+   "| Гайка | 2 |",
+   ""
+  ]
+ },
+ "case": {
+  "source": {
+   "file": "table.csv"
+  }
+ }
+}

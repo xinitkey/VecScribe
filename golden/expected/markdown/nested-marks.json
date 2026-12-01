@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 496.425,
+     "points": 1306,
+     "strokes": 89
+    },
+    "program": {
+     "bounds": [
+      15.0,
+      9.27,
+      137.45,
+      27.22
+     ],
+     "draw_mm": 495.291,
+     "lines": 1133,
+     "seconds": 102.44,
+     "strokes": 89,
+     "travel_mm": 465.293
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "**жирный с *курсивом* внутри** и *курсив с **жирным***"
+  }
+ }
+}

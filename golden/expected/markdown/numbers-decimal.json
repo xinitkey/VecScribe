@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 233.443,
+     "points": 775,
+     "strokes": 50
+    },
+    "program": {
+     "bounds": [
+      25.1,
+      9.44,
+      151.4,
+      17.08
+     ],
+     "draw_mm": 232.761,
+     "lines": 627,
+     "seconds": 56.95,
+     "strokes": 50,
+     "travel_mm": 325.945
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "Ток 0,5 А, 1 234,56 руб., 3.14, −2, 10⁻³, x₁²"
+  }
+ }
+}

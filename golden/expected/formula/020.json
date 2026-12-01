@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 227.207,
+     "points": 866,
+     "strokes": 54
+    },
+    "program": {
+     "bounds": [
+      25.11,
+      9.61,
+      102.78,
+      33.61
+     ],
+     "draw_mm": 226.301,
+     "lines": 695,
+     "seconds": 59.77,
+     "strokes": 54,
+     "travel_mm": 279.07
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\max_{x} f + \\min_y g$ и ещё\n\n$$\\max_{x} f + \\min_y g$$"
+  }
+ }
+}

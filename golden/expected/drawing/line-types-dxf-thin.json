@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": 1.833333,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 648.309,
+     "points": 320,
+     "strokes": 139
+    },
+    "program": {
+     "bounds": [
+      0.0,
+      8.08,
+      165.0,
+      196.92
+     ],
+     "draw_mm": 648.303,
+     "lines": 841,
+     "seconds": 163.52,
+     "strokes": 139,
+     "travel_mm": 1243.324
+    }
+   }
+  ]
+ },
+ "case": {
+  "drawing": {
+   "thick": false
+  },
+  "source": {
+   "file": "line-types.dxf"
+  }
+ }
+}

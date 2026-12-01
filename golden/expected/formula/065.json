@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 120.843,
+     "points": 576,
+     "strokes": 32
+    },
+    "program": {
+     "bounds": [
+      25.22,
+      13.36,
+      89.8,
+      35.01
+     ],
+     "draw_mm": 120.341,
+     "lines": 428,
+     "seconds": 35.45,
+     "strokes": 32,
+     "travel_mm": 188.618
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $e^{-\\frac{x^{2}}{2}}$ и ещё\n\n$$e^{-\\frac{x^{2}}{2}}$$"
+  }
+ }
+}

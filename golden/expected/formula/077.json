@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 84.169,
+     "points": 350,
+     "strokes": 22
+    },
+    "program": {
+     "bounds": [
+      25.28,
+      10.83,
+      87.0,
+      25.21
+     ],
+     "draw_mm": 83.876,
+     "lines": 295,
+     "seconds": 24.97,
+     "strokes": 22,
+     "travel_mm": 164.113
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $x^{$ и ещё\n\n$$x^{$$"
+  }
+ }
+}

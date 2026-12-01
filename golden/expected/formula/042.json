@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 197.286,
+     "points": 512,
+     "strokes": 44
+    },
+    "program": {
+     "bounds": [
+      25.18,
+      9.48,
+      95.5,
+      33.59
+     ],
+     "draw_mm": 196.851,
+     "lines": 477,
+     "seconds": 49.25,
+     "strokes": 44,
+     "travel_mm": 234.813
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $\\left\\lfloor \\frac{x}{2} \\right\\rfloor+\\left\\lceil x \\right\\rceil$ и ещё\n\n$$\\left\\lfloor \\frac{x}{2} \\right\\rfloor+\\left\\lceil x \\right\\rceil$$"
+  }
+ }
+}

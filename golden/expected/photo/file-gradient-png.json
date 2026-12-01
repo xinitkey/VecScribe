@@ -1,0 +1,45 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": "pen",
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1329.31,
+     "points": 1375,
+     "strokes": 54
+    },
+    "program": {
+     "bounds": [
+      63.28,
+      90.41,
+      106.96,
+      114.57
+     ],
+     "draw_mm": 1329.708,
+     "lines": 477,
+     "seconds": 97.76,
+     "strokes": 54,
+     "travel_mm": 612.818
+    }
+   }
+  ]
+ },
+ "case": {
+  "photo": {
+   "size": 30
+  },
+  "source": {
+   "file": "gradient.png"
+  }
+ }
+}

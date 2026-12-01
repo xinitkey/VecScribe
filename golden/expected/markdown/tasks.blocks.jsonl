@@ -1,0 +1,4 @@
+{"checked": false, "is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "надо"}], "widths": []}
+{"checked": true, "is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "сделано"}], "widths": []}
+{"checked": true, "is": "Block", "kind": "list_item", "rows": [], "spans": [{"is": "Span", "text": "по-русски"}], "widths": []}
+{"checked": false, "is": "Block", "kind": "list_item", "level": 1, "rows": [], "spans": [{"is": "Span", "text": "вложенное"}], "widths": []}

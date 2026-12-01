@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 378.698,
+     "points": 1400,
+     "strokes": 68
+    },
+    "program": {
+     "bounds": [
+      25.07,
+      9.07,
+      107.85,
+      36.77
+     ],
+     "draw_mm": 377.382,
+     "lines": 1034,
+     "seconds": 77.97,
+     "strokes": 68,
+     "travel_mm": 346.148
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст $скорость = \\frac{путь}{время}$ и ещё\n\n$$скорость = \\frac{путь}{время}$$"
+  }
+ }
+}

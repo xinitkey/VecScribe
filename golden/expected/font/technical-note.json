@@ -1,0 +1,48 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 1537.158,
+     "points": 4901,
+     "strokes": 307
+    },
+    "program": {
+     "bounds": [
+      14.88,
+      10.37,
+      156.67,
+      93.26
+     ],
+     "draw_mm": 1532.766,
+     "lines": 3656,
+     "seconds": 346.42,
+     "strokes": 307,
+     "travel_mm": 1562.567
+    }
+   }
+  ]
+ },
+ "case": {
+  "font": "technical",
+  "source": {
+   "format": "markdown",
+   "text": "# Тема\n\nСъешь же ещё этих мягких французских булок, да выпей чаю. Электрификация железнодорожного транспорта началась в тысяча девятьсот двадцать шестом году, 2,5 и 10 % — не одно и то же.\n\n$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$"
+  },
+  "style": {
+   "jitter": 0,
+   "variety": 0
+  }
+ }
+}

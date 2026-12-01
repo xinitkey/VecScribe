@@ -1,0 +1,18 @@
+{
+ "answer": {
+  "refused": {
+   "code": "SheetError",
+   "message": "bad value for indent: 'far'",
+   "values": {}
+  }
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст"
+  },
+  "style": {
+   "indent": "far"
+  }
+ }
+}

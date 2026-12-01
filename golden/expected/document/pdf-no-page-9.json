@@ -1,0 +1,15 @@
+{
+ "answer": {
+  "refused": {
+   "code": "DocumentError",
+   "message": "the PDF has 3 pages; no page 9",
+   "values": {}
+  }
+ },
+ "case": {
+  "pages": "9",
+  "source": {
+   "file": "pages.pdf"
+  }
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [
+   {
+    "code": "qr_setting",
+    "message": "QR code: unknown setting: level = Z",
+    "values": {
+     "what": "level = Z"
+    }
+   }
+  ],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 53.601,
+     "points": 215,
+     "strokes": 7
+    },
+    "program": {
+     "bounds": [
+      24.98,
+      10.07,
+      38.56,
+      45.14
+     ],
+     "draw_mm": 53.382,
+     "lines": 156,
+     "seconds": 9.73,
+     "strokes": 7,
+     "travel_mm": 104.769
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "до\n\n```qr\nlevel = Z\nx\n```\n\nпосле"
+  }
+ }
+}
