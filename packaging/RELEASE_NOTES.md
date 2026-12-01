@@ -5,6 +5,7 @@ Hand-written notes on a Grbl pen plotter.
 **New in 0.3.8**
 
 - *Read the text* is there for a picture put into the text, too: its settings open when it is inserted.
+- A cancel right after a hold lifts the pen at once; it could take half a minute.
 
 **0.3.7** brought:
 

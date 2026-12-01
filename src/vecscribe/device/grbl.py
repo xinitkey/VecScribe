@@ -81,6 +81,7 @@ class GrblController:
         self._needs_flush = False                   # the bridge dropped lines
         self._connected = False
         self.halted = False                         # emergency stop: send nothing until unlocked
+        self._hold_asked = False
         self._forget()
 
     def _forget(self) -> None:
@@ -101,7 +102,7 @@ class GrblController:
         """Open the port and talk to the controller; reads only, moves nothing."""
         self._forget()
         self._network = is_network_url(url)
-        self._busy = self._needs_flush = self.halted = False
+        self._busy = self._needs_flush = self.halted = self._hold_asked = False
         with self._cond:
             self._queue.clear()
             self._fault = None
@@ -295,7 +296,8 @@ class GrblController:
         A buffering bridge drops its queue; lines already inside the controller
         still run, so wait for their acknowledgements.
         """
-        held = self.state.get("state") == "Hold"
+        # the last report may be older than the hold
+        held = self._hold_asked or self.state.get("state") == "Hold"
         if not self.bridge_rx:
             if held:
                 self.resume()           # a held controller acknowledges nothing
@@ -425,9 +427,11 @@ class GrblController:
 
     # -- real-time control ----------------------------------------------------- #
     def hold(self) -> None:
+        self._hold_asked = True
         self.link.write(b"!")
 
     def resume(self) -> None:
+        self._hold_asked = False
         self.link.write(b"~")
 
     def emergency_stop(self) -> None:
@@ -438,6 +442,7 @@ class GrblController:
         """
         with self._cond:
             self.halted = True
+            self._hold_asked = False
             self.link.write(b"!")       # decelerate first: it loses fewer steps
             self.link.write(b"\x18")
 
@@ -460,7 +465,7 @@ class GrblController:
     def _restart(self) -> None:
         seen = self.reset_count
         with self._cond:
-            self.halted = False
+            self.halted = self._hold_asked = False
             self.link.write(b"\x18")
         deadline = time.monotonic() + 2.0
         while self.reset_count == seen and time.monotonic() < deadline and self.link.is_open:

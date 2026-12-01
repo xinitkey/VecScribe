@@ -482,6 +482,22 @@ def test_a_job_can_be_held_on_the_spot(slow, store):
     assert job.status().state == "done"
 
 
+def test_a_cancel_right_after_a_hold_does_not_wait_for_a_report_of_it(slow, store):
+    """The plotter is asked for its state now and then; the last answer may be older than the hold."""
+    g = ready_guard(slow, store)
+    job = job_of(slow, build_program(STROKES * 3, store.get()), g, hold=True).start()
+    assert wait_for(lambda: job.status().sent > 20)
+    slow._stop_polling.set()
+    time.sleep(0.2)
+    slow.state["state"] = "Run"
+    job.pause()
+    job.cancel()
+    began = time.monotonic()
+    job.join(20)
+    assert job.status().state == "cancelled" and not job.status().warning and time.monotonic() - began < 8
+    assert sim(slow).received_lines[-2:] == ["M5", "G4P0.01"]
+
+
 @pytest.mark.parametrize("paused", ["", "paused", "held"])
 def test_cancel_lifts_the_pen_and_goes_home(slow, store, paused):
     g = ready_guard(slow, store)
