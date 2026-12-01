@@ -35,7 +35,9 @@ from compare import LEVELS, Verdict, files, rank                                
 
 PARSED = ("plain", "markdown", "formula", "table", "picture", "qr", "graph", "document")      # groups whose blocks are kept
 # what another processor, or another version of Pillow, numpy or ezdxf, may change; nothing else may change at all
-ELSEWHERE = {"photo": "alike", "picture": "alike", "document": "alike", "drawing": "same", "machine/drawing": "same", "rest/drawing": "same", "rest/photo": "alike", "typeface": "same"}
+ELSEWHERE = {"drawing/part-pdf": "alike", "drawing/turned-pdf": "alike",        # their font is not in the file: pdfium takes one of the system
+             "photo": "alike", "picture": "alike", "document": "alike", "drawing": "same",
+             "machine/drawing": "same", "rest/drawing": "same", "rest/photo": "alike", "typeface": "same"}
 Answer = Dict[str, Any]
 _home: Optional[tempfile.TemporaryDirectory] = None
 

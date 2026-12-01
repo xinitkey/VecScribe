@@ -213,13 +213,14 @@ def files(want: Dict[str, str], got: Dict[str, str]) -> Verdict:
 
 
 def _only_counts(want: Dict[str, str], got: Dict[str, str]) -> bool:
-    """Nothing differs but how long and how many the strokes of the sheets are."""
+    """Nothing differs but how long and how many the strokes of the sheets, and of what is left of them, are."""
     for name in want:
         if name.endswith(".json"):
             a, b = json.loads(want[name])["answer"], json.loads(got[name])["answer"]
-            if len(a.get("sheets", ())) != len(b.get("sheets", ())):
+            counts = {k: 0 for k in ("sheets", "rest") if k in a}
+            if any(len(a[k]) != len(b.get(k, ())) for k in counts):
                 return False
-            if values({**a, "sheets": 0}, {**b, "sheets": 0}).level == "different":
+            if values({**a, **counts}, {**b, **counts}).level == "different":
                 return False
         elif not name.endswith((".gcode", ".strokefont")) and files({name: want[name]}, {name: got[name]}).level == "different":
             return False

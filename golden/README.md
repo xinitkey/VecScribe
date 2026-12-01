@@ -58,5 +58,6 @@ Whatever the level, the same commands have to follow each other: the pen is up b
 speeds, the dwells, the end of the program.
 
 `check` wants everything exact. `check --elsewhere`, which the tests use, lets photos, traced pages,
-drawings and converted fonts differ as far as another processor or another version of numpy, Pillow or
-ezdxf makes them (`ELSEWHERE` in `golden.py`); everything else has to be exact there, too.
+drawings and converted fonts differ as far as another processor, another version of numpy, Pillow or
+ezdxf, or, for a PDF without its font, the fonts of the system make them (`ELSEWHERE` in `golden.py`);
+everything else has to be exact there, too.

@@ -1,5 +1,6 @@
 """The golden files, and the judge of them."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -77,6 +78,21 @@ def test_answers():
     assert v({"lines": 5}, {"lines": 6}) == v({"a": 1}, {}) == v([1], [1, 2]) == v(True, 1) == v("a", "b") == v(None, 0) == "different"
     assert v({"code": "x", "message": "one"}, {"code": "x", "message": "two"}) == "exact"
     assert v({"code": "x", "message": "one"}, {"code": "y", "message": "one"}) == "different"
+
+
+def test_counts_are_as_near_as_the_ink_they_count():
+    """A photo drawn a little differently has other strokes in its rest; a rest that is not drawn at all is seen."""
+    def case(sheets, rest, *programs):
+        told = json.dumps({"answer": {"reach": 1.5, "sheets": sheets, "rest": rest}})
+        return {"a.json": told, **{f"a.{n}.gcode": g for n, g in enumerate(programs, 1)}}
+    one, other = program(A, B, DOT), program(DOT, B, A)
+    want = case([{"mm": 50}], [{"mm": 30}], one)
+    assert compare.files(want, case([{"mm": 51}], [{"mm": 29}], other)).level == "same"
+    assert compare.files(want, case([{"mm": 51}], [{"mm": 29}], one)).level == "different"          # the ink is exact, so are the counts
+    assert compare.files(want, case([{"mm": 50}], [], other)).level == "different"
+    assert compare.files(want, case([], [{"mm": 30}], other)).level == "different"
+    assert compare.files(want, {**case([{"mm": 50}], [{"mm": 30}], other), "a.json": json.dumps({"answer": {"reach": 9.0, "sheets": [{}], "rest": [{}]}})}).level == "different"
+    assert compare.files(want, {"a.json": json.dumps({"answer": {"reach": 1.5, "sheets": [{"mm": 50}]}}), "a.1.gcode": other}).level == "different"
 
 
 def test_a_missing_sheet_is_seen():

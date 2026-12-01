@@ -292,13 +292,25 @@ def test_a_stop_does_not_wait_for_another_command(studio):
 
 def test_a_stop_leaves_the_pen_where_it_is_and_lets_nothing_go_on(studio):
     drawing(studio)
-    assert wait_for(lambda: board(studio).mpos[2] > 1.9)
-    written = record(board(studio))
+    b = board(studio)
+
+    def in_a_stroke():
+        with b._lock:
+            b._tick()
+            down = b.mpos[2] > 1.9
+            if down:
+                b.speed = 0.001         # or a busy computer lets the stroke end before the stop
+            return down
+    assert wait_for(in_a_stroke)
+    written = record(b)
     studio.command("stop")
     studio._job.join(10)
     sent = [w for w in written if w != b"?"]
     assert b"\x18" in sent and not sent[sent.index(b"\x18") + 1:] and b"~" not in sent
-    assert studio.job_status().state == "stopped" and board(studio).mpos[2] > 1.9
+    stopped = list(b.mpos)
+    b.speed = 1000.0
+    time.sleep(0.1)
+    assert studio.job_status().state == "stopped" and stopped[2] > 1.9 and b.mpos == stopped
 
 
 def test_waiting_commands_are_released_by_a_stop(slow):
