@@ -659,3 +659,18 @@ def test_http_files_may_leave_their_pictures_out(http):
     assert status == 200 and len(kept["sheets"][0]) > len(dropped["sheets"][0])
     status, as_text = http("POST", "/api/file/text", **multipart("a.csv", "а;б\n1;2".encode(), {}))
     assert status == 200 and "![" not in as_text["text"]
+
+
+# ---- the text on a picture ------------------------------------------------------------------------------------- #
+def test_http_the_text_on_a_picture_is_read_and_may_stand_in_its_place(http, monkeypatch):
+    seen = []
+    monkeypatch.setattr("vecscribe.studio.read_photo", lambda data, rotate: seen.append(rotate) or "# не тема\nдва *слова*")
+    name = http("POST", "/api/pictures", **multipart("стр.png", image(), {}))[1]["name"]
+    status, got = http("POST", "/api/pictures/text", {"name": name, "rotate": 90})
+    assert status == 200 and seen == [90]
+    blocks = parse_markdown(got["text"])
+    assert all(b.kind in (Kind.PARAGRAPH, Kind.BLANK) for b in blocks)          # what was read is no markup
+    assert "не тема" in got["text"] and "".join(b.text for b in blocks).endswith("два *слова*")
+    status, err = http("POST", "/api/pictures/text", {"name": "нет.png"})
+    assert status == 400 and err["code"] == "no_picture"
+    assert http("POST", "/api/pictures/text", {"name": name, "rotate": 45})[0] == 400

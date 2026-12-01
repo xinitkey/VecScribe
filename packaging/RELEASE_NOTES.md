@@ -2,7 +2,11 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.7**
+**New in 0.3.8**
+
+- *Read the text* is there for a picture put into the text, too: its settings open when it is inserted.
+
+**0.3.7** brought:
 
 - Real formulas: fraction bars, roots, limits, matrices, systems, vectors. Word formulas are read.
 - Pictures between the lines of a text, also those of a Word or PDF file.

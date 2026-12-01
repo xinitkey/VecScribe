@@ -351,3 +351,12 @@ def test_a_label_tells_the_sheet_and_whether_it_was_a_part():
         "sheet 120 part": {"page": 120, "part": True}, "outline": None, "sheet": None, "sheet x": None, " sheet 3": None, "sheet 3 ": None,
         "sheet  3": None, "Sheet 3": None, "sheet 3 parts": None, "sheet 3part": None, "sheet 3 part ": None, "sheet -3": None, "sheet 3.5": None,
         "sheet 3\n": None, "": None, "лист 3": None, "sheet 1 part part": None}
+
+
+def test_text_can_be_read_wherever_a_photo_may_be():
+    page = (WEB / "index.html").read_text("utf-8")
+    photo = page[page.index('id="photoRow"'):page.index('id="readText"')]
+    dialog = page[page.index('id="pictureDialog"'):].split("</dialog>")[0]
+    assert "</section>" not in photo and 'id="pictureRead"' in dialog
+    for name in ("readText", "pictureRead"):
+        assert any(f'on("{name}", "click"' in (WEB / script).read_text("utf-8") for script in SCRIPTS)

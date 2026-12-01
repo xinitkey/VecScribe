@@ -15,7 +15,7 @@ from .device.guard import PlotterGuard
 from .device.job import Job, JobPart, JobSpec, JobStatus
 from .device.transport import is_simulator
 from .document.drawing import DrawingOptions, is_drawing
-from .document import file_as_text
+from .document import file_as_text, parse_text, to_markdown
 from .document.photo import PhotoOptions
 from .document.picture import PictureStore
 from .document.scan import read_photo
@@ -123,6 +123,13 @@ class Studio:
     def photo_text(data: bytes, rotate: int = 0) -> str:
         """What is written on a photo, to be corrected before it is written again."""
         return read_photo(data, rotate)
+
+    def picture_text(self, name: str, rotate: int = 0) -> str:
+        """What is written on a picture of the text, as Markdown that may stand in its place."""
+        data = self.pictures.get(name)
+        if data is None:
+            raise StudioError(f"no such picture: {name}", code="no_picture")
+        return to_markdown(parse_text(read_photo(data, rotate), "plain"))
 
     def program(self, strokes: Sequence[Stroke], width: float, height: float,
                 optimize: bool = True) -> Program:

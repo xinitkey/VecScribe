@@ -95,6 +95,17 @@ class OutlineRequest(BaseModel):
     height: float = Field(gt=0, le=1000)
 
 
+class PictureTextRequest(BaseModel):
+    name: str
+    rotate: int = 0
+
+
+def _turns(rotate: int) -> int:
+    if rotate not in (0, 90, 180, 270):
+        raise StudioError("rotate by 0, 90, 180 or 270 degrees")
+    return rotate
+
+
 def note_dict(note: Note) -> Dict[str, Any]:
     s = note.spec
     return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
@@ -197,10 +208,13 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
         data = await upload(file)
         return {"name": await run_in_threadpool(st.add_picture, data, file.filename or "")}
 
+    @app.post("/api/pictures/text")
+    async def picture_text(r: PictureTextRequest):
+        return {"text": await run_in_threadpool(st.picture_text, r.name, _turns(r.rotate))}
+
     @app.post("/api/photo/text")
     async def photo_text(file: UploadFile = File(...), rotate: int = Form(0)):
-        if rotate not in (0, 90, 180, 270):
-            raise StudioError("rotate by 0, 90, 180 or 270 degrees")
+        rotate = _turns(rotate)
         data = await upload(file)
         return {"text": await run_in_threadpool(st.photo_text, data, rotate)}
 

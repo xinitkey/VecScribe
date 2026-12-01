@@ -42,15 +42,32 @@ const pictured = { at: -1, picture: null };
 async function addPictures(files) {
   const field = $("text");
   if ($("format").value !== "markdown") $("format").value = "markdown";      // plain text has no pictures
+  const names = [];
   for (const file of files) {
     const form = new FormData();
     form.append("file", file, file.name && PICTURE_FILE.test(file.name) ? file.name : "picture.png");
     const { name } = await api("POST", "pictures", form);
+    names.push(name);
     field.value = putLine(field.value, field.selectionEnd, writePicture({ caption: "", name, options: {} }));
   }
   field.dispatchEvent(new Event("input"));
-  const last = picturesOf(field.value).pop();
-  if (files.length === 1 && last) toast(t("pictureAdded"));
+  const added = picturesOf(field.value).filter((p) => names.includes(p.name)).pop();
+  if (names.length === 1 && added) openPicture(added);       // its size, how it is drawn, the text on it
+  else if (names.length) toast(t("pictureAdded"));
+}
+
+// What is written on the picture takes its place in the text.
+async function readPicture() {
+  const button = $("pictureRead");
+  button.textContent = t("readingText");
+  try {
+    const { text } = await api("POST", "pictures/text", { name: pictured.picture.name, rotate: Number($("pictureRotate").value) });
+    const lines = $("text").value.split("\n"), before = lines[pictured.at - 1], after = lines[pictured.at + 1];
+    changeLine([...(before && before.trim() ? [""] : []), text.trim(), ...(after && after.trim() ? [""] : [])].join("\n"));
+    toast(t("readTextDone"));
+  } finally {
+    button.textContent = t("pictureRead");
+  }
 }
 
 function renderPictures() {
@@ -74,7 +91,13 @@ function openPicture(p) {
   $("pictureDetail").value = p.options.detail || "normal";
   $("pictureDark").value = p.options.dark || "0";
   $("pictureFile").textContent = p.name;
+  $("pictureDialog").append($("toasts"));
   $("pictureDialog").showModal();
+}
+
+function closePicture() {
+  document.body.append($("toasts"));
+  $("pictureDialog").close();
 }
 
 function changeLine(written) {
@@ -82,7 +105,7 @@ function changeLine(written) {
   if (written === null) lines.splice(pictured.at, 1);
   else lines[pictured.at] = written;
   $("text").value = lines.join("\n");
-  $("pictureDialog").close();
+  closePicture();
   $("text").dispatchEvent(new Event("input"));
 }
 
@@ -101,8 +124,10 @@ function savePicture() {
 function wirePictures() {
   on("picture", "change", async (e) => { const files = [...e.target.files]; e.target.value = ""; await addPictures(files); });
   on("pictureSave", "click", savePicture);
+  on("pictureRead", "click", readPicture);
   on("pictureRemove", "click", () => changeLine(null));
-  on("pictureCancel", "click", () => $("pictureDialog").close());
+  on("pictureCancel", "click", closePicture);
+  $("pictureDialog").addEventListener("cancel", () => document.body.append($("toasts")));
   $("text").addEventListener("input", renderPictures);
   $("format").addEventListener("change", renderPictures);
   const pasted = (list) => [...(list || [])].filter((f) => f.type.startsWith("image/") || PICTURE_FILE.test(f.name));

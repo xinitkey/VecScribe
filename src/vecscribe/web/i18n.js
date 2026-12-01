@@ -69,6 +69,8 @@ const STRINGS = {
   "leftOut.equation": ["Формул старого редактора: {n}. Откройте файл в Word, преобразуйте их или наберите в тексте как $x^2$.", "Formulas of an old editor: {n}. Convert them in Word or write them in the text as $x^2$."],
   "leftOut.file": ["Рисунков, которых нет в программе: {n}. Вставьте их кнопкой «Вставить рисунок».", "Pictures the program does not have: {n}. Insert them with the button."],
   filePictures: ["Рисовать картинки из файла", "Draw the pictures of the file"],
+  pictureRead: ["Распознать текст и поставить вместо рисунка", "Read the text and put it in place of the picture"],
+  "e.no_picture": ["Этого рисунка в программе нет: вставьте его заново", "The program does not have this picture: insert it again"],
   pictureAdd: ["Вставить рисунок", "Insert a picture"], pictureAdded: ["Рисунок вставлен: его кнопка под текстом", "The picture is in: its button is below the text"],
   pictureName: ["Рисунок {n} · {name}", "Picture {n} · {name}"], pictureEdit: ["Изменить рисунок", "Change the picture"], pictureTitle: ["Рисунок", "Picture"],
   pictureCaption: ["Подпись", "Caption"], pictureWidth: ["Ширина, мм", "Width, mm"], pictureAuto: ["сама", "automatic"], pictureAlign: ["Место", "Place"], pictureRemove: ["Убрать рисунок", "Remove the picture"],
