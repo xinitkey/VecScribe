@@ -28,6 +28,12 @@ const picturesOf = (text) => text.split("\n").flatMap((line, at) => {
   return picture ? [{ ...picture, at }] : [];
 });
 
+// Why a QR code or a graph of the text is not drawn.
+function problemText({ code, values, message }) {
+  const why = "why." + (values || {}).reason;
+  return STRINGS["e." + code] ? t("e." + code, STRINGS[why] ? { ...values, why: t(why, values) } : values) : message;
+}
+
 // Where a block of its own begins when it is put at the cursor: the lines before and after.
 function putLine(text, cursor, line) {
   const row = text.slice(0, cursor).split("\n").length, lines = text.split("\n");
@@ -71,6 +77,7 @@ async function readPicture() {
 }
 
 function renderPictures() {
+  renderTools();        // both go with the format of the text
   const box = $("pictures"), found = state.file || $("format").value !== "markdown" ? [] : picturesOf($("text").value);
   box.hidden = !found.length;
   box.replaceChildren(...found.map((p, n) => el("button", { type: "button", title: t("pictureEdit"), onclick: () => openPicture(p) },

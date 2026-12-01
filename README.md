@@ -89,7 +89,8 @@ it until you press Unlock. *Cancel* lifts the pen and goes home.
 also after a restart: the program shows what should be on the paper, you move the border if
 it looks different, and the pen writes from there. *Part of the sheet* writes only what you
 draw a box around. The computer does not fall asleep while a sheet is written, and tells
-you when it is done if you want it to. The text you write is kept by itself.
+you when it is done if you want it to. The text you write is kept by itself, under *My notes* by
+name and with its earlier versions.
 
 ## What you can write
 
@@ -112,6 +113,9 @@ program does not know is reported, never dropped in silence.
 **Pictures in the text.** *Insert a picture*, or paste or drop one into the text field: a photo, DXF or
 SVG. Its button below the text sets the width, the place, the caption and how it is drawn.
 Pictures of a Word or PDF file come along; a box switches them off.
+
+**QR codes and graphs.** A fenced block with the word `qr` holds what the code says, one with the
+word `graph` holds functions, such as `y = sin(x)`, and ranges, such as `x: -6..6`.
 
 **Tables.** Open an Excel, OpenDocument or CSV file, a Word or PDF document with tables, or
 paste cells from a spreadsheet into the text field. *Edit its text and tables* turns any of
@@ -137,7 +141,8 @@ are filled. The lettering is written in a technical font after GOST 2.304.
 
 ## Fonts
 
-Bundled: Caveat, Neucha, Pangolin and Shantell Sans, traced to single
+Bundled: Caveat, Neucha, Pangolin, Shantell Sans, Playpen Sans, Yomogi, Klee One, Great Vibes and
+Propis (after Marck Script), traced to single
 lines, all under the SIL Open Font License, and a technical font after GOST 2.304. Add any TTF or OTF in the interface (or
 `vecscribe fonts --add file.ttf`); it stays on your computer. Stroke fonts are plain
 JSON, see [strokefont.py](src/vecscribe/fonts/strokefont.py).

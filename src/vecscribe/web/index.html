@@ -27,7 +27,14 @@
 
 <main>
   <section class="panel compose" aria-labelledby="hCompose">
-    <h2 id="hCompose" data-t="note"></h2>
+    <div class="noteHead">
+      <h2 id="hCompose" data-t="note"></h2>
+      <input id="noteName" maxlength="120" data-tp="noteUnnamed" data-ta="noteName" autocomplete="off">
+      <button id="noteNew" data-t="noteNew"></button>
+      <button id="noteList" data-t="notesTitle"></button>
+    </div>
+    <div id="tools" class="tools" role="toolbar" data-ta="fmTools" hidden></div>
+    <div id="formulas" class="formulas" role="region" data-ta="fmPalette" hidden></div>
     <textarea id="text" rows="12" data-tp="notePlaceholder" spellcheck="true"></textarea>
     <div class="row">
       <label class="file"><input type="file" id="file" accept=".txt,.md,.markdown,.docx,.pdf,.xlsx,.xlsm,.ods,.csv,.tsv,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.dxf,.svg"><span data-t="openFile"></span></label>
@@ -74,6 +81,9 @@
     </div>
     <div class="row">
       <label><span data-t="font"></span><select id="font"></select></label>
+      <button id="fontSamples" class="end" data-t="fontSamples"></button>
+    </div>
+    <div class="row">
       <label><span data-t="format"></span><select id="format">
         <option value="markdown">Markdown</option><option value="plain" data-t="plainText"></option></select></label>
     </div>
@@ -85,7 +95,10 @@
         <label><span data-t="lineStep"></span><input type="number" data-sheet="line_step" min="2" max="50" step="0.5"></label>
       </div>
     </div>
-    <label class="check"><input type="checkbox" id="fromZero"><span data-t="fromZero"></span></label>
+    <div class="row">
+      <label class="check grow"><input type="checkbox" id="fromZero"><span data-t="fromZero"></span></label>
+      <label><span data-t="skipLines"></span><input type="number" data-sheet="skip" min="0" max="200" step="1"></label>
+    </div>
 
     <details>
       <summary data-t="gridAndMargins"></summary>
@@ -101,6 +114,7 @@
         <label><span data-t="bottom"></span><input type="number" data-sheet="bottom" min="0"></label>
       </div>
       <label class="check"><input type="checkbox" data-sheet="mirror"><span data-t="mirror"></span></label>
+      <button type="button" class="quiet" id="resetSheet" data-t="resetSheet"></button>
     </details>
     <details>
       <summary data-t="hand"></summary>
@@ -118,6 +132,7 @@
       </div>
       <label class="check"><input type="checkbox" data-style="joined"><span data-t="joined"></span></label>
       <label class="check"><input type="checkbox" data-style="hyphenate"><span data-t="hyphenate"></span></label>
+      <button type="button" class="quiet" id="resetStyle" data-t="resetStyle"></button>
     </details>
     <details>
       <summary data-t="ownFont"></summary>
@@ -149,6 +164,7 @@
     <p id="look" class="note" hidden><span id="lookText"></span> <button id="lookOther"></button></p>
     <p id="missing" class="note warn" hidden></p>
     <p id="leftOut" class="note warn" hidden></p>
+    <p id="problems" class="note warn" hidden></p>
     <p id="beyond" class="note" hidden><span id="beyondText"></span> <button data-wizard="field" data-t="measureField"></button></p>
   </section>
 
@@ -207,6 +223,7 @@
       </div>
       <div class="row">
         <button id="outline" data-t="outline"></button>
+        <button id="scribble" data-t="scribble"></button>
         <button data-calibrate data-t="calibrate"></button>
       </div>
     </div>
@@ -242,7 +259,7 @@
       <label><span data-t="delayUp"></span><input type="number" id="delayUp" min="0" max="5" step="0.05"></label>
       <label><span data-t="delayDown"></span><input type="number" id="delayDown" min="0" max="5" step="0.05"></label>
     </div>
-    <button id="savePen" class="primary" data-t="savePen"></button>
+    <button id="savePen" class="primary" data-t="savePen"></button> <button type="button" class="quiet" data-reset="pen" data-t="resetPen"></button>
   </section>
   <section>
     <h3>2. <span data-t="calAxes"></span></h3>
@@ -261,7 +278,7 @@
       <label><span data-t="travelY"></span><input type="number" id="travelY" min="20" max="2000"></label>
     </div>
     <p class="hint" data-t="travelHint"></p>
-    <button id="saveAxes" class="primary" data-t="saveAxes"></button>
+    <button id="saveAxes" class="primary" data-t="saveAxes"></button> <button type="button" class="quiet" data-reset="axes" data-t="resetAxes"></button>
   </section>
   <section>
     <h3>3. <span data-t="calSpeed"></span></h3>
@@ -271,7 +288,7 @@
       <label><span data-t="simplify"></span><input type="number" id="simplify" min="0" max="1" step="0.01"></label>
     </div>
     <div class="row">
-      <button id="saveSpeed" class="primary" data-t="saveSpeed"></button>
+      <button id="saveSpeed" class="primary" data-t="saveSpeed"></button> <button type="button" class="quiet" data-reset="speed" data-t="resetSpeed"></button>
       <button id="restoreG54" data-do="restore_g54" data-confirm="restoreConfirm" data-t="restoreG54"></button>
     </div>
   </section>
@@ -310,6 +327,32 @@
   <div class="foot"><button type="button" class="quiet" id="pictureRemove" data-t="pictureRemove"></button><button type="button" id="pictureCancel" data-t="tableCancel"></button><button type="button" class="primary" id="pictureSave" data-t="tableSave"></button></div>
 </dialog>
 
+<dialog id="fontDialog" class="tabler" aria-labelledby="fontTitle">
+  <div class="head"><h2 id="fontTitle" data-t="fontTitle"></h2><button type="button" class="quiet" id="fontClose" data-t="close"></button></div>
+  <label><span data-t="fontText"></span><input id="fontText" maxlength="60"></label>
+  <div id="fontCards" class="fontCards"></div>
+</dialog>
+
+<dialog id="nextDialog" class="welcome" aria-labelledby="nextTitle">
+  <h2 id="nextTitle"></h2>
+  <p id="nextText"></p>
+  <div class="foot"><button type="button" id="nextLater" data-t="nextLater"></button><button type="button" id="nextWrite" class="primary" data-t="nextWrite"></button></div>
+</dialog>
+
+<dialog id="notesDialog" class="tabler notes" aria-labelledby="notesTitle">
+  <div class="head"><h2 id="notesTitle" data-t="notesTitle"></h2><button type="button" class="quiet" id="notesClose" data-t="close"></button></div>
+  <input id="notesSearch" type="search" data-tp="notesSearch" data-ta="notesSearch" autocomplete="off">
+  <ul id="notesList" class="noteList"></ul>
+  <p id="notesEmpty" class="hint" hidden></p>
+  <details id="notesDeleted" hidden><summary data-t="notesDeleted"></summary><p class="hint" data-t="notesDeletedHint"></p><ul id="notesTrash" class="noteList"></ul></details>
+  <section id="versionsBox" hidden>
+    <h3 data-t="versionsTitle"></h3>
+    <p id="versionsNone" class="hint" hidden data-t="versionsNone"></p>
+    <div class="versions"><ul id="versionList" class="noteList"></ul><pre id="versionText" hidden></pre></div>
+    <div class="foot"><button type="button" class="primary" id="versionTake" data-t="versionTake" hidden></button></div>
+  </section>
+</dialog>
+
 <dialog id="off" class="welcome" aria-labelledby="offTitle">
   <h2 id="offTitle" data-t="offTitle"></h2>
   <p id="offText"></p>
@@ -336,7 +379,10 @@
 <script src="tutorial.js?v=dev"></script>
 <script src="table.js?v=dev"></script>
 <script src="picture.js?v=dev"></script>
+<script src="tools.js?v=dev"></script>
+<script src="notes.js?v=dev"></script>
 <script src="rest.js?v=dev"></script>
+<script src="fonts.js?v=dev"></script>
 <script src="notify.js?v=dev"></script>
 <script src="app.js?v=dev"></script>
 </body>

@@ -27,6 +27,7 @@ from .gcode.check import UnsafeProgramError
 from .geometry import OutOfBoundsError
 from .layout.sheets import SheetError
 from .layout.typeface import TypefaceError
+from .notebook import NoteError
 from .notes import Note
 from .preferences import PreferencesError
 from .profile import ProfileError
@@ -38,7 +39,7 @@ ABANDONED = 600.0       # seconds without a page; hidden ones still ask once a m
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 # expected refusals: the message is for the person, the code for the interface
-REFUSALS = (ControllerError, DocumentError, FontError, NotReadyError, OutOfBoundsError,
+REFUSALS = (ControllerError, DocumentError, FontError, NoteError, NotReadyError, OutOfBoundsError,
             PreferencesError, ProfileError, SheetError, StudioError, TypefaceError,
             UnsafeProgramError, UpdateError)
 
@@ -55,6 +56,23 @@ class NoteRequest(BaseModel):
 class DraftRequest(BaseModel):
     text: str
     format: str = "markdown"
+    note: Optional[str] = None          # the note it is kept in, "" for none
+
+
+class SavedNote(BaseModel):
+    title: Optional[str] = None         # None keeps it, "" is the first words
+    text: str
+    format: str = "markdown"
+    snapshot: bool = False              # keep this text as a version too
+    rev: Optional[int] = None           # what the writer saw; if it is behind, what is overwritten is kept
+
+
+class RenamedNote(BaseModel):
+    title: str
+
+
+class CopiedNote(BaseModel):
+    title: Optional[str] = None
 
 
 class ProgramRequest(BaseModel):
@@ -86,6 +104,10 @@ class DrawRequest(BaseModel):
     height: Optional[float] = Field(default=None, gt=0, le=1000)    # changes during a pause
 
 
+class ResetRequest(BaseModel):
+    part: str               # pen, axes or speed
+
+
 class ContinueRequest(BaseModel):
     first: int = Field(ge=0)
 
@@ -110,7 +132,7 @@ def note_dict(note: Note) -> Dict[str, Any]:
     s = note.spec
     return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
                        for sheet in note.sheets],
-            "missing": note.missing, "left_out": note.left_out, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
+            "missing": note.missing, "left_out": note.left_out, "problems": note.problems, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
             "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
 
 
@@ -175,8 +197,49 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
 
     @app.put("/api/draft")
     def keep_draft(r: DraftRequest):
-        st.draft.update(r.model_dump())
+        st.draft.update(r.model_dump(exclude_none=True))
         return {"ok": True}
+
+    @app.get("/api/notes")
+    def notes(deleted: bool = False):
+        return {"notes": st.notes.list(deleted)}
+
+    @app.post("/api/notes")
+    def create_note(r: SavedNote):
+        return st.notes.save(None, r.title, r.text, r.format, r.snapshot)
+
+    @app.get("/api/notes/{note_id}")
+    def get_note(note_id: str):
+        return st.notes.get(note_id)
+
+    @app.put("/api/notes/{note_id}")
+    def save_note(note_id: str, r: SavedNote):
+        return st.notes.save(note_id, r.title, r.text, r.format, r.snapshot, r.rev)
+
+    @app.patch("/api/notes/{note_id}")
+    def rename_note(note_id: str, r: RenamedNote):
+        return st.notes.rename(note_id, r.title)
+
+    @app.delete("/api/notes/{note_id}")
+    def delete_note(note_id: str):
+        st.notes.remove(note_id)
+        return {"ok": True}
+
+    @app.post("/api/notes/{note_id}/copy")
+    def copy_note(note_id: str, r: CopiedNote = CopiedNote()):
+        return st.notes.duplicate(note_id, r.title)
+
+    @app.post("/api/notes/{note_id}/restore")
+    def restore_note(note_id: str):
+        return st.notes.restore(note_id)
+
+    @app.get("/api/notes/{note_id}/versions")
+    def note_versions(note_id: str):
+        return {"versions": st.notes.versions(note_id)}
+
+    @app.get("/api/notes/{note_id}/versions/{n}")
+    def note_version(note_id: str, n: int):
+        return st.notes.get_version(note_id, n)
 
     @app.post("/api/note")
     def note(r: NoteRequest):
@@ -232,6 +295,10 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     def fonts():
         return [vars(f) for f in st.fonts.list()]
 
+    @app.get("/api/fonts/samples")
+    def font_samples(text: str = ""):
+        return st.font_samples(text)
+
     @app.post("/api/fonts")
     async def add_font(file: UploadFile = File(...), name: str = Form(""), chars: str = Form("")):
         data = await upload(file)
@@ -250,6 +317,10 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     @app.patch("/api/profile")
     def update_profile(patch: Dict[str, Any]):
         return st.update_profile(patch)
+
+    @app.post("/api/profile/reset")
+    def reset_profile(r: ResetRequest):
+        return st.reset_profile(r.part)
 
     @app.get("/api/ports")
     def ports():

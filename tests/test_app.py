@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -400,7 +401,8 @@ def test_an_update_never_meets_a_cached_script(http):
         with urllib.request.urlopen(f"http://127.0.0.1:{http.port}{path}", timeout=30) as r:
             assert r.headers["Cache-Control"] == "no-cache"
     page = http("GET", "/")[1].decode()
-    assert page.count(f"?v={__version__}") == 9 and "?v=dev" not in page
+    source = (Path(update.__file__).parent / "web" / "index.html").read_text("utf-8")
+    assert page.count(f"?v={__version__}") == source.count("?v=dev") > 8 and "?v=dev" not in page
 
 
 def test_updates_over_http(http, monkeypatch):

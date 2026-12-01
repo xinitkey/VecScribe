@@ -194,6 +194,8 @@ def cmd_write(args: argparse.Namespace) -> int:
         print(f"no letters for: {' '.join(note.missing)}", file=sys.stderr)
     for what, n in note.left_out.items():
         print(f"not drawn: {n} {what}{'s' if n > 1 else ''}", file=sys.stderr)
+    for problem in note.problems:
+        print(f"not drawn: {problem['message']}", file=sys.stderr)
     count = len(note.sheets)
     if args.only and not 1 <= args.only <= count:
         raise StudioError(f"the note has {count} sheets")

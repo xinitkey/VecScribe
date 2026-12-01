@@ -20,7 +20,7 @@ function jobTitle(job, done = false) {
 }
 
 /** Whether a job that has just ended is worth a message: not a cancelled one, not the outline. */
-const worthTelling = (job) => ENDINGS.includes(job.state) && job.label !== "outline";
+const worthTelling = (job) => ENDINGS.includes(job.state) && !["outline", "scribble"].includes(job.label);
 
 function showJobTitle(job) {
   try { document.title = jobTitle(job, notice.done); } catch (_) { /* no title, no progress */ }

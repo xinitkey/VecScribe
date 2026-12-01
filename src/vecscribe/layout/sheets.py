@@ -37,6 +37,7 @@ class SheetSpec:
     right: float = 8.0
     top: float = 10.0
     bottom: float = 8.0
+    skip: int = 0            # lines left free at the top of the first sheet, for one that is written already
     mirror: bool = False     # swap left and right margins on even pages
     from_zero: bool = False  # start in the very corner: no left and top margin
     # strips along the edges the plotter cannot reach, on every page
@@ -57,6 +58,8 @@ class SheetSpec:
             raise SheetError("the line step must be within 2..50 mm")
         if min(self.left, self.right, self.top, self.bottom) < 0:
             raise SheetError("margins cannot be negative")
+        if not 0 <= self.skip <= 200:
+            raise SheetError("lines to skip must be within 0..200")
         left, right = self.margins(0)
         if self.width - left - right < 20 or self.height - self.top_edge \
                 - max(self.bottom, self.min_bottom) < self.line_step:

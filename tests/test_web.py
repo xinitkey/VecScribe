@@ -11,11 +11,12 @@ from pathlib import Path
 import pytest
 
 import vecscribe
+from vecscribe.document import parse_markdown
 from vecscribe.geometry.orientation import Orientation, jog_vector
 from vecscribe.profile import AxesConfig, Corner, Direction, MachineProfile
 
 WEB = Path(vecscribe.__file__).parent / "web"
-SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "table.js", "picture.js", "rest.js", "notify.js", "app.js")
+SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "table.js", "picture.js", "tools.js", "notes.js", "rest.js", "fonts.js", "notify.js", "app.js")
 AXES = [(x, y) for x, y in itertools.product(Direction, Direction) if x.horizontal != y.horizontal]
 
 
@@ -360,3 +361,192 @@ def test_text_can_be_read_wherever_a_photo_may_be():
     assert "</section>" not in photo and 'id="pictureRead"' in dialog
     for name in ("readText", "pictureRead"):
         assert any(f'on("{name}", "click"' in (WEB / script).read_text("utf-8") for script in SCRIPTS)
+
+
+def test_the_snake_that_starts_the_ink_stays_within_reach():
+    for reach in ([0, 0, 165, 205], [10, 5, 20, 8], [3, 3, 100, 4]):
+        s = node(f"console.log(JSON.stringify(scribbleStroke({json.dumps(reach)})))")
+        xs, ys = s[::2], s[1::2]
+        assert len(s) >= 4 and reach[0] <= min(xs) <= max(xs) <= reach[2] and reach[1] <= min(ys) <= max(ys) <= reach[3]
+
+
+# ---- my notes: the helpers that need no page ---------------------------------------------------------- #
+def test_a_text_is_worth_a_note_when_it_belongs_to_none_and_has_twenty_characters():
+    cases = [["x" * 20, ""], ["x" * 19, ""], ["x" * 20, "0123456789abcdef"], ["  " + "x" * 18 + "  ", ""], ["", ""], ["я" * 25, ""]]
+    got = node(f"console.log(JSON.stringify({json.dumps(cases)}.map(([text, id]) => noteKeepable(text, id))))")
+    assert got == [True, False, False, False, False, True]
+
+
+def test_the_time_of_a_note_is_told_in_words_and_then_as_a_date():
+    now = 1_700_000_000
+    cases = [(now - 5, "en"), (now - 120, "en"), (now - 3 * 3600, "en"), (now - 2 * 86400, "en"), (now - 120, "ru"), (now - 40 * 86400, "en"),
+             (now - 900 * 86400, "en"), (now + 7200, "en")]
+    got = node(f"console.log(JSON.stringify({json.dumps(cases)}.map(([s, l]) => whenText(s, {now * 1000}, l))))")
+    assert got[:4] == ["now", "2 minutes ago", "3 hours ago", "2 days ago"]
+    assert got[4] == "2 минуты назад" and got[7] == "in 2 hours"
+    assert re.fullmatch(r"[A-Z][a-z]+ \d{1,2}", got[5]) and re.fullmatch(r"[A-Z][a-z]+ \d{1,2}, \d{4}", got[6])
+
+
+def test_notes_are_found_by_every_word_of_the_name_in_any_case():
+    notes = [{"title": t} for t in ("Письмо бабушке", "Список покупок", "Письмо в банк", "")]
+    got = node(f"console.log(JSON.stringify([[''], ['письмо'], ['ПИСЬМО банк'], ['бабушке письмо'], ['нет'], ['  ']].map(([q]) => findNotes({json.dumps(notes)}, q).length)))")
+    assert got == [4, 2, 1, 1, 0, 4]
+
+
+def test_a_note_without_a_name_is_called_so():
+    got = node("lang = 'ru'; const a = noteTitle({ title: '' }), b = noteTitle({ title: 'X' }); lang = 'en'; console.log(JSON.stringify([a, b, noteTitle({ title: '' })]))")
+    assert got == ["Без названия", "X", "Untitled"]
+
+
+def test_the_page_has_what_the_notes_ask_for():
+    page = (WEB / "index.html").read_text("utf-8")
+    for name in ("noteName", "noteNew", "noteList", "notesDialog", "notesSearch", "notesList", "notesTrash", "versionList", "versionText", "versionTake"):
+        assert f'id="{name}"' in page
+    assert page.index("notes.js") < page.index("app.js")
+
+
+# ---- the formatting bar: its functions work on (text, start, end) ----------------------
+def edit(call):
+    return node(f"console.log(JSON.stringify({call}))")
+
+
+def sel(text, call):
+    """Run a function on text where | marks the cursor or « » the selection; returns the text with them put back."""
+    if "«" in text:
+        start, end = text.index("«"), text.index("»") - 1
+        text = text.replace("«", "").replace("»", "")
+    else:
+        start = end = text.index("|")
+        text = text.replace("|", "")
+    r = edit(call.replace("{text}", json.dumps(text)).replace("{start}", str(start)).replace("{end}", str(end)))
+    if r is None:
+        return None
+    t = r["text"]
+    return t[: r["start"]] + ("«" if r["start"] != r["end"] else "|") + t[r["start"]: r["end"]] + ("»" if r["start"] != r["end"] else "") + t[r["end"]:]
+
+
+@pytest.mark.parametrize("text, mark, expected", [
+    ("«word»", "**", "**«word»**"), ("a «word» b", "*", "a *«word»* b"), ("«word»", "~~", "~~«word»~~"),
+    ("|", "**", "**|**"), ("**«word»**", "**", "«word»"),
+    ("«**word**»", "**", "«word»"), ("**«word»**", "*", "***«word»***"), ("***«word»***", "*", "**«word»**"),
+    ("*«word»*", "**", "***«word»***"), ("**|**", "**", "|"), ("« word »", "**", " **«word»** "),
+    ("«one\ntwo»", "**", "**«one**\n**two»**"), ("**«one**\n**two»**", "**", "«one\ntwo»"), ("«one\n\ntwo»", "~~", "~~«one~~\n\n~~two»~~"),
+    ("«x»", "$", "$«x»$"), ("$«x»$", "$", "«x»"),
+])
+def test_marks_toggle(text, mark, expected):
+    assert sel(text, "toggleMarks({text}, {start}, {end}, %s)" % json.dumps(mark)) == expected
+
+
+@pytest.mark.parametrize("text, mark", [("«hello world»", "**"), ("a «b» c", "*"), ("«a\nb\nc»", "~~"), ("«**x**»", "*"), ("«x + y»", "$")])
+def test_marks_twice_give_the_text_back(text, mark):
+    once = sel(text, "toggleMarks({text}, {start}, {end}, %s)" % json.dumps(mark))
+    assert once != text
+    assert sel(once, "toggleMarks({text}, {start}, {end}, %s)" % json.dumps(mark)) == text
+
+
+@pytest.mark.parametrize("text, kind, expected", [
+    ("|word", "ul", "|- word"), ("- |word", "ul", "|word"), ("«a\nb»", "ul", "«- a\n- b»"), ("«a\n\nb»", "ol", "«1. a\n\n2. b»"),
+    ("«1. a\n2. b»", "ol", "«a\nb»"), ("|a", "task", "|- [ ] a"), ("- [x] |a", "task", "|a"), ("- |a", "task", "- [ ] |a"),
+    ("- [ ] |a", "ul", "- |a"), ("|a", "h1", "|# a"), ("# |a", "h1", "|a"), ("## |a", "h1", "# |a"), ("|a", "h2", "|## a"),
+    ("|a", "hcycle", "|# a"), ("# |a", "hcycle", "## |a"), ("## |a", "hcycle", "|a"), ("- |a", "h1", "# |a"), ("# |a", "ul", "- |a"),
+    ("|a", "quote", "|> a"), ("> |a", "quote", "|a"), ("«a\nb»", "quote", "«> a\n> b»"), ("«a\nb»", "centre", "«-> a <-\n-> b» <-"),
+    ("-> a <-|", "centre", "a|"), ("   - |a", "ol", "   1. |a"), ("«a\n»", "ul", "«- a\n»"),
+])
+def test_lines_toggle(text, kind, expected):
+    assert sel(text, "toggleLines({text}, {start}, {end}, %s)" % json.dumps(kind)) == expected
+
+
+@pytest.mark.parametrize("text, kind", [("«a\nb\nc»", "ul"), ("«a\nb»", "ol"), ("«a\n\nb»", "task"), ("«a\nb»", "quote"), ("«a\nb»", "centre"), ("«a\nb»", "h1")])
+def test_lines_twice_give_the_text_back(text, kind):
+    call = "toggleLines({text}, {start}, {end}, %s)" % json.dumps(kind)
+    once = sel(text, call)
+    assert once != text and sel(once, call) == text
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("- one|", "- one\n- |"), ("3. one|", "3. one\n4. |"), ("2) one|", "2) one\n3) |"), ("- [x] done|", "- [x] done\n- [ ] |"),
+    ("- ab|cd", "- ab\n- |cd"), ("  - one|", "  - one\n  - |"), ("- |", "|"), ("- [ ] |", "|"), ("plain|", None), ("- |one", None),
+    ("**bold**|", None), ("1. a\n2. |", "1. a\n|"),
+])
+def test_enter_goes_on_in_a_list(text, expected):
+    assert sel(text, "continueList({text}, {start})") == expected
+
+
+@pytest.mark.parametrize("text, out, expected", [
+    ("- |a", "false", "   - |a"), ("   - |a", "true", "- |a"), ("«- a\n- b»", "false", "«   - a\n   - b»"), ("|plain", "false", None),
+    ("  - |a", "true", "- |a"),
+])
+def test_tab_moves_list_items(text, out, expected):
+    assert sel(text, "indentList({text}, {start}, {end}, %s)" % out) == expected
+
+
+@pytest.mark.parametrize("text, pos, expected", [
+    ("a $x+y$ b", 4, [3, 6, False]), ("a $x+y$ b", 2, None), ("a $x+y$ b", 8, None), ("a $x+y$ b", 3, [3, 6, False]), ("a $x+y$ b", 6, [3, 6, False]),
+    ("$$\nx\n$$", 4, [2, 5, True]), ("a \\$ b $x$", 4, None), ("5 $ and\n\n6 $", 4, None), ("$$\nx", 4, [2, 4, True]),
+])
+def test_inside_formula(text, pos, expected):
+    r = edit(f"insideFormula({json.dumps(text)}, {pos})")
+    assert (r and [r["from"], r["to"], r["display"]]) == expected
+
+
+@pytest.mark.parametrize("text, template, display, expected", [
+    ("|", "\\frac{□}{□}", "false", "$\\frac{«□»}{□}$"), ("$x+|$", "\\frac{□}{□}", "false", "$x+\\frac{«□»}{□}$"), ("«x»", "\\sqrt{□}", "false", "$\\sqrt{x}|$"),
+    ("«x»", "\\frac{□}{□}", "false", "$\\frac{x}{«□»}$"), ("a |", "\\alpha ", "false", "a $\\alpha |$"), ("$a+|$", "\\alpha ", "false", "$a+\\alpha |$"),
+    ("a|", "\\begin{cases} □ \\\\ □ \\end{cases}", "true", "a\n\n$$\n\\begin{cases} «□» \\\\ □ \\end{cases}\n$$"),
+    ("|", "\\begin{pmatrix} □ \\end{pmatrix}", "true", "$$\n\\begin{pmatrix} «□» \\end{pmatrix}\n$$"), ("$$\n|\n$$", "\\sqrt{□}", "true", "$$\n\\sqrt{«□»}\n$$"),
+])
+def test_insert_template(text, template, display, expected):
+    assert sel(text, "insertTemplate({text}, {start}, {end}, %s, %s)" % (json.dumps(template), display)) == expected
+
+
+def test_tab_goes_to_the_next_place_only_in_a_formula():
+    assert sel("$\\frac{x|}{□}$", "nextPlace({text}, {start}, {end})") == "$\\frac{x}{«□»}$"
+    assert sel("$x|$ □", "nextPlace({text}, {start}, {end})") is None
+    assert sel("a|", "nextPlace({text}, {start}, {end})") is None
+
+
+def test_formula_button_and_page_break():
+    assert sel("«x»", "insertFormula({text}, {start}, {end})") == "$«x»$"
+    assert sel("$«x»$", "insertFormula({text}, {start}, {end})") == "«x»"
+    assert sel("|", "insertFormula({text}, {start}, {end})") == "$«□»$"
+    assert sel("$x|$", "insertFormula({text}, {start}, {end})") == "$x|$"
+    assert sel("a|", "insertBreak({text}, {start}, {end})") == "a\n\n\\newpage\n\n|"
+    assert sel("a|\n\nb", "insertBreak({text}, {start}, {end})") == "a\n\n\\newpage\n\n|b"
+
+
+def test_every_formula_template_is_understood():
+    """Each template, with its places filled, parses in the formula parser without a lost command."""
+    from dataclasses import fields, is_dataclass
+
+    from vecscribe.document.formula import Lost
+    from vecscribe.document.latex import parse_latex
+
+    def lost(node):
+        if isinstance(node, Lost):
+            return [node.name]
+        if isinstance(node, (list, tuple)):
+            return [x for item in node for x in lost(item)]
+        if is_dataclass(node):
+            return [x for f in fields(node) for x in lost(getattr(node, f.name))]
+        return []
+
+    groups = node("console.log(JSON.stringify(FORMULA_GROUPS))")
+    items = [item for g in groups for item in g["items"]]
+    assert len(items) > 100
+    for item in items:
+        formula = parse_latex(item["tex"].replace("□", "x"), bool(item.get("display")))
+        assert not lost(formula.root if hasattr(formula, "root") else formula), item["tex"]
+        assert item["tex"].count("□") == 0 or item["tex"].count("□") >= 1
+
+
+def test_a_template_put_into_a_place_to_fill_in_begins_with_its_first_place():
+    got = node(r"""console.log(JSON.stringify(insertTemplate("a $□$", 3, 4, "\\frac{□}{□}")))""")
+    assert got["text"] == r"a $\frac{□}{□}$" and got["text"][:got["start"]] == r"a $\frac{" and got["end"] == got["start"] + 1
+
+
+def test_a_graph_and_a_qr_code_stand_in_blocks_of_their_own():
+    got = node(r"""console.log(JSON.stringify([insertFence("до", 2, 2, "graph", "y = x\nx: 0..1"), insertFence("а https://x.org б", 2, 15, "qr", "https://")]))""")
+    assert got[0]["text"] == "до\n\n```graph\ny = x\nx: 0..1\n```" and got[0]["text"][got[0]["start"]:got[0]["end"]] == "y = x"
+    assert got[1]["text"] == "а \n\n```qr\nhttps://x.org\n```\n\n б" and got[1]["text"][got[1]["start"]:got[1]["end"]] == "https://x.org"
+    for text in (g["text"] for g in got):
+        assert [b.kind.value for b in parse_markdown(text)].count("picture") == 1

@@ -234,3 +234,40 @@ canvas.choosing { cursor: crosshair; touch-action: none; }
 .rest p { margin: 0 0 .5rem; } .rest .row { margin-top: .5rem; align-items: center; } .rest input[type="range"] { width: 100%; }
 #restCount { text-align: center; font-variant-numeric: tabular-nums; }
 #pictureDialog { width: min(40rem, 95vw); padding-bottom: 1.2rem; } #pictureFile { margin-left: auto; }
+
+/* ---- fonts ---- */
+#fontDialog { padding-bottom: 1.2rem; } .fontCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); gap: .7rem; margin-top: .9rem; }
+.fontCard { display: grid; gap: .3rem; padding: .5rem; text-align: left; } .fontCard canvas { width: 100%; height: auto; background: #fefefe; border-radius: 8px; } .fontCard span { font-size: .84rem; }
+.fontCard[aria-current] { outline: 2px solid var(--accent); }
+
+/* my notes */
+.noteHead { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.noteHead h2 { margin-right: .2rem; }
+.noteHead input { flex: 1 1 8rem; width: auto; min-width: 0; }
+.noteHead button { padding: .4rem .7rem; font-size: .84rem; }
+.noteHead button.on { border-color: var(--accent); }
+.notes { width: min(46rem, 96vw); }
+.notes input[type="search"] { margin-top: .9rem; }
+.noteList { list-style: none; margin: .7rem 0 0; padding: 0; display: grid; gap: .35rem; }
+.noteRow { display: flex; align-items: center; gap: .2rem; border: 1px solid var(--line); border-radius: var(--r); padding: .15rem .3rem .15rem .15rem; }
+.noteRow.current { background: var(--tint); border-color: var(--accent); }
+.noteRow .grow { display: block; min-width: 0; flex: 1; } .noteRow .grow b, .noteRow .grow .hint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
+.noteRow .noteOpen { flex: 1; min-width: 0; text-align: left; background: none; border-color: transparent; }
+.noteRow .quiet { padding: .3rem .45rem; font-size: .82rem; }
+.noteRow input { margin: .2rem 0; }
+.notes details { margin-top: 1rem; } .notes summary { cursor: pointer; color: var(--soft); font-size: .88rem; }
+.versions { display: grid; grid-template-columns: minmax(10rem, 14rem) 1fr; gap: .8rem; align-items: start; }
+.versions .noteList { margin-top: 0; max-height: 16rem; overflow-y: auto; }
+.versions .noteList button { width: 100%; text-align: left; } .versions .noteList button.current { background: var(--tint); }
+.versions pre { margin: 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: .6rem .7rem; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); font: inherit; font-size: .86rem; }
+.toast .quiet { color: inherit; text-decoration: underline; padding: 0 .3rem; }
+@media (max-width: 720px) { .versions { grid-template-columns: 1fr; } }
+
+/* ---- formatting bar and formula palette ---- */
+.tools, .formulas { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .4rem; }
+.tools button, .formulas button { min-width: 2.2rem; padding: .3rem .5rem; line-height: 1.2; }
+.tools [data-face="B"] { font-weight: 700; } .tools [data-face="I"] { font-style: italic; } .tools [data-face="S"] { text-decoration: line-through; }
+.formulas { position: relative; max-height: 13rem; overflow: auto; padding: .5rem 2.6rem .5rem .5rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); }
+.formulas .fgroup { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; width: 100%; }
+.formulas .fgroup > span { width: 100%; font-size: .78rem; color: var(--soft); }
+.formulas .fclose { position: absolute; top: .35rem; right: .35rem; min-width: 0; }

@@ -32,7 +32,8 @@ async function connectDemo() {
   await toggleConnection();
 }
 
-function insertSample() {
+async function insertSample() {
+  try { await keepText(); } catch (error) { return toast(error.message, true); }
   $("text").value = t("tSampleText");
   layoutSoon(0);
 }

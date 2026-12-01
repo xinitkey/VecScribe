@@ -23,11 +23,12 @@ from .fonts import TECHNICAL_FONT, FontLibrary
 from .gcode.check import ProgramReport
 from .geometry import Stroke
 from .layout.sheets import SHEETS, HandStyle, SheetSpec
+from .notebook import NoteStore
 from .notes import Note, NoteOptions, note_from_file, note_from_text, parse_page_list
 from .plotting import Program, job_part, make_program, program_to_sheet, rest_of_sheet
 from .preferences import Preferences
 from .preview import render_sheet
-from .profile import ProfileStore
+from .profile import MachineProfile, ProfileStore
 from .unfinished import SheetPlan, Unfinished
 
 
@@ -68,6 +69,7 @@ class Studio:
         self.preferences = preferences or Preferences()
         self.draft = self.preferences.draft
         self.pictures = PictureStore(self.preferences.path.with_name("pictures"))
+        self.notes = NoteStore(self.preferences.path.with_name("notes"))
         self.controller: Optional[GrblController] = None
         self.guard: Optional[PlotterGuard] = None
         self._port = ""
@@ -116,7 +118,7 @@ class Studio:
 
     def add_picture(self, data: bytes, filename: str) -> str:
         """The name a text mentions it by."""
-        self.pictures.tidy(str(self.draft.get().get("text", "")))
+        self.pictures.tidy(str(self.draft.get().get("text", "")) + "\n" + self.notes.pictures())
         return self.pictures.add(filename, data)
 
     @staticmethod
@@ -130,6 +132,17 @@ class Studio:
         if data is None:
             raise StudioError(f"no such picture: {name}", code="no_picture")
         return to_markdown(parse_text(read_photo(data, rotate), "plain"))
+
+    def font_samples(self, text: str) -> List[Dict[str, Any]]:
+        """The text in every font, for choosing one."""
+        spec = SheetSpec("sample", 150.0, 26.0, 0.0, 10.0, left=3.0, right=3.0, top=2.0, bottom=2.0)
+        style = HandStyle(x_height=3.0, indent=0.0, hyphenate=False)
+        out = []
+        for info in self.fonts.list():
+            note = note_from_text(text[:200], "plain", NoteOptions(spec, style, self.fonts.chain(info.id)))
+            out.append({"id": info.id, "name": info.name, "bundled": info.bundled, "width": spec.width, "height": spec.height,
+                        "strokes": [[round(v, 2) for p in s for v in p] for s in note.sheets[0]]})
+        return out
 
     def program(self, strokes: Sequence[Stroke], width: float, height: float,
                 optimize: bool = True) -> Program:
@@ -156,6 +169,15 @@ class Studio:
             if self.guard and after.axes != before.axes:
                 self.guard.forget_origin()      # the corner may be another one now
             return after.to_dict()
+
+    def reset_profile(self, part: str) -> Dict[str, Any]:
+        """What was calibrated becomes unknown again, so it has to be calibrated before anything is drawn."""
+        fresh = MachineProfile().to_dict()
+        patches = {"pen": {"pen": fresh["pen"]}, "speed": {"motion": fresh["motion"]},
+                   "axes": {k: fresh[k] for k in ("axes", "travel_x", "travel_y")}}
+        if part not in patches:
+            raise StudioError(f"unknown part: {part}")
+        return self.update_profile(patches[part])
 
     # -- plotter ----------------------------------------------------------------- #
     @property

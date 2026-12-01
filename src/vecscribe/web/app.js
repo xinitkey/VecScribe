@@ -144,7 +144,7 @@ async function layOut(run) {
 
 // The text is kept by the program, not by the browser: the page may be opened elsewhere next time.
 const draft = { saved: null, busy: false, failed: false };      // saved: null until the old one is here
-const draftNow = () => JSON.stringify({ text: $("text").value, format: $("format").value });
+const draftNow = () => JSON.stringify({ text: $("text").value, format: $("format").value, note: notebook.id });
 
 async function saveDraft() {
   if (draft.saved === null || draft.busy) return;
@@ -153,6 +153,7 @@ async function saveDraft() {
     for (let now = draftNow(); now !== draft.saved; now = draftNow()) {
       await api("PUT", "draft", JSON.parse(now));
       draft.saved = now;
+      await saveOpenNote();       // the open note gets the text with the draft
     }
     draft.failed = false;
   } catch (error) {
@@ -171,7 +172,8 @@ async function loadDraft() {
     renderTables();
     renderPictures();
   }
-  draft.saved = JSON.stringify({ text: kept.text || "", format: kept.format || "markdown" });
+  await attachNote(kept.note);
+  draft.saved = JSON.stringify({ text: kept.text || "", format: kept.format || "markdown", note: notebook.id });
 }
 
 // What was typed in the last moment before the page is closed.
@@ -196,11 +198,13 @@ async function showPage(index) {
   if (state.note !== note || state.page !== index) return;
   state.program = program;
   renderFacts();
+  countTotal();
 }
 
 function savePreferences() {
   const o = noteOptions();
-  state.prefs = { ...state.prefs, font: o.font, sheet: o.sheet, overrides: readGroup("sheet"), style: o.style, fromZero: $("fromZero").checked, lang };
+  const { skip, ...overrides } = readGroup("sheet");      // how many lines are written already is different every time
+  state.prefs = { ...state.prefs, font: o.font, sheet: o.sheet, overrides, style: o.style, fromZero: $("fromZero").checked, lang };
   api("PATCH", "preferences", state.prefs).catch(() => {});
 }
 
@@ -231,6 +235,7 @@ function renderFontTools() {
 function setFile(file) {
   state.file = file;
   state.page = 0;
+  renderTools();
   $("clearFile").hidden = !file;
   $("clearFile").textContent = file ? `${t("clearFile")}: ${file.name}` : "";
   const pdf = file && /\.pdf$/i.test(file.name), book = file && /\.(xlsx|xlsm|ods)$/i.test(file.name);
@@ -261,6 +266,7 @@ async function editFile() {
   form.append("pages", $("pdfPages").value);
   form.append("pictures", $("filePictures").checked);
   const { text, format } = await api("POST", "file/text", form), lost = $("leftOut").textContent;
+  await keepText();
   setFile(null);
   $("text").value = text;
   $("format").value = format;
@@ -281,6 +287,7 @@ async function readPhotoText() {
   $("readText").textContent = t("readingText");
   try {
     const { text } = await api("POST", "photo/text", form);
+    await keepText();
     setFile(null);
     $("text").value = text;
     $("format").value = "plain";        // what was read is not Markdown
@@ -420,7 +427,7 @@ function renderFacts() {
   renderPager(note.sheets.length);
   const r = state.program && state.program.report;
   const scale = note.scale ? " · " + t("factsScale", { scale: ratio(note.scale) }) : "";
-  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale : "";
+  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale + totalText() : "";
   $("download").hidden = !r;
   const [x0, y0, x1, y1] = note.reach;
   const out = state.profile && state.profile.axes.calibrated && (note.width - (x1 - x0) > 5 || note.height - (y1 - y0) > 5);
@@ -433,6 +440,8 @@ function renderFacts() {
   const lost = Object.entries(note.left_out || {}).map(([what, n]) => t("leftOut." + what, { n }));
   $("leftOut").hidden = !lost.length;
   $("leftOut").textContent = lost.join(" ");
+  $("problems").hidden = !(note.problems || []).length;
+  $("problems").textContent = (note.problems || []).map(problemText).join(". ");
   $("write").textContent = t(partBox() ? "writePart" : "writeSheet", { i: state.page + 1 });
   $("write").disabled = !r || state.status.job.running;
 }
@@ -530,7 +539,7 @@ function renderJob(job, before) {
   $("pause").disabled = !waiting && job.state !== "running";
   $("cancel").disabled = !["running", "pausing", "paused", "held"].includes(job.state);
   $("pausedSettings").hidden = job.state !== "paused";
-  $("outline").disabled = job.running;
+  $("outline").disabled = $("scribble").disabled = job.running;
   $("zero").disabled = job.running && job.state !== "paused";
   const values = { sent: job.sent, total: job.total, time: clock(job.elapsed), estimate: clock(job.estimate || 0), error: job.error };
   $("jobText").textContent = job.state === "idle" ? "" : t("job" + job.state[0].toUpperCase() + job.state.slice(1), values);
@@ -543,12 +552,12 @@ function jobEnded(job, values) {
   if (job.warning) toast(t("penMayBeDown", { why: job.warning }), true);
   if (job.state === "failed") return toast(t("jobFailed", values), true);
   if (job.state !== "done") return;
-  if (job.label === "outline") return toast(t("outlineDone"));
+  if (["outline", "scribble"].includes(job.label)) return toast(t(job.label + "Done"));
   toast(t("jobDone", values));
   const n = state.note ? state.note.sheets.length : 0;
   if (job.label === sheetLabel() && !partBox() && state.page < n - 1) {
+    askForNext(state.page + 2, n);          // before the page is turned
     act(null, () => showPage(state.page + 1));
-    toast(t("nextSheetReady", { i: state.page + 2, n }));
   }
 }
 
@@ -695,8 +704,11 @@ function wireCompose() {
   on("editFile", "click", editFile);
   wireTables();
   wirePictures();
+  wireNotes();
   wirePart();
   wireRest();
+  wireTools();
+  wireFonts();
   $("pdfMode").addEventListener("change", renderFileRows);
   $("pdfMode").addEventListener("change", () => { $("editFile").hidden = !state.file || isDrawing(state.file); $("drawingRow").hidden = !state.file || !isDrawing(state.file); });
   for (const e of [$("format"), $("pdfMode"), $("pdfPages"), $("filePictures"), ...all("[data-photo], [data-drawing]")]) e.addEventListener("change", () => layoutSoon(0));
@@ -889,8 +901,10 @@ function setLang(value) {
   renderUpdate();
   renderTables();
   renderPictures();
+  renderNoteHead();
   renderPart();
   renderRest();
+  renderTools();
   renderCoach(false);
   applyStatus(state.status);
 }

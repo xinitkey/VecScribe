@@ -16,6 +16,8 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 from .drawing import DrawingOptions, draw_drawing, is_drawing
 from .model import DocumentError, Picture
 from .photo import PhotoOptions, draw_photo, is_photo, open_photo
+from .plot import draw_graph
+from .qr import draw_qr
 
 Stroke = List[Tuple[float, float]]
 
@@ -24,6 +26,8 @@ LEAST = 15.0                    # mm; nothing is drawn narrower unless asked
 MAX_PICTURE = 32 * 1024 * 1024
 KEPT_DAYS = 30                  # a picture no text mentions
 _PHOTO_SETTINGS, _DRAWING_SETTINGS = {"mode", "detail", "dark", "rotate"}, {"rotate", "thick"}
+# the word after the marks of a fenced block that is a picture -> the name of that picture
+FENCES = {"qr": "code.qr", "qr-код": "code.qr", "graph": "plot.graph", "график": "plot.graph"}
 
 
 class PictureStrokes(NamedTuple):
@@ -40,7 +44,7 @@ _cache_lock = threading.Lock()
 def draw_picture(picture: Picture, fonts: Sequence[Any], width: float, height: float) -> PictureStrokes:
     """As wide as asked, within the room.  Remembered: a text is laid out while it is typed."""
     key = (hashlib.sha1(picture.data).digest(), os.path.splitext(picture.name.lower())[1], picture.width, picture.options,
-           round(width, 1), round(height, 1))
+           round(width, 1), round(height, 1), _letters(fonts) if picture.name.endswith(".graph") else 0)
     with _cache_lock:
         if key in _cache:
             _cache.move_to_end(key)
@@ -53,8 +57,18 @@ def draw_picture(picture: Picture, fonts: Sequence[Any], width: float, height: f
     return drawn
 
 
+def _letters(fonts: Sequence[Any]) -> int:
+    """Tells fonts apart by some of their letters."""
+    return hash(tuple((f.name, len(f.glyphs), repr([f.strokes(c) for c in "01xy"])) for f in fonts))
+
+
 def _draw(picture: Picture, fonts: Sequence[Any], width: float, height: float) -> PictureStrokes:
     settings: Dict[str, Any] = dict(picture.options)
+    if picture.name.endswith(".qr"):
+        code, side = draw_qr(picture.data, width, height, picture.width)
+        return PictureStrokes(code, side, side, [])
+    if picture.name.endswith(".graph"):
+        return PictureStrokes(*draw_graph(picture.data, fonts, width, height, settings.get("comma") == "true", picture.width))
     if is_drawing(picture.name):
         options = DrawingOptions.build({k: v == "true" if k == "thick" else v for k, v in settings.items() if k in _DRAWING_SETTINGS})
         d = draw_drawing(picture.data, picture.name, options, fonts, min(width, picture.width or width), height)
@@ -143,6 +157,34 @@ def picture_line(line: str) -> Optional[Tuple[str, Picture, str]]:
     width = _millimetres(options.pop("width", ""))
     known = tuple(sorted((k, v) for k, v in options.items() if k in _PHOTO_SETTINGS | _DRAWING_SETTINGS and v))
     return m.group("caption"), Picture(m.group("name"), b"", width, known), align if align in ALIGNS else "center"
+
+
+# -- fenced blocks: their picture is made from what is written in them -------------------- #
+def is_fenced(name: str) -> bool:
+    """Not the name of a file: nothing is looked up by it."""
+    return name.endswith((".qr", ".graph"))
+
+
+def fenced_picture(word: str, lines: Sequence[str], comma: bool = False) -> Optional[Picture]:
+    """```qr or ```graph; comma: the decimal sign of the text."""
+    word = (word.split() or [""])[0].lower()
+    if word not in FENCES:
+        return None
+    width = None
+    for line in lines:
+        key, sign, value = line[:80].partition("=")
+        width = _millimetres(value.strip()) if sign and key.strip().lower() == "width" else width
+    options = [("comma", "true")] if comma and FENCES[word] == "plot.graph" else []
+    options += [("fence", word)] if word not in ("qr", "graph") else []
+    return Picture(FENCES[word], "\n".join(lines).encode("utf-8", "replace"), width, tuple(options))
+
+
+def write_fenced(picture: Picture) -> List[str]:
+    """The block it came from."""
+    text = picture.data.decode("utf-8", "replace")
+    word = dict(picture.options).get("fence") or ("qr" if picture.name.endswith(".qr") else "graph")
+    marks = next(m for m in ("```", "~~~", "`" * (len(text) + 4)) if not any(ln.strip().startswith(m) for ln in text.split("\n")))
+    return [marks + word, *([text] if text else []), marks]
 
 
 def _millimetres(text: str) -> Optional[float]:

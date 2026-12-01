@@ -27,7 +27,8 @@ def run(*args: str) -> str:
 
 
 print(run("--version").strip())
-assert "caveat" in run("fonts")
+fonts = run("fonts")
+assert all(name in fonts for name in ("caveat", "propis", "playpen", "yomogi", "klee", "vibes")), fonts
 assert "1.3a" in run("query", "--port", "mock")
 run("write", "--text", "# Тема\\n\\nПривет, $x^2$ и 漢", "--dry-run", "--out", "out")
 assert (Path(home) / "out" / "note-1.png").stat().st_size > 5000
@@ -51,7 +52,7 @@ for name in ("part.dxf", "plan.svg"):
 # a formula and a picture in a text, and a shaded photo
 picture = Image.linear_gradient("L").resize((300, 200))
 picture.save(Path(home) / "tones.png")
-(Path(home) / "note.md").write_text("Корень $\\sqrt{\\frac{a}{b}}$\n\n$$\\sum_{i=1}^n i$$\n\n![Тон](tones.png){width=60 mode=hatch}\n", "utf-8")
+(Path(home) / "note.md").write_text("Корень $\\sqrt{\\frac{a}{b}}$\n\n$$\\sum_{i=1}^n i$$\n\n![Тон](tones.png){width=60 mode=hatch}\n\n```qr\nhttps://example.org\n```\n\n```graph\ny = sin(x)\n```\n", "utf-8")
 print("note.md", run("write", "note.md", "--dry-run", "--out", "out").strip())
 print("tones.png", run("write", "tones.png", "--dry-run", "--photo", "mode=shade", "--out", "out").strip())
 
@@ -81,7 +82,7 @@ try:
         except OSError:
             time.sleep(0.5)
     assert b"VecScribe" in page
-    for path in ("app.js", "wizard.js", "tutorial.js", "table.js", "picture.js", "rest.js", "notify.js", "style.css", "wordmark.svg", "api/presets", "api/fonts", "api/ports"):
+    for path in ("app.js", "wizard.js", "tutorial.js", "table.js", "picture.js", "rest.js", "notify.js", "fonts.js", "notes.js", "tools.js", "style.css", "wordmark.svg", "api/presets", "api/fonts", "api/ports"):
         assert urllib.request.urlopen(f"http://127.0.0.1:8799/{path}", timeout=20).status == 200, path
     answer = photo_text()
     print("text of a photo:", answer)

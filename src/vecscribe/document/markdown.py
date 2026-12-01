@@ -1,7 +1,7 @@
 """Markdown subset used in notes -> blocks.
 
 Headings, paragraphs, nested lists, task lists, quotes, fenced code, rules,
-tables, pictures; inline bold (drawn underlined), italic (wavy underline), strike, code,
+tables, pictures, fenced ```qr and ```graph; inline bold (drawn underlined), italic (wavy underline), strike, code,
 links, ``$math$``, and "-> text <-" / "-> text ->" for centre / right.
 """
 
@@ -12,7 +12,7 @@ from typing import List, Optional
 
 from .mathtext import math_spans
 from .model import Align, Block, Kind, Span, Spans
-from .picture import picture_line
+from .picture import fenced_picture, picture_line
 from .plain import split_alignment
 from .tables import table_at
 
@@ -78,6 +78,7 @@ class _Parser:
     def __init__(self, text: str) -> None:
         text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
         self.lines = text.split("\n")
+        self.comma = bool(re.search("[а-яё]", text, re.I))     # the decimal sign
         self.i = 0
         self.blocks: List[Block] = []
         self.buffer: List[str] = []
@@ -168,11 +169,16 @@ class _Parser:
 
     def _code(self, fence: str) -> None:
         self._flush()
+        word, first = self.lines[self.i].strip()[len(fence):], len(self.blocks)
         self.i += 1
         while self.i < len(self.lines) and not self.lines[self.i].strip().startswith(fence):
             self.blocks.append(Block(Kind.CODE, [Span(self.lines[self.i])]))
             self.i += 1
         self.i += 1
+        picture = fenced_picture(word, [b.text for b in self.blocks[first:]], self.comma)
+        if picture:
+            self.list_indents = []
+            self.blocks[first:] = [Block(Kind.PICTURE, align=Align.CENTER, picture=picture)]
 
     def _display(self, line: str) -> bool:
         """$$...$$ on lines of its own."""

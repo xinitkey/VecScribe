@@ -7,7 +7,7 @@ from typing import Iterable, List
 
 from .markdown import parse_inline
 from .model import Align, Block, Kind, Span, Spans
-from .picture import write_picture
+from .picture import is_fenced, write_fenced, write_picture
 from .tables import write_table
 
 _SPECIAL = re.compile(r"([\\`*_\[\]~$])")
@@ -39,7 +39,9 @@ def to_markdown(blocks: Iterable[Block]) -> str:
                 lines += ["", "```"]
             lines += [b.text, "```"]
         elif b.kind is Kind.PICTURE:
-            if b.picture:
+            if b.picture and is_fenced(b.picture.name):
+                lines += ["", *write_fenced(b.picture)]
+            elif b.picture:
                 lines += ["", write_picture(b.picture, re.sub(r"[\[\]]", "", _one_line(b.spans)), b.align.value)]
         elif b.kind is Kind.TABLE:
             lines += ["", *write_table(b, inline)]

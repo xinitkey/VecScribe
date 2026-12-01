@@ -2,10 +2,17 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.8**
+**New in 0.3.9**
 
-- *Read the text* is there for a picture put into the text, too: its settings open when it is inserted.
-- A cancel right after a hold lifts the pen at once; it could take half a minute.
+- Five more fonts: Propis, Playpen Sans, Yomogi, Klee One, Great Vibes. *Samples* shows your words in all of them.
+- *My notes*: texts kept by name, with earlier versions; nothing a person typed is lost when a file is read.
+- A bar for bold, lists and headings, a palette of formulas, and keyboard shortcuts.
+- QR codes and graphs of functions in a text.
+- *Skip lines at the top* goes on with a sheet that is written already; *Start the ink* draws a snake on scrap paper.
+- Handwriting, paper, grid and margins, pen, axes and speed can be put back to the defaults.
+- The time of all sheets, and a question in the middle of the page when the next one is due.
+
+**0.3.8** let the text of a picture put into the text be read, and lifted the pen at once after a cancel of a hold.
 
 **0.3.7** brought:
 

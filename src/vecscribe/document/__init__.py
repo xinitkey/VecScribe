@@ -10,6 +10,7 @@ from .docx import parse_docx
 from .markdown import parse_markdown
 from .model import Align, Block, DocumentError, Kind, Picture, Span, paragraph
 from .pdf import parse_pdf
+from .picture import is_fenced
 from .plain import parse_plain
 from .spreadsheet import parse_csv, parse_ods, parse_xlsx
 from .writer import to_markdown
@@ -66,7 +67,8 @@ def file_as_text(data: bytes, filename: str, pages: Optional[Sequence[int]] = No
         return decode_text(data).replace("\r\n", "\n"), TEXT_EXTENSIONS[ext]
     blocks = load_document(data, filename, pages)
     if not keep:
-        blocks = [b for b in blocks if b.kind is not Kind.PICTURE]
+        blocks = [b for b in blocks if b.kind is not Kind.PICTURE or b.picture and is_fenced(b.picture.name)]
     else:
-        blocks = [replace(b, picture=replace(b.picture, name=keep(b.picture), data=b"")) if b.picture else b for b in blocks]
+        blocks = [replace(b, picture=replace(b.picture, name=keep(b.picture), data=b""))
+                  if b.picture and not is_fenced(b.picture.name) else b for b in blocks]
     return to_markdown(blocks), "markdown"

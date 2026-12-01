@@ -212,12 +212,12 @@ class TableLayout:
         note._hang = 0.0
 
     def _started(self) -> bool:
-        return bool(self.done) or not self.note._page_is_fresh()
+        return bool(self.done) or not self.note._page_is_fresh() or self.note._top_edge() > self.note.sheet.top_edge
 
     def _start(self) -> float:
         note = self.note
         fresh = note._page_is_fresh()
-        return note._snap(note.sheet.top_edge if fresh else note._y + 0.45 * note.sheet.line_step)
+        return note._snap(note._top_edge() if fresh else note._y + 0.45 * note.sheet.line_step)
 
     def _room(self) -> int:
         """Lines left on this sheet."""

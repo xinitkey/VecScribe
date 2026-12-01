@@ -9,7 +9,7 @@ from .document import Block, DocumentError, Kind, load_document, parse_text
 from .document.drawing import DrawingOptions, draw_drawing, is_drawing
 from .document.pdf import page_count, trace_page
 from .document.photo import PhotoOptions, draw_photo, is_photo
-from .document.picture import draw_picture
+from .document.picture import draw_picture, is_fenced
 from .fonts import StrokeFont
 from .geometry import Orientation
 from .layout.notebook import layout_note
@@ -44,6 +44,7 @@ class Note:
     spec: SheetSpec
     scale: Optional[float] = None       # of a drawing: 0.5 is 1:2
     left_out: Dict[str, int] = field(default_factory=dict)      # what the source has and the sheets have not
+    problems: List[Dict[str, Any]] = field(default_factory=list)        # why a QR code or a graph is not drawn
 
     @property
     def reach(self) -> Tuple[float, float, float, float]:
@@ -54,13 +55,13 @@ class Note:
 def note_from_blocks(blocks: Sequence[Block], options: NoteOptions) -> Note:
     blocks = [_with_data(b, options) for b in blocks]
     result = layout_note(blocks, options.sheet, options.fonts, options.style,
-                         lambda p, w, h: draw_picture(p, options.technical or options.fonts, w, h))
-    return Note([p.strokes for p in result.pages], result.missing, options.sheet, left_out=result.left_out)
+                         lambda p, w, h: draw_picture(p, options.fonts if is_fenced(p.name) else options.technical or options.fonts, w, h))
+    return Note([p.strokes for p in result.pages], result.missing, options.sheet, left_out=result.left_out, problems=result.problems)
 
 
 def _with_data(b: Block, options: NoteOptions) -> Block:
     """The picture a text only mentions."""
-    if not b.picture or b.picture.data:
+    if not b.picture or b.picture.data or is_fenced(b.picture.name):
         return b
     data = options.pictures(b.picture.name)
     return replace(b, picture=replace(b.picture, data=data)) if data else b
@@ -93,7 +94,8 @@ def note_from_file(data: bytes, filename: str, options: NoteOptions,
 
 
 def with_pictures(blocks: Sequence[Block], wanted: bool) -> Sequence[Block]:
-    return blocks if wanted else [b for b in blocks if b.kind is not Kind.PICTURE or b.marker == "equation"]
+    return blocks if wanted else [b for b in blocks if b.kind is not Kind.PICTURE or b.marker == "equation"
+                                  or b.picture and is_fenced(b.picture.name)]
 
 
 def note_from_photo(data: bytes, photo: PhotoOptions, options: NoteOptions) -> Note:

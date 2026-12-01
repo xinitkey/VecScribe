@@ -9,10 +9,10 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field, replace
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from ..document.model import Align, Block, DocumentError, Kind, Picture, Span
-from ..document.picture import PictureStrokes
+from ..document.picture import PictureStrokes, is_fenced
 from ..fonts.strokefont import StrokeFont
 from .formula import Box, FormulaWriter
 from .hand import bend, join
@@ -65,6 +65,7 @@ class NoteResult:
     pages: List[NotePage]
     missing: List[str]
     left_out: Dict[str, int] = field(default_factory=dict)      # "picture", "equation", "file" -> how many
+    problems: List[Dict[str, Any]] = field(default_factory=list)        # code, values, message: why a fenced block is not drawn
 
 
 DrawPicture = Callable[[Picture, float, float], PictureStrokes]      # within a width and a height
@@ -75,6 +76,7 @@ class NotebookLayout:
         self.sheet = sheet
         self._draw_picture = draw
         self.left_out: Dict[str, int] = {}
+        self.problems: List[Dict[str, Any]] = []
         self.face = face
         self.style = style
         self._rnd = random.Random(style.seed)
@@ -96,7 +98,7 @@ class NotebookLayout:
             self._block(block, following)
         while len(self.pages) > 1 and not self.pages[-1].marks:
             self.pages.pop()
-        return NoteResult(self.pages, sorted(self.face.missing), self.left_out)
+        return NoteResult(self.pages, sorted(self.face.missing), self.left_out, self.problems)
 
     def _without_first_indent(self, blocks: Sequence[Block]) -> Sequence[Block]:
         """Starting from zero, the first line starts at zero too."""
@@ -139,9 +141,17 @@ class NotebookLayout:
         if len(self.pages) >= _MAX_PAGES:
             raise ValueError(f"the note is longer than {_MAX_PAGES} pages")
         self.pages.append(NotePage())
-        first = self._snap(self.sheet.top_edge + min(self.sheet.line_step, 1.8 * self._xh))
+        first = self._snap(self._top_edge() + min(self.sheet.line_step, 1.8 * self._xh))
+        if first > self._bottom and len(self.pages) == 1:       # nothing fits below the lines that are skipped
+            self.pages.append(NotePage())
+            first = self._snap(self._top_edge() + min(self.sheet.line_step, 1.8 * self._xh))
         self._y = first - self.sheet.line_step
         self._hang = 0.0
+
+    def _top_edge(self) -> float:
+        """Where this sheet begins; on the first one some lines may be written already."""
+        skipped = self.sheet.skip * self.sheet.line_step if len(self.pages) == 1 else 0.0
+        return self.sheet.top_edge + skipped
 
     def _page_is_fresh(self) -> bool:
         return not self.pages[-1].marks
@@ -219,22 +229,24 @@ class NotebookLayout:
 
     def _picture(self, b: Block) -> None:
         drawn = None
-        step, top_edge = self.sheet.line_step, self.sheet.top_edge
+        step = self.sheet.line_step
         caption = 1.2 * step if b.text.strip() else 0.0
-        if b.picture and b.picture.data and self._draw_picture:
+        fenced = bool(b.picture and is_fenced(b.picture.name))
+        if b.picture and (b.picture.data or fenced) and self._draw_picture:
             try:
-                drawn = self._draw_picture(b.picture, self._right() - self._left(), self._bottom - top_edge - caption)
-            except DocumentError:
-                pass
+                drawn = self._draw_picture(b.picture, self._right() - self._left(), self._bottom - self.sheet.top_edge - caption)
+            except DocumentError as e:
+                if fenced:
+                    return self.problems.append({"code": e.code or "", "values": e.values, "message": str(e)})
         if not drawn:
             why = b.marker or ("file" if b.picture and not b.picture.data else "picture")
             self.left_out[why] = self.left_out.get(why, 0) + 1
             return
         self.face.missing.update(drawn.missing)
-        top = top_edge if self._page_is_fresh() else self._y + self._hang + 0.5 * step
-        if top + drawn.height + caption > self._bottom + 1e-6 and not self._page_is_fresh():
+        top = self._top_edge() if self._page_is_fresh() else self._y + self._hang + 0.5 * step
+        if top + drawn.height + caption > self._bottom + 1e-6 and (top > self.sheet.top_edge + 1e-6):
             self._new_page()
-            top = top_edge
+            top = self._top_edge()
         slack = max(0.0, self._right() - self._left() - drawn.width)
         x = self._left() + {Align.CENTER: slack / 2, Align.RIGHT: slack}.get(b.align, 0.0)
         for stroke in drawn.strokes:
