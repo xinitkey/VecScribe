@@ -188,6 +188,18 @@ def test_slanted_lines_are_not_eaten_from_their_ends(ends, width):
     assert drawn == pytest.approx(math.dist(ends[:2], ends[2:]) * w / 1000, rel=0.04)
 
 
+@pytest.mark.parametrize("mode", ["waves", "hatch", "pen"])
+def test_deep_pictures_are_not_cut_off(mode):
+    grey = np.tile(np.linspace(0, 255, 300).round(), (150, 1))
+    options = PhotoOptions(mode=mode)
+    want = draw_photo(encoded(Image.fromarray(grey.astype(np.uint8))), options, 60, 60)
+    deep = [Image.fromarray((grey * 257).astype(np.uint16)), Image.fromarray((grey * 257).astype(np.int32)), Image.fromarray(grey.astype(np.int32))]
+    for image in deep:
+        assert draw_photo(encoded(image, "TIFF" if image.mode == "I" else "PNG"), options, 60, 60) == want, image.mode
+    for values in (grey, grey / 255):
+        assert draw_photo(encoded(Image.fromarray(values.astype(np.float32)), "TIFF"), options, 60, 60)[1:] == want[1:]
+
+
 def test_the_phone_held_sideways_is_understood():
     exif = Image.Exif()
     exif[0x0112] = 6                # the top of the picture is on the right

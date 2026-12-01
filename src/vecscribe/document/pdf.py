@@ -7,7 +7,7 @@ import statistics
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
-from .drawing import pdf_paths
+from .drawing import pdf_paths, pdf_turn
 from .model import Align, Block, DocumentError, Kind, Picture, Span
 from .picture import png
 from .ruling import Grid, Lines, grids
@@ -90,20 +90,29 @@ def _pictures(page, number: int) -> List[Tuple[float, int, Block]]:
     """The pictures of the page as (top, number, block); not a scan with its text behind it."""
     import pypdfium2.raw as raw
     k, whole = 25.4 / 72, page.get_width() * page.get_height()
+    turn = page.get_rotation()
     out: List[Tuple[float, int, Block]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=5):
         try:
-            left, bottom, right, top = obj.get_pos() if hasattr(obj, "get_pos") else obj.get_bounds()
+            left, bottom, right, top = _box(page, obj.get_pos() if hasattr(obj, "get_pos") else obj.get_bounds())
             w, h = (right - left) * k, (top - bottom) * k
             if min(w, h) < LEAST_PICTURE or (right - left) * (top - bottom) > 0.75 * whole or len(out) >= MAX_PICTURES:
                 continue
             image = obj.get_bitmap(render=True).to_pil().convert("RGB")
+            image = image.rotate(-turn, expand=True) if turn else image
             image.thumbnail((2400, 2400))
             picture = Picture(f"picture-{number + len(out) + 1}.png", png(image), w)
             out.append((top, number + len(out), Block(Kind.PICTURE, align=Align.CENTER, picture=picture)))
         except Exception:       # a damaged picture is reported, the text goes on
             out.append((0.0, number + len(out), Block(Kind.PICTURE, marker="picture")))
     return out
+
+
+def _box(page, box: Sequence[float]) -> Tuple[float, float, float, float]:
+    """left, bottom, right, top the way the page is shown."""
+    at = pdf_turn(page)
+    (x0, y0), (x1, y1) = at(box[0], box[1]), at(box[2], box[3])
+    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
 
 def _page_lines(page, tables: Sequence[Grid] = ()) -> List[_Line]:
@@ -141,7 +150,7 @@ def _page_lines(page, tables: Sequence[Grid] = ()) -> List[_Line]:
                 if ch in _HYPHEN_MARKS:
                     finish()
             continue
-        box = text_page.get_charbox(i)
+        box = _box(page, text_page.get_charbox(i))
         x, y = (box[0] + box[2]) / 2 * k, (height - (box[1] + box[3]) / 2) * k
         before, cell = cell, next(((g, p) for g in tables for p in [g.find(x, y)] if p), None)
         if cell:

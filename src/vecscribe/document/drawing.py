@@ -7,12 +7,16 @@ because the outlines of a normal font would come out hollow.
 
 from __future__ import annotations
 
+import copy
 import ctypes
 import io
 import math
 import os
+import re
+import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from importlib import resources
 from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from ..layout.typeface import EXPANSIONS, SUBSCRIPTS, SUPERSCRIPTS, GlyphShape, Typeface, kern
@@ -32,6 +36,7 @@ MAX_POINTS = 400_000
 CAP = 1.45              # height of capitals in x-heights, if the font cannot be measured
 _DXF_UNITS = {1: 25.4, 2: 304.8, 4: 1.0, 5: 10.0, 6: 1000.0, 14: 100.0}     # $INSUNITS
 _GAP, _SPACE = 0.36, 1.1    # x-heights
+METRICS = "technical.ttf"   # widths of the technical font, for the DXF library
 _SMALL = 0.6                # size of raised and lowered figures
 
 
@@ -285,6 +290,22 @@ def dashed(points: Stroke, pattern: Sequence[float], offset: float = 0.0) -> Lis
 
 
 # ---- DXF ------------------------------------------------------------------------------------ #
+_measured, _ours = threading.Lock(), False
+
+
+def _measure_with_our_letters() -> None:
+    """The library aligns and wraps lettering by the fonts of the computer: a drawing would
+    look different on every one.  Here it knows one font, as wide as the letters that are drawn."""
+    global _ours
+    from ezdxf.fonts.fonts import font_manager
+    with _measured:
+        if not _ours:
+            font_manager.clear()
+            font_manager.scan_all([str(resources.files("vecscribe") / "data" / "fonts")])
+            font_manager.add_synonyms({METRICS: "ArialUni.ttf"})        # what it takes for a font it has not
+            _ours = True
+
+
 def _read_dxf(data: bytes, sheet: Sheet) -> None:
     try:
         import ezdxf
@@ -297,6 +318,7 @@ def _read_dxf(data: bytes, sheet: Sheet) -> None:
         from ezdxf.addons.drawing.pipeline import prepare_string_for_rendering
     except ImportError:
         raise DocumentError("DXF needs the ezdxf package: pip install ezdxf") from None
+    _measure_with_our_letters()
     try:
         doc, _ = recover.read(io.BytesIO(data))
     except (ezdxf.DXFError, OSError, ValueError, KeyError, IndexError) as e:
@@ -353,8 +375,8 @@ def _read_dxf(data: bytes, sheet: Sheet) -> None:
             text = prepare_string_for_rendering(text, dxftype)
             if not text.strip():
                 return
-            own = sheet.text_width(text) * cap_height
-            try:        # the width the drawing was made with
+            own = (sheet.text_width(text) + _GAP / sheet.cap) * cap_height
+            try:        # the room the library left for it
                 real = self.text_engine.get_text_line_width(text, properties.font or self.default_font_face, cap_height)
             except (RuntimeError, ValueError, KeyError, OSError):
                 real = own
@@ -375,6 +397,93 @@ def _read_dxf(data: bytes, sheet: Sheet) -> None:
 
 
 # ---- SVG ------------------------------------------------------------------------------------- #
+_SVG = "{http://www.w3.org/2000/svg}"
+_HREF = "{http://www.w3.org/1999/xlink}href"
+_SVG_PX = {"": 1.0, "px": 1.0, "pt": 96 / 72, "pc": 16.0, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96.0, "q": 96 / 101.6, "em": 16.0, "ex": 8.0}
+_MAX_USED = 200_000     # elements of symbols, drawn wherever they are used
+
+
+def plain_svg(data: bytes) -> bytes:
+    """Without what the library does not understand: pictures in pictures, symbols, and what is never seen."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(data)
+    names = {el.get("id"): el for el in root.iter() if el.get("id")}
+    changed = 0
+
+    def name(el) -> str:
+        return el.tag[len(_SVG):] if isinstance(el.tag, str) and el.tag.startswith(_SVG) else str(el.tag)
+
+    def unseen(el) -> bool:
+        styled = re.search(r"(?:^|;)\s*opacity\s*:\s*([^;]+)", el.get("style", ""))
+        value = (styled.group(1) if styled else el.get("opacity", "1")).strip()
+        return bool(re.fullmatch(r"0*(\.0*)?%?", value)) and value != ""
+
+    def length(text: Optional[str], whole: float, default: float) -> float:
+        m = re.fullmatch(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(%|[a-zA-Z]*)\s*", text or "")
+        if not m or m.group(2).lower() not in (*_SVG_PX, "%"):
+            return default
+        return float(m.group(1)) * (whole / 100 if m.group(2) == "%" else _SVG_PX[m.group(2).lower()])
+
+    def view(el) -> Optional[List[float]]:
+        box = _numbers(el.get("viewBox"))
+        return box if len(box) == 4 and min(box[2:]) > 0 else None
+
+    def window(el, size: Tuple[float, float], place: str) -> Tuple[str, Tuple[float, float]]:
+        """The transformation into a picture of this size, and the size of what is in it."""
+        box = view(el)
+        if not box:
+            return place, size
+        sx, sy = size[0] / box[2], size[1] / box[3]
+        how = el.get("preserveAspectRatio", "xMidYMid").replace("defer", "").split() or ["xMidYMid"]
+        dx = dy = 0.0
+        if how[0] != "none":
+            sx = sy = max(sx, sy) if "slice" in how else min(sx, sy)
+            part = {"Min": 0.0, "Mid": 0.5, "Max": 1.0}
+            dx = (size[0] - box[2] * sx) * part.get(how[0][1:4], 0.5)
+            dy = (size[1] - box[3] * sy) * part.get(how[0][5:8], 0.5)
+        return f"{place} translate({dx!r} {dy!r}) scale({sx!r} {sy!r}) translate({-box[0]!r} {-box[1]!r})", (box[2], box[3])
+
+    def group(el, children, size: Tuple[float, float], inner, depth: int):
+        x, y = length(el.get("x"), size[0], 0.0), length(el.get("y"), size[1], 0.0)
+        own = (length(el.get("width"), size[0], length(inner.get("width"), size[0], size[0])),
+               length(el.get("height"), size[1], length(inner.get("height"), size[1], size[1])))
+        place, within = window(inner, own, f"translate({x!r} {y!r})")
+        kept = {k: v for k, v in el.attrib.items() if k not in ("x", "y", "width", "height", "viewBox", "preserveAspectRatio", "href", _HREF)}
+        kept["transform"] = f"{el.get('transform', '')} {place}".strip()
+        g = ET.Element(_SVG + "g", kept)
+        g.extend(copy.deepcopy(list(children)))
+        walk(g, within, depth + 1)
+        return g
+
+    def walk(parent, size: Tuple[float, float], depth: int) -> None:
+        nonlocal changed
+        for el in list(parent):
+            kind = name(el)
+            if kind in ("symbol", "marker", "mask") or unseen(el):
+                changed += 1
+                parent.remove(el)
+                continue
+            target = names.get((el.get("href") or el.get(_HREF) or "").lstrip("#")) if kind == "use" else None
+            inner = el if kind == "svg" else target if target is not None and name(target) in ("symbol", "svg") else None
+            if inner is None:
+                walk(el, size, depth)
+                continue
+            changed += sum(1 for _ in inner.iter())
+            if changed > _MAX_USED:
+                raise DocumentError("the drawing has too many lines", "drawing_lines")
+            place = list(parent).index(el)
+            parent.remove(el)
+            if depth < 8:
+                parent.insert(place, group(el, inner, size, inner, depth))
+
+    box = view(root)
+    whole = (box[2], box[3]) if box else (length(root.get("width"), 100.0, 100.0), length(root.get("height"), 100.0, 100.0))
+    walk(root, whole, 0)
+    if not changed:
+        return data
+    return ET.tostring(root)
+
+
 def _read_svg(data: bytes, sheet: Sheet) -> None:
     try:
         import svgelements as svg
@@ -383,8 +492,10 @@ def _read_svg(data: bytes, sheet: Sheet) -> None:
     if b"<!ENTITY" in data[:20000]:
         raise DocumentError("SVG files that define entities are not accepted")
     try:
-        root = svg.SVG.parse(io.BytesIO(data), reify=False, ppi=96)
+        root = svg.SVG.parse(io.BytesIO(plain_svg(data)), reify=False, ppi=96)
         elements = list(root.elements())
+    except DocumentError:
+        raise
     except Exception as e:
         raise DocumentError(f"cannot read the SVG: {type(e).__name__}: {e}", "drawing_unreadable", why=str(e)) from None
     k = 25.4 / 96
@@ -403,20 +514,26 @@ def _read_svg(data: bytes, sheet: Sheet) -> None:
         stroke = e.stroke is not None and e.stroke.value is not None and e.stroke.alpha != 0 and e.stroke.hex != "#ffffff"
         fill = e.fill is not None and e.fill.value is not None and e.fill.alpha != 0 and e.fill.hex != "#ffffff"
         loops = []
-        for sub in abs(svg.Path(e)).as_subpaths():     # abs: with its transformation applied
+        path = svg.Path(e)
+        shown, size = path.transform, math.sqrt(abs(path.transform.determinant)) * k
+        path.transform = svg.Matrix()       # applied to the points: an arc does not stay one when it is skewed
+
+        def of(p, shown=shown) -> Point:
+            return at(shown.point_in_matrix_space(p))
+
+        for sub in path.as_subpaths():
             points: Stroke = []
             for seg in svg.Path(sub):
                 if isinstance(seg, svg.Move) or seg.end is None:
                     if seg.end is not None:
-                        points = [at(seg.end)]
+                        points = [of(seg.end)]
                 elif isinstance(seg, (svg.Line, svg.Close)):
-                    points.append(at(seg.end))
+                    points.append(of(seg.end))
                 else:
-                    points += _curve(lambda t, seg=seg: at(seg.point(t)), seg.length(error=1e-2) * k)[1:]
+                    points += _curve(lambda t, seg=seg: of(seg.point(t)), seg.length(error=1e-2) * size)[1:]
             if points:
                 loops.append(points)
         if stroke:
-            size = math.sqrt(abs(e.transform.determinant)) * k
             weight = float(e.stroke_width or 0) * size
             pattern = [v * size for v in _numbers(e.values.get("stroke-dasharray"))]
             pattern *= 1 + len(pattern) % 2
@@ -465,8 +582,21 @@ def _read_pdf(data: bytes, sheet: Sheet, page: int) -> None:
 
 
 def _pdf_place(page) -> Callable[[float, float], Point]:
-    height, k = page.get_height(), 25.4 / 72
-    return lambda x, y: (x * k, (height - y) * k)
+    """From the points of a page to mm from its top left corner, the way it is shown."""
+    place, k = pdf_turn(page), 25.4 / 72
+    height = page.get_height()
+
+    def at(x: float, y: float) -> Point:
+        x, y = place(x, y)
+        return (x * k, (height - y) * k)
+    return at
+
+
+def pdf_turn(page) -> Callable[[float, float], Point]:
+    """A page may be shown turned: where a point of it is then, y up."""
+    turn, w, h = page.get_rotation(), page.get_width(), page.get_height()      # as it is shown
+    return {90: lambda x, y: (y, h - x), 180: lambda x, y: (w - x, h - y),
+            270: lambda x, y: (w - y, x)}.get(turn, lambda x, y: (x, y))
 
 
 def pdf_paths(page, sheet) -> None:

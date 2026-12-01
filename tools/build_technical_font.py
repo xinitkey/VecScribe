@@ -233,7 +233,45 @@ def build():
     return StrokeFont("ГОСТ 2.304 (technical)", glyphs, 1000, "MIT", "tools/build_technical_font.py")
 
 
+def metrics(font):
+    """A TrueType font without letters, only as wide as they are: the DXF library measures with it."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    from vecscribe.document.drawing import _GAP, Sheet
+    from vecscribe.fonts import FontLibrary
+    fonts = [font, *FontLibrary().chain("technical")[1:]]
+    sheet = Sheet(fonts)
+    letters = sorted({ch for f in fonts for ch in f.glyphs if len(ch) == 1 and ord(ch) < 0x10000})
+    between = sheet.text_width("НН")
+    advance = {ch: round(1000 * (sheet.text_width(f"Н{ch}Н") - between)) for ch in [" ", *letters]}
+    boxes = {"A": (0, 1000), "x": (0, 700), "p": (-300, 700)}        # by these its heights are taken
+    names = {ch: f"uni{ord(ch):04X}" for ch in advance}
+    glyphs = {}
+    for name, (low, high) in [(".notdef", (0, 0)), *((names[ch], boxes.get(ch, (0, 0))) for ch in advance)]:
+        pen = TTGlyphPen(None)
+        if high > low:
+            pen.moveTo((0, low))
+            for p in ((0, high), (500, high), (500, low)):
+                pen.lineTo(p)
+            pen.closePath()
+        glyphs[name] = pen.glyph()
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(list(glyphs))
+    fb.setupCharacterMap({ord(ch): name for ch, name in names.items()})
+    fb.setupGlyf(glyphs)
+    fb.setupHorizontalMetrics({".notdef": (round(1000 * _GAP / sheet.cap) + 500, 0), **{names[ch]: (max(1, w), 0) for ch, w in advance.items()}})
+    fb.setupHorizontalHeader(ascent=1000, descent=-300)
+    fb.setupNameTable({"familyName": "VecScribe technical widths", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost(keepGlyphNames=False)
+    fb.font["head"].created = fb.font["head"].modified = 3_850_000_000
+    fb.font.recalcTimestamp = False
+    return fb.font
+
+
 if __name__ == "__main__":
     target = Path(__file__).resolve().parents[1] / "src/vecscribe/data/fonts" / ("technical" + EXTENSION)
     build().save(target)
     print(target, len(build().glyphs))
+    metrics(build()).save(target.with_suffix(".ttf"))

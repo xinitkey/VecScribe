@@ -25,10 +25,12 @@ def pen_move(pen: PenConfig, down: bool) -> List[str]:
     return out
 
 
-def safe_finish(pen: PenConfig) -> List[str]:
+def safe_finish(pen: PenConfig, home: bool = True) -> List[str]:
     """Leave the machine safe from any state: pen off the paper, then origin.
 
     M5 comes last: on a spindle-driven pen it drops the signal to S0, which may
-    be the *down* position, so the pen must not cross the sheet after it.
+    be the *down* position, so the pen must not cross the sheet after it, and
+    without ``home`` it must not come at all while the pen is above the sheet.
     """
-    return ["G90", *pen_move(pen, down=False), "G0X0Y0", "M5", "G4P0.01"]
+    falls = pen.mechanism is PenMechanism.SPINDLE and pen.s_down < pen.s_up
+    return ["G90", *pen_move(pen, down=False), *(["G0X0Y0"] if home else []), *([] if falls and not home else ["M5"]), "G4P0.01"]

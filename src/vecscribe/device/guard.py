@@ -6,6 +6,7 @@ a wrong coordinate and a crashed carriage.  Every movement goes through here.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 from ..gcode.check import ProgramReport, require_safe
@@ -20,6 +21,7 @@ MAX_JOG_Z = 2.0
 MAX_AXIS_TEST = 60.0        # from the middle of the sheet
 AXIS_TEST_FEED = 1000.0     # mm/min: slow enough to see it and hit the stop button
 FRAME_FEED = 1000.0         # mm/min
+FRAME_STEP = 20.0           # mm of the outline the controller knows ahead: that much runs after a cancel
 COMMAND_TIMEOUT = 30.0      # a long travel may run before the reply
 ALWAYS_ON = 255             # $1: the motors are never released
 USUAL_IDLE_DELAY = 25       # $1 of Grbl out of the box
@@ -77,6 +79,8 @@ class PlotterGuard:
 
     def require_still(self) -> None:
         """Refuse in alarm or hold; otherwise wait for a move to finish."""
+        if not self._c.halted and self._c.state.get("state") in ("Alarm", "Hold", "Door"):
+            self._c.refresh()           # it may be over
         self._require_unlocked()
         moving = not self._c.wait_idle()
         self._require_unlocked()
@@ -107,13 +111,13 @@ class PlotterGuard:
         self.require_ready()
         return require_safe(gcode, self.profile, self.travel)
 
-    def finish_lines(self) -> List[str]:
-        return safe_finish(self.profile.pen)
+    def finish_lines(self, home: bool = True) -> List[str]:
+        return safe_finish(self.profile.pen, home)
 
     def give_up_lines(self) -> List[str]:
         """End a cancelled job.  Without a zero nobody knows the way home: only lift the pen."""
         if self.origin_set:
-            return self.finish_lines()
+            return self.finish_lines(self.profile.go_home)
         return ["G90", *pen_move(self.profile.pen, down=False)] if self.height_known else []
 
     def arm_bridge(self, armed: bool) -> None:
@@ -126,10 +130,18 @@ class PlotterGuard:
         """Trace the sheet's reachable outline with the pen up, to check the alignment."""
         o = Orientation(self.profile, width, height)
         x0, y0, x1, y1 = o.reach_page
-        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
         feed = min(self.profile.motion.travel_feed, FRAME_FEED)   # time to hit the stop button
-        moves = [f"G1X{fmt(x)}Y{fmt(y)}F{feed:.0f}"
-                 for x, y in (o.to_machine(*c) for c in corners)]
+        moves: List[str] = []
+        here, area = self._c.state.get("wpos"), self.travel
+        if here:                # it may be a little outside, where nothing may go
+            here = (min(max(here[0], area.x_min), area.x_max), min(max(here[1], area.y_min), area.y_max))
+        for corner in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)):
+            x, y = o.to_machine(*corner)
+            parts = max(1, math.ceil(math.dist(here, (x, y)) / FRAME_STEP)) if here else 1
+            for k in range(1, parts + 1):       # a dwell lets nothing in before the move is over
+                at = (here[0] + (x - here[0]) * k / parts, here[1] + (y - here[1]) * k / parts) if k < parts else (x, y)
+                moves += [f"G1X{fmt(at[0])}Y{fmt(at[1])}F{feed:.0f}", "G4P0.01"]
+            here = (x, y)
         return "\n".join([*PROLOGUE, *pen_move(self.profile.pen, down=False), *moves,
                           *self.finish_lines()]) + "\n"
 
@@ -195,6 +207,8 @@ class PlotterGuard:
         """Calibration: move the pen to a raw value, within hard limits."""
         self.require_still()
         pen = self.profile.pen
+        if not math.isfinite(value):
+            raise NotReadyError("jog", "not a number")
         if PenMechanism(mechanism) is PenMechanism.Z:
             if abs(value) > pen.z_limit:
                 raise NotReadyError("jog", f"Z stays within +-{pen.z_limit:g} mm")

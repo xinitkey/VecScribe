@@ -213,6 +213,8 @@ class GrblSimulator:
         if line.startswith("$J="):
             if self._alarm:
                 return self._reply("error:9")
+            if "".join(a + b for a, b in _WORD.findall(line[3:])) != line[3:]:
+                return self._reply("error:2")
             words = dict(_WORD.findall(line[3:].replace("G21", "").replace("G91", "")))
             absolute, feed = self.absolute, self.feed
             motion, self.motion = self.motion, 1

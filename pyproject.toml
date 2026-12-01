@@ -20,12 +20,12 @@ classifiers = [
 ]
 dependencies = [
     "certifi>=2024.2",
-    "ezdxf>=1.4,<2",
+    "ezdxf>=1.4.1,<2",
     "fastapi>=0.110",
     "fonttools>=4.40",
     "numpy>=1.24",
     "pillow>=10.0",
-    "pypdfium2>=4.30",
+    "pypdfium2>=5.0",
     "pyserial>=3.5",
     "python-multipart>=0.0.9",
     "svgelements>=1.9.6,<2",
@@ -51,6 +51,9 @@ path = "src/vecscribe/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vecscribe"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/golden"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -158,6 +158,7 @@ class MachineProfile:
     original_g54: Optional[list] = None
     original_idle_delay: Optional[int] = None    # $1
     hold_motors: bool = False       # $1=255 while connected, the original otherwise
+    go_home: bool = True            # after a sheet; else the raised pen stays where it ended
 
     def __post_init__(self) -> None:
         _require_finite(self)

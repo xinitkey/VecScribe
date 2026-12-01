@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Tuple
 from ..geometry.orientation import Envelope
 from ..profile import MachineProfile, PenMechanism
 
-_WORD = re.compile(r"([A-Z])([-+]?(?:\d+\.?\d*|\.\d+))")
+_WORD = re.compile(r"([A-Z])([-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))")
 _COMMENT = re.compile(r"\([^)]*\)|;.*$")
 _ALLOWED_G = {0, 1, 4, 17, 21, 54, 90, 94}
 _ALLOWED_M = {3, 5, 7, 8, 9}

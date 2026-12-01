@@ -288,6 +288,69 @@ def test_dimensions_are_drawn(draw):
     assert d.height > 14 and len(d.strokes) > 6
 
 
+@pytest.mark.parametrize("body, boxes", [
+    ("<svg x='60' y='60' width='30' height='15' viewBox='0 0 10 5'><rect width='10' height='5'/></svg>", [(60, 60, 90, 75)]),
+    ("<svg x='60' y='60'><rect width='10' height='5'/></svg>", [(60, 60, 70, 65)]),
+    ("<svg x='10' y='10' width='40' height='20' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>", [(20, 10, 40, 30)]),
+    ("<svg x='10' y='10' width='40' height='20' viewBox='0 0 10 10' preserveAspectRatio='xMaxYMid slice'><rect y='4' width='10' height='2'/></svg>", [(10, 16, 50, 24)]),
+    ("<svg x='10' y='10' width='40' height='20' viewBox='0 0 10 10' preserveAspectRatio='none'><rect width='10' height='10'/></svg>", [(10, 10, 50, 30)]),
+    ("<svg x='10%' y='10%' width='50%' height='50%' viewBox='0 0 10 8'><rect width='10' height='8'/></svg>", [(10, 8, 60, 48)]),
+    ("<symbol id='s' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4'/></symbol><use xlink:href='#s' x='10' y='10' width='20' height='20'/>", [(12, 12, 28, 28)]),
+    ("<defs><symbol id='s'><rect width='5' height='5'/></symbol></defs><use href='#s' x='10' y='10' transform='translate(5 0)'/>", [(15, 10, 20, 15)]),
+    ("<defs><g id='a'><rect width='5' height='5'/></g></defs><use xlink:href='#a' x='12' y='3'/>", [(12, 3, 17, 8)]),
+    ("<marker id='m'><rect width='9' height='9'/></marker><mask id='n'><rect width='9' height='9'/></mask><path d='M10 10H50' marker-end='url(#m)'/>", [(10, 10, 50, 10)]),
+    ("<circle cx='30' cy='30' r='10' transform='skewX(20)'/>", [(30.28, 20, 51.56, 40)]),
+    ("<path d='M20 30A10 10 0 0 1 40 30A10 10 0 0 1 20 30' transform='skewX(20)'/>", [(30.28, 20, 51.56, 40)]),
+    ("<ellipse cx='10' cy='10' rx='5' ry='3' transform='scale(2 3)'/>", [(10, 21, 30, 39)]),
+    ("<path opacity='0' d='M5 35H95'/><g style='fill:none; opacity:0.0'><path d='M5 35H95'/></g><path opacity='.5' d='M5 40H95'/>", [(5, 40, 95, 40)]),
+])
+def test_pictures_in_pictures_and_what_is_never_seen(draw, body, boxes):
+    d = draw(svg(SVG_FRAME + body).replace(b"<svg ", b'<svg xmlns:xlink="http://www.w3.org/1999/xlink" ', 1), "a.svg")
+    found = [box([s]) for s in d.strokes if length([s]) < 300]
+    assert len(found) == len(boxes) and all(f == pytest.approx(b, abs=0.06) for f, b in zip(found, boxes)), found
+
+
+def test_symbols_that_use_themselves_come_to_an_end(draw):
+    inside = "".join(f"<use href='#s' x='{n}'/>" for n in range(12))
+    body = f"<symbol id='s'><rect width='5' height='5'/>{inside}</symbol><use href='#s'/>"
+    with pytest.raises(DocumentError) as e:
+        draw(svg(body), "a.svg")
+    assert e.value.code == "drawing_lines"
+
+
+def test_lettering_of_a_dxf_is_the_same_on_every_computer(draw):
+    """Not as wide as in a font that this computer happens to have."""
+    from ezdxf.enums import TextEntityAlignment
+    from ezdxf.fonts.fonts import font_manager
+    from vecscribe.document.drawing import Sheet
+
+    def build(m, d):
+        frame(m)
+        d.styles.add("Arial", font="arial.ttf")
+        for n, style in enumerate(("Standard", "Arial")):
+            m.add_text("Плита 120 шт.", height=5, dxfattribs={"style": style}).set_placement((10, 20 + 20 * n))
+        m.add_text("середина", height=5).set_placement((50, 60), align=TextEntityAlignment.CENTER)
+    strokes = [s for s in draw(dxf(build), "a.dxf").strokes if length([s]) < 60]
+    rows = [[s for s in strokes if abs(box([s])[3] - y) < 8 and abs(box([s])[1] - y) < 12] for y in (60, 40)]
+    natural = Sheet(FontLibrary().chain(TECHNICAL_FONT)).text_width("Плита 120 шт.") * 5
+    for row in rows:
+        x0, _, x1, _ = box(row)
+        assert x1 - x0 == pytest.approx(natural, rel=0.06)
+    x0, _, x1, _ = box([s for s in strokes if box([s])[3] < 24])
+    assert (x0 + x1) / 2 == pytest.approx(50, abs=1.5)
+    assert font_manager.has_font("technical.ttf") and not font_manager.has_font("arial.ttf")
+
+
+@pytest.mark.parametrize("turn, corner", [(0, (10, 130)), (90, (20, 10)), (180, (180, 20)), (270, (130, 180))])
+def test_a_page_is_drawn_the_way_it_is_shown(draw, turn, corner):
+    """A cross near the lower left corner of a page of 200 x 150 mm, and a frame."""
+    data = pdf("0 0 200 150 re S 10 20 m 20 20 l S").replace(b"/MediaBox", b"/Rotate %d/MediaBox" % turn)
+    d = draw(data, "a.pdf", THIN, 220, 220)
+    assert (d.width, d.height) == pytest.approx((200, 150) if turn % 180 == 0 else (150, 200), abs=0.5)
+    x0, y0, x1, y1 = box([s for s in d.strokes if length([s]) < 20])
+    assert (x0, y0) == pytest.approx(corner, abs=0.5) and (x1 - x0 > y1 - y0) is (turn % 180 == 0)
+
+
 # ---- application ----------------------------------------------------------------------------------- #
 @pytest.fixture
 def studio(tmp_path):

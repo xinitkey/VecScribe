@@ -265,6 +265,8 @@ class _Reader:
 
     def _run(self, run: ET.Element, flow: _Flow) -> None:
         props = run.find(f"{_W}rPr")
+        if _on(props, "vanish"):        # hidden text
+            return
         fonts = props.find(f"{_W}rFonts") if props is not None else None
         font = fonts.get(f"{_W}ascii", "") if fonts is not None else ""
         text = ""
@@ -511,10 +513,14 @@ def _number(props: Optional[ET.Element], tag: str, default: int = 0) -> int:
         return default
 
 
+def _on(props: Optional[ET.Element], tag: str) -> bool:
+    el = props.find(f"{_W}{tag}") if props is not None else None
+    return el is not None and el.get(f"{_W}val", "1") not in ("0", "false", "none", "off")
+
+
 def _run_style(props: Optional[ET.Element], text: str) -> Span:
     def on(tag: str) -> bool:
-        el = props.find(f"{_W}{tag}") if props is not None else None
-        return el is not None and el.get(f"{_W}val", "1") not in ("0", "false", "none")
+        return _on(props, tag)
 
     vert = props.find(f"{_W}vertAlign") if props is not None else None
     shift = {"superscript": 1, "subscript": -1}.get(

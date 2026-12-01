@@ -84,6 +84,7 @@ All numbers can also be typed under *Calibration*.
 
 Then *Write sheet 1*. **STOP** resets the controller at once; nothing is sent after
 it until you press Unlock. *Cancel* lifts the pen and goes home.
+Without *Go to zero after a sheet* the raised pen stays where it ended, after a cancel, too.
 
 **Go on later.** A sheet that was cancelled, stopped or lost its connection can be gone on with,
 also after a restart: the program shows what should be on the paper, you move the border if

@@ -427,7 +427,8 @@ function renderFacts() {
   renderPager(note.sheets.length);
   const r = state.program && state.program.report;
   const scale = note.scale ? " · " + t("factsScale", { scale: ratio(note.scale) }) : "";
-  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale + totalText() + (note.mode ? " · " + t("photoChose", { mode: t(note.mode === "pen" ? "photoPen" : "photoLines").split(":")[0].toLowerCase() }) : "") : "";
+  const full = !note.sheets[state.page].length && state.page + 1 < note.sheets.length;
+  $("facts").textContent = full ? t("sheetFull", { i: state.page + 2 }) : r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale + totalText() + (note.mode ? " · " + t("photoChose", { mode: t(note.mode === "pen" ? "photoPen" : "photoLines").split(":")[0].toLowerCase() }) : "") : "";
   $("download").hidden = !r;
   const [x0, y0, x1, y1] = note.reach;
   const out = state.profile && state.profile.axes.calibrated && (note.width - (x1 - x0) > 5 || note.height - (y1 - y0) > 5);
@@ -542,7 +543,9 @@ function renderJob(job, before) {
   $("outline").disabled = $("scribble").disabled = job.running;
   $("zero").disabled = job.running && job.state !== "paused";
   const values = { sent: job.sent, total: job.total, time: clock(job.elapsed), estimate: clock(job.estimate || 0), error: job.error };
-  $("jobText").textContent = job.state === "idle" ? "" : t("job" + job.state[0].toUpperCase() + job.state.slice(1), values);
+  $("goHome").disabled = job.running && job.state !== "paused";
+  const stays = job.state === "finishing" && job.label !== "outline" && state.profile && !state.profile.go_home;
+  $("jobText").textContent = job.state === "idle" ? "" : t("job" + job.state[0].toUpperCase() + job.state.slice(1) + (stays ? "Here" : ""), values);
   if (before && before.running && !job.running) jobEnded(job, values);
   showJobTitle(job);
 }
@@ -638,6 +641,8 @@ function renderProfile() {
   $("travelFeed").value = motion.travel_feed;
   $("simplify").value = motion.simplify;
   $("restoreG54").hidden = !g54;
+  $("goHome").checked = state.profile.go_home;
+  $("stayHint").hidden = state.profile.go_home;
   const corner = { "top-left": "topLeft", "top-right": "topRight", "bottom-left": "bottomLeft", "bottom-right": "bottomRight" }[axes.corner];
   $("parkHint").textContent = t("parkHint", { corner: t(corner) });
   renderPen();
@@ -748,6 +753,14 @@ function wirePlotter() {
     b.addEventListener("click", () => act(b, () => command("jog_page", { direction: b.dataset.jog, value: Number($("step").value) })));
   }
   on("home", "click", () => command("go_home"));
+  on("goHome", "change", async () => {
+    try {
+      await saveProfile({ go_home: $("goHome").checked });
+    } catch (e) {
+      renderProfile();      // what was not saved is not shown
+      throw e;
+    }
+  });
   on("zero", "click", async () => {
     if (!window.confirm(t("zeroConfirm"))) return;
     await command("zero");

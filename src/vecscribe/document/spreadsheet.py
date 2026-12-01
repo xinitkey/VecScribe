@@ -13,7 +13,7 @@ import math
 import re
 import zipfile
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Context, Decimal, InvalidOperation
 from typing import Dict, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
@@ -24,6 +24,7 @@ _S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _P = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _MAX_XML = 64 * 1024 * 1024
+_EXACT = Context(prec=60)       # figures before and after the comma
 _ERRORS = {"#N/A": "#Н/Д", "#REF!": "#ССЫЛКА!", "#DIV/0!": "#ДЕЛ/0!", "#VALUE!": "#ЗНАЧ!", "#NAME?": "#ИМЯ?", "#NUM!": "#ЧИСЛО!"}
 
 
@@ -236,6 +237,8 @@ def format_number(text: str, fmt: str, since_1904: bool = False) -> str:
         value = Decimal(text)
     except InvalidOperation:
         return text
+    if not value.is_finite() or abs(value) >= Decimal(10) ** 300:
+        return text
     sections = _split_sections(fmt)
     section = sections[1] if value < 0 and len(sections) > 1 else sections[2] if value == 0 and len(sections) > 2 else sections[0]
     own_sign = value < 0 and len(sections) > 1
@@ -255,7 +258,7 @@ def format_number(text: str, fmt: str, since_1904: bool = False) -> str:
     if own_sign:
         value = -value
     least, most = decimals.count("0") + decimals.count("?"), len(decimals)
-    number = str(abs(value).quantize(Decimal(1).scaleb(-most), ROUND_HALF_UP)) if abs(value) < Decimal(10) ** 20 else _general(abs(value))
+    number = str(value.copy_abs().quantize(Decimal(1).scaleb(-most), ROUND_HALF_UP, _EXACT)) if abs(value) < Decimal(10) ** 20 else _general(abs(value))
     whole, _, part = number.partition(".")
     while len(part) > least and part.endswith("0"):
         part = part[:-1]

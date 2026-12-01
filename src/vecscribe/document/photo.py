@@ -134,6 +134,8 @@ def open_photo(data: bytes):
         if image.width * image.height > MAX_PIXELS:
             raise DocumentError("the photo is too large", "photo_large")
         image = ImageOps.exif_transpose(image)
+        if image.mode[0] in "IF":       # 16 bits and more: Pillow would cut them off
+            image = _eight_bits(image)
         if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
             image = image.convert("RGBA")
             paper = Image.new("RGBA", image.size, "white")
@@ -143,6 +145,17 @@ def open_photo(data: bytes):
         raise
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
         raise DocumentError(f"cannot read the photo: {e}", "photo_unreadable") from None
+
+
+def _eight_bits(image):
+    """Grey of 16 bits, or numbers of any size, as 0..255."""
+    from PIL import Image
+    tones = np.nan_to_num(np.asarray(image).astype(float))
+    if image.mode[0] == "F":
+        top = 1.0 if tones.max(initial=0.0) <= 1.0 else 255.0
+    else:
+        top = 65535.0 if image.mode != "I" or tones.max(initial=0.0) > 255 else 255.0
+    return Image.fromarray(np.rint(np.clip(tones / top, 0.0, 1.0) * 255).astype(np.uint8))
 
 
 def _cropped(image, shape: float):

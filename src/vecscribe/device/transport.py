@@ -69,6 +69,13 @@ class SerialTransport:
     def write(self, data: bytes) -> int:
         return self._ser.write(data) or 0
 
+    def unblock(self) -> None:
+        for call in (self._ser.cancel_write, self._ser.reset_output_buffer):
+            try:
+                call()
+            except Exception:       # whatever this driver cannot do
+                pass
+
     def close(self) -> None:
         self._ser.close()
 

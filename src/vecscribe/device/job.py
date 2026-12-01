@@ -20,6 +20,7 @@ from typing import Any, Callable, ContextManager, Dict, List, Optional, Sequence
 from .grbl import ControllerError, GrblController, StreamResult
 
 IDLE_TIMEOUT = 60.0     # the planner still holds a few moves when the last line is taken
+HOLD_BUDGET = 24        # bytes in the controller of a job held on the spot: it takes none back
 
 
 @dataclass
@@ -212,7 +213,8 @@ class Job:
             self._spec.before()
         result = self._c.stream(part.gcode, on_progress=self._progress,
                                 should_cancel=self._cancelled.is_set,
-                                should_pause=self._pause.is_set, stop_after=part.stop_after)
+                                should_pause=self._pause.is_set, stop_after=part.stop_after,
+                                budget=HOLD_BUDGET if self._spec.hold else None)
         self._progress(result.sent, result.total)
         return result
 
@@ -254,7 +256,10 @@ class Job:
 
     def _make_safe(self) -> None:
         self._set(state="finishing")
-        for line in self._spec.finish():
+        lines = self._spec.finish()
+        if not lines:
+            self._set(warning="its height is no longer known")
+        for line in lines:
             if self._stopped.is_set():
                 return
             try:

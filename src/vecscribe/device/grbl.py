@@ -65,6 +65,7 @@ class GrblController:
     CONNECT_TIMEOUT = 6.0     # an ESP32 that was reset by the open needs ~2 s
     LINK_TIMEOUT = 10.0       # silence while streaming: the link is dead
     STALL_TIMEOUT = 8.0       # idle but lines unacknowledged: bytes were lost
+    STOP_PATIENCE = 0.25      # a write that takes longer hangs; a stop does not wait for it
 
     def __init__(self, rx_budget: int = 100) -> None:
         self._rx_budget = rx_budget
@@ -81,6 +82,7 @@ class GrblController:
         self._needs_flush = False                   # the bridge dropped lines
         self._connected = False
         self.halted = False                         # emergency stop: send nothing until unlocked
+        self._overtaken = False                     # a stop did not wait for the write before it
         self._hold_asked = False
         self._forget()
 
@@ -102,7 +104,7 @@ class GrblController:
         """Open the port and talk to the controller; reads only, moves nothing."""
         self._forget()
         self._network = is_network_url(url)
-        self._busy = self._needs_flush = self.halted = self._hold_asked = False
+        self._busy = self._needs_flush = self.halted = self._hold_asked = self._overtaken = False
         with self._cond:
             self._queue.clear()
             self._fault = None
@@ -127,10 +129,13 @@ class GrblController:
         self._fail_all("disconnected")
 
     def _introduce(self) -> None:
-        self.link.write(b"\n")          # finish a line another client left half-sent
+        # A line another client left half-sent must not run: with a letter in it that no
+        # line has, Grbl refuses the whole of it; the bracket ends a comment it may be in.
+        self.link.write(b")$\n")
         self._await_status()
         self._await_quiet()
         self.reset_count = 0
+        self.last_message = ""          # of that refusal
         if self._network:               # a plain comment for anything but our bridge
             self.run(";vecscribe:hello")
         for query in ("$I", "$$", "$#"):
@@ -252,11 +257,17 @@ class GrblController:
 
     def _post(self, line: str) -> Optional[_Pending]:
         item = _Pending(line)
+        data = line.encode("ascii") + b"\n"
         with self._cond:                # queue order must equal wire order
             if self.halted:
                 return None
             self._queue.append(item)
-            if self.link.write(line.encode("ascii", "replace") + b"\n"):
+            written = self.link.write(data)
+            if self._overtaken:         # the end of this line may have come after the reset
+                self._overtaken = False
+                self.link.write(b"\x18")
+                written = False
+            if written:
                 return item
             if item in self._queue:
                 self._queue.remove(item)
@@ -264,6 +275,8 @@ class GrblController:
 
     def run(self, line: str, timeout: float = 5.0) -> None:
         """Send one line and wait for its "ok"."""
+        if not line.isascii():          # any other byte may be a real-time command
+            raise ControllerError(f"not a command: {line}")
         with self._sender:
             self._resync()
             item = self._post(line)
@@ -296,6 +309,8 @@ class GrblController:
         A buffering bridge drops its queue; lines already inside the controller
         still run, so wait for their acknowledgements.
         """
+        if self.halted:                 # the reset dropped them
+            return True
         # the last report may be older than the hold
         held = self._hold_asked or self.state.get("state") == "Hold"
         if not self.bridge_rx:
@@ -314,8 +329,9 @@ class GrblController:
     def stream(self, gcode: str, on_progress: Optional[Progress] = None,
                should_cancel: Optional[Callable[[], bool]] = None,
                should_pause: Optional[Callable[[], bool]] = None,
-               stop_after: Optional[Callable[[int], int]] = None) -> StreamResult:
-        """Keep the receive buffer full, never over.
+               stop_after: Optional[Callable[[int], int]] = None,
+               budget: Optional[int] = None) -> StreamResult:
+        """Keep the receive buffer full, never over; with a small ``budget`` nearly empty.
 
         On ``should_pause`` the stream runs on to the line ``stop_after`` names
         for the number of lines that can no longer be taken back, and ends there.
@@ -327,13 +343,16 @@ class GrblController:
         too_long = next((ln for ln in lines if len(ln) + 1 > self.rx_budget), None)
         if too_long:
             return StreamResult(0, len(lines), error=f"line too long: {too_long[:40]}")
+        if not all(map(str.isascii, lines)):
+            return StreamResult(0, len(lines), error="not a plain g-code program")
         with self._sender:
             self._resync()
             if not self._drained(5.0):
                 return StreamResult(0, len(lines), error="earlier commands were not acknowledged")
             with self._cond:
                 self._fault = None
-            return self._stream(lines, on_progress, should_cancel, should_pause, stop_after)
+            return self._stream(lines, on_progress, should_cancel, should_pause, stop_after,
+                                min(budget or self.rx_budget, self.rx_budget))
 
     def _take_back(self, window: Deque[_Pending]) -> int:
         """Drop what a buffering bridge still holds; how many lines of the window ran."""
@@ -350,7 +369,7 @@ class GrblController:
     def _stream(self, lines: List[str], on_progress: Optional[Progress],
                 should_cancel: Optional[Callable[[], bool]],
                 should_pause: Optional[Callable[[], bool]],
-                stop_after: Optional[Callable[[int], int]]) -> StreamResult:
+                stop_after: Optional[Callable[[int], int]], budget: int) -> StreamResult:
         total = limit = len(lines)
         pausing = False
         window: Deque[_Pending] = deque()
@@ -371,7 +390,7 @@ class GrblController:
                 limit = min(total, max(sent, stop_after(sent)))
                 continue
             while sent < limit and (not window or
-                                    in_flight + len(lines[sent]) + 1 <= self.rx_budget):
+                                    in_flight + len(lines[sent]) + 1 <= budget):
                 item = self._post(lines[sent])
                 if item is None:
                     return StreamResult(done, total, error=self._fault or "the connection is closed")
@@ -425,6 +444,12 @@ class GrblController:
             time.sleep(0.05)
         return False
 
+    def refresh(self, timeout: float = 1.0) -> bool:
+        """Ask for the state now; the last report may be half a second old."""
+        self._status_seen.clear()
+        self.link.write(b"?")
+        return self._status_seen.wait(timeout)
+
     # -- real-time control ----------------------------------------------------- #
     def hold(self) -> None:
         self._hold_asked = True
@@ -438,13 +463,24 @@ class GrblController:
         """Reset the controller; nothing is sent after it until ``unlock``.
 
         Lines are written under the same lock, so each one is either on the
-        wire before the reset, which discards it, or refused.
+        wire before the reset, which discards it, or refused.  A write that hangs
+        is overtaken; what is left of its line is discarded by another reset.
         """
-        with self._cond:
-            self.halted = True
+        self.halted = True              # at once: from here on every line is refused
+        mine = self._cond.acquire(timeout=self.STOP_PATIENCE)
+        if not mine:
+            self._overtaken = True
+            self.link.unblock()
+            mine = self._cond.acquire(timeout=self.STOP_PATIENCE)
+        try:
             self._hold_asked = False
-            self.link.write(b"!")       # decelerate first: it loses fewer steps
-            self.link.write(b"\x18")
+            self.link.write_now(b"!")   # decelerate first: it loses fewer steps
+            self.link.write_now(b"\x18")
+            if mine:
+                self._fail_all("stopped")       # nobody will acknowledge them
+        finally:
+            if mine:
+                self._cond.release()
 
     def power_down(self, setting: str) -> None:
         """Store a setting and restart the controller: the last thing before ``close``.

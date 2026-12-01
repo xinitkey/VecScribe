@@ -61,6 +61,28 @@ class Link:
             self._lost(f"write failed: {e}")
             return False
 
+    def write_now(self, data: bytes) -> bool:
+        """Real-time bytes, which do not wait for a write that hangs."""
+        transport = self._transport
+        if transport is None or not self.is_open:
+            return False
+        mine = self._write_lock.acquire(timeout=0.05)
+        try:
+            transport.write(data)
+            return True
+        except Exception as e:
+            self._lost(f"write failed: {e}")
+            return False
+        finally:
+            if mine:
+                self._write_lock.release()
+
+    def unblock(self) -> None:
+        """Give up a write that hangs and drop what it has not sent."""
+        unblock = getattr(self._transport, "unblock", None)
+        if unblock:
+            unblock()
+
     def _read_loop(self, transport: Transport) -> None:
         pending = b""
         while self.is_open:

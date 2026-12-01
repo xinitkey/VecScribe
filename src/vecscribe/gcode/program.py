@@ -30,7 +30,7 @@ class ProgramBuilder:
         for stroke in strokes:
             if stroke:
                 self._stroke(stroke)
-        self._lines.extend(safe_finish(self._profile.pen))
+        self._lines.extend(safe_finish(self._profile.pen, self._profile.go_home))
         return "\n".join(self._lines) + "\n"
 
     def _stroke(self, stroke: Sequence[Point]) -> None:

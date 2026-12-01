@@ -146,6 +146,17 @@ def test_numbers_look_like_in_the_spreadsheet(value, fmt, shown):
     assert format_number(value, fmt) == shown
 
 
+@pytest.mark.parametrize("value", ["NaN", "-NaN", "sNaN", "Infinity", "-inf", "1e999999", "1e400"])
+@pytest.mark.parametrize("fmt", ["General", "0.00", "#,##0", "0%", "dd.mm.yyyy", "0;-0;нет"])
+def test_what_is_no_number_stays_as_it_is(value, fmt):
+    assert format_number(value, fmt) == value
+
+
+def test_many_figures():
+    assert format_number("1234567890123456789.1234567891", "0.0000000000") == "1234567890123456789,1234567891"
+    assert format_number("99999999999999999999.5", "0." + "0" * 20).startswith("99999999999999999999,5")
+
+
 def test_dates_of_old_macs():
     assert format_number("0", "dd.mm.yyyy", True) == "01.01.1904"
 

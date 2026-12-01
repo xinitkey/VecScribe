@@ -354,6 +354,13 @@ def test_symbols(font, char, sign):
     assert symbol(font, char) == sign
 
 
+def test_hidden_text_stays_hidden():
+    hidden = '<w:r><w:rPr><w:vanish{}/></w:rPr><w:t>тайна</w:t></w:r>'
+    assert [b.text for b in read(p(t("до ") + hidden.format("") + t("после")))] == ["до после"]
+    assert [b.text for b in read(p(hidden.format(' w:val="0"')) + p(hidden.format(' w:val="off"')))] == ["тайна", "тайна"]
+    assert not any(b.text for b in read(p(hidden.format(""))))
+
+
 def test_symbols_in_a_text():
     b, = read(p(t("угол ") + '<w:r><w:sym w:font="Symbol" w:char="F061"/><w:sym w:font="Arrows" w:char="F0FF"/></w:r>'
                 '<w:r><w:rPr><w:rFonts w:ascii="Symbol"/></w:rPr><w:t>\uf062=1</w:t></w:r>'))
