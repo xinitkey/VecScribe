@@ -129,9 +129,11 @@ class GrblController:
         self._fail_all("disconnected")
 
     def _introduce(self) -> None:
-        # A line another client left half-sent must not run: with a letter in it that no
-        # line has, Grbl refuses the whole of it; the bracket ends a comment it may be in.
-        self.link.write(b")$\n")
+        # A line another client left half-sent must not run: with a sign in it that no line
+        # has, Grbl refuses the whole of it; the bracket ends a comment it may be in.  Not "$":
+        # Grbl_ESP32 drops the bracket, takes a "$" that is left for a jog, and looks for its
+        # words in what an earlier line left in the buffer - it would jog once more.
+        self.link.write(b")@\n")
         self._await_status()
         self._await_quiet()
         self.reset_count = 0

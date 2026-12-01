@@ -54,6 +54,7 @@ class GrblSimulator:
         self._wake = threading.Condition(self._lock)
         self._out = bytearray()
         self._rx = bytearray()
+        self._buffer = ""                   # of the line; a shorter one leaves the end of the one before
         self._planner: Deque[_Block] = deque()
         self._last_tick = clock()
         self._held = False
@@ -121,11 +122,18 @@ class GrblSimulator:
                       default=-1)
             if cut < 0 or len(self._planner) >= self.PLANNER_BLOCKS:
                 return
-            line = re.sub(r"\([^)]*\)|;.*$", "", self._rx[:cut].decode("ascii", "replace"))
-            line = re.sub(r"\s+", "", line).upper()
+            raw = self._rx[:cut].decode("ascii", "replace")
+            line = re.sub(r"\s+", "", re.sub(r"\([^)]*\)|;.*$", "", raw)).upper()
+            if not raw.startswith("$"):
+                line = line.replace(")", "")        # a bracket that closes nothing is skipped
             if line.startswith("G4") and self._planner:
                 return                       # a dwell first drains the planner
             del self._rx[:cut + 1]
+            self._buffer = raw + "\0" + self._buffer[len(raw) + 1:]
+            if line.startswith("$") and not raw.startswith("$"):
+                # taken for a jog, whose words are looked for after "$J=": in what an earlier line left there
+                left = (line + "\0" + self._buffer[len(line) + 1:])[3:].split("\0")[0]
+                line = "$J=" + left
             if line:
                 self.received_lines.append(line)
             self._execute(line)
@@ -216,6 +224,8 @@ class GrblSimulator:
             if "".join(a + b for a, b in _WORD.findall(line[3:])) != line[3:]:
                 return self._reply("error:2")
             words = dict(_WORD.findall(line[3:].replace("G21", "").replace("G91", "")))
+            if not set(words) & set("XYZ"):
+                return self._reply("error:16")
             absolute, feed = self.absolute, self.feed
             motion, self.motion = self.motion, 1
             self.absolute, self.feed = False, float(words.get("F", 1000))

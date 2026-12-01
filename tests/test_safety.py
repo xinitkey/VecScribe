@@ -99,6 +99,22 @@ def test_the_port_does_not_restart_the_board(monkeypatch):
     assert seen[-1][0] == "cancel_write"
 
 
+@pytest.mark.parametrize("last", ["$J=G21G91X20F2000", "$J=G91G21Y-5F100", "G0X1Y1", "$$", "G4P0.01", "$1=25", "$J=G90X5F100", ""])
+def test_connecting_does_not_repeat_what_the_board_did_last(monkeypatch, last):
+    """Grbl_ESP32 skips a bracket that closes nothing.  A line of which "$" is left is taken for a jog,
+    and its words are what an earlier, longer line has left in the buffer."""
+    b = GrblSimulator()
+    b.write(last.encode() + b"\n")
+    while b.read():
+        pass
+    at, moves, lines = list(b.mpos), len(b.trace), len(b.received_lines)
+    monkeypatch.setattr("vecscribe.device.link.open_transport", lambda *a, **k: b)
+    c = GrblController()
+    c.connect("COM1")
+    assert b.mpos == at and len(b.trace) == moves and not any(line.startswith("$J") for line in b.received_lines[lines:])
+    c.close()
+
+
 # ---- what may be sent ----------------------------------------------------------------------------- #
 def test_only_ascii_reaches_the_wire(machine, store):
     written = record(sim(machine))

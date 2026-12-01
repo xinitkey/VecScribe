@@ -126,7 +126,7 @@ def test_connect_reads_the_controller_and_moves_nothing(machine):
     assert machine.version.startswith("1.3a")
     assert machine.settings[130] == 300 and machine.offsets["G54"][1] == -397.3
     assert machine.state["wpos"][1] == 397.3
-    assert sim(machine).received_lines == [")$", "$I", "$$", "$#"] and not sim(machine).trace
+    assert sim(machine).received_lines == ["@", "$I", "$$", "$#"] and not sim(machine).trace
     assert machine.last_message == ""
 
 
