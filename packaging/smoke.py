@@ -55,6 +55,7 @@ picture.save(Path(home) / "tones.png")
 (Path(home) / "note.md").write_text("Корень $\\sqrt{\\frac{a}{b}}$\n\n$$\\sum_{i=1}^n i$$\n\n![Тон](tones.png){width=60 mode=hatch}\n\n```qr\nhttps://example.org\n```\n\n```graph\ny = sin(x)\n```\n", "utf-8")
 print("note.md", run("write", "note.md", "--dry-run", "--out", "out").strip())
 print("tones.png", run("write", "tones.png", "--dry-run", "--photo", "mode=shade", "--out", "out").strip())
+print("pen", run("write", "tones.png", "--dry-run", "--out", "out").strip().split("\n")[0])
 
 
 def photo_text():

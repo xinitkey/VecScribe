@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from .document import Block, DocumentError, Kind, load_document, parse_text
 from .document.drawing import DrawingOptions, draw_drawing, is_drawing
 from .document.pdf import page_count, trace_page
-from .document.photo import PhotoOptions, draw_photo, is_photo
+from .document.photo import PhotoOptions, chosen_mode, draw_photo, is_photo, open_photo
 from .document.picture import draw_picture, is_fenced
 from .fonts import StrokeFont
 from .geometry import Orientation
@@ -43,6 +43,7 @@ class Note:
     missing: List[str]
     spec: SheetSpec
     scale: Optional[float] = None       # of a drawing: 0.5 is 1:2
+    mode: Optional[str] = None          # how a photo is drawn, when that was left to the program
     left_out: Dict[str, int] = field(default_factory=dict)      # what the source has and the sheets have not
     problems: List[Dict[str, Any]] = field(default_factory=list)        # why a QR code or a graph is not drawn
 
@@ -102,6 +103,7 @@ def note_from_photo(data: bytes, photo: PhotoOptions, options: NoteOptions) -> N
     note = Note([], [], options.sheet)
     x0, y0, x1, y1 = note.reach
     _place(note, *draw_photo(data, photo, x1 - x0, y1 - y0))
+    note.mode = chosen_mode(open_photo(data), photo) if photo.mode == "auto" else None
     return note
 
 

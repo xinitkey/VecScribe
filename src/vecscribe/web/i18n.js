@@ -31,6 +31,8 @@ const STRINGS = {
   readTextDone: ["Готово: проверьте и поправьте текст", "Done: check and correct the text"],
   photoMode: ["Как рисовать фото", "How to draw the photo"], photoLines: ["Линии: рисунок, схема, рукопись", "Lines: drawing, diagram, handwriting"],
   photoWaves: ["Волны: портрет, быстрее всего", "Waves: portrait, the quickest"], photoHatch: ["Штриховка: портрет, дольше", "Hatching: portrait, slower"],
+  photoAuto: ["Сама выберет: рисунок или портрет", "Chooses itself: drawing or portrait"], photoPen: ["Рисунок пером: портрет, картина", "Pen drawing: portrait, painting"], photoContours: ["Контуры: портрет за минуты", "Contours: a portrait in minutes"],
+  photoChose: ["выбрано: {mode}", "chosen: {mode}"],
   photoShade: ["Закраска: портрет до чёрного, долго", "Shading: portrait down to black, slow"],
   photoDetail: ["Детали", "Detail"], detailCoarse: ["крупно", "coarse"], detailNormal: ["обычно", "normal"], detailFine: ["мелко", "fine"],
   photoRotate: ["Поворот", "Rotate"], photoDark: ["Светлее · темнее", "Lighter · darker"], photoSize: ["Размер", "Size"],

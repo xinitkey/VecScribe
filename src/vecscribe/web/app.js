@@ -427,7 +427,7 @@ function renderFacts() {
   renderPager(note.sheets.length);
   const r = state.program && state.program.report;
   const scale = note.scale ? " · " + t("factsScale", { scale: ratio(note.scale) }) : "";
-  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale + totalText() : "";
+  $("facts").textContent = r ? t("facts", { strokes: r.strokes, time: clock(r.seconds) }) + scale + totalText() + (note.mode ? " · " + t("photoChose", { mode: t(note.mode === "pen" ? "photoPen" : "photoLines").split(":")[0].toLowerCase() }) : "") : "";
   $("download").hidden = !r;
   const [x0, y0, x1, y1] = note.reach;
   const out = state.profile && state.profile.axes.calibrated && (note.width - (x1 - x0) > 5 || note.height - (y1 - y0) > 5);

@@ -94,7 +94,7 @@ function openPicture(p) {
   $("pictureWidth").value = p.options.width || "";
   $("pictureAlign").value = p.options.align || "center";
   $("pictureRotate").value = p.options.rotate || "0";
-  $("pictureMode").value = p.options.mode || "lines";
+  $("pictureMode").value = p.options.mode || "auto";
   $("pictureDetail").value = p.options.detail || "normal";
   $("pictureDark").value = p.options.dark || "0";
   $("pictureFile").textContent = p.name;
@@ -119,7 +119,7 @@ function changeLine(written) {
 function savePicture() {
   const width = parseFloat($("pictureWidth").value.replace(",", "."));
   const photo = /\.(dxf|svg)$/i.test(pictured.picture.name) ? {} : {
-    mode: $("pictureMode").value === "lines" ? "" : $("pictureMode").value,
+    mode: $("pictureMode").value === "auto" ? "" : $("pictureMode").value,
     detail: $("pictureDetail").value === "normal" ? "" : $("pictureDetail").value,
     dark: Number($("pictureDark").value) ? $("pictureDark").value : "",
   };

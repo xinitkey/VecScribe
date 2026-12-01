@@ -126,8 +126,9 @@ is too wide gets smaller letters; a long one goes on over the next sheets under 
 A PDF can be re-written by hand, traced as it looks, or taken as a drawing. A scan has no
 text, so it can only be traced.
 
-**Photos.** *Lines* for drawings, diagrams and handwriting, *waves* and *hatching* for
-portraits, *shading* for a drawing worked out until the dark is really dark (a full sheet takes
+**Photos.** The program tells a drawing from a photo. *Pen drawing* for portraits and paintings,
+*contours* for a portrait in minutes, *lines* for drawings, diagrams and handwriting, *waves* and *hatching*
+for a look of their own, *shading* for a drawing worked out until the dark is really dark (a full sheet takes
 about an hour); the whole picture, or the sheet filled by cutting its edges or stretching it.
 *Read the text* turns a photo of a page into text you can correct and have
 written by hand. The computer reads it itself, nothing is uploaded: macOS and Windows

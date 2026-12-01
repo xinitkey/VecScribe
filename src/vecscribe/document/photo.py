@@ -1,10 +1,12 @@
 """Photo -> pen strokes: a drawing traced, or the tones of a picture shaded.
 
 A pen knows only ink and no ink, so a photo has to be drawn with the density of
-lines.  Four ways, because pictures differ:
+lines.  Several ways, because pictures differ; "auto" takes lines for a drawing and pen
+for everything else:
 
 lines   dark lines on light paper (a drawing, a diagram, handwriting): uneven
         light is taken out, what is darker than the paper around it is traced
+pen, contours   like a drawing with a pen, see portrait.py
 waves   one line per row that swings more and faster where it is dark; hardly
         any pen lifts, so the quickest way to draw a portrait
 hatch   crossed parallel lines, more layers where it is dark
@@ -23,11 +25,12 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from .model import DocumentError
+from .portrait import contours, is_line_art, pen_drawing
 
 Stroke = List[Tuple[float, float]]
 
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff")
-MODES = ("lines", "waves", "hatch", "shade")
+MODES = ("auto", "lines", "contours", "pen", "waves", "hatch", "shade")
 DETAILS = ("coarse", "normal", "fine")
 FITS = ("whole", "fill", "stretch")     # all of the picture, its edges cut off, its shape changed
 MAX_PIXELS = 80_000_000
@@ -55,7 +58,7 @@ EDGE_DARK, EDGE_LIGHT = 0.7, 0.2        # tones that meet in a hard edge
 
 @dataclass(frozen=True)
 class PhotoOptions:
-    mode: str = "lines"
+    mode: str = "auto"
     detail: str = "normal"
     dark: float = 0.0           # -50..50: lighter or darker
     size: float = 100.0         # percent of the room on the sheet
@@ -100,11 +103,26 @@ def draw_photo(data: bytes, options: PhotoOptions, width: float, height: float
         w, h = image.width * scale, image.height * scale
     elif options.fit == "fill":
         image = _cropped(image, w / h)
-    draw = {"lines": _lines, "waves": _waves, "hatch": _hatch, "shade": _shade}[options.mode]
+    mode = chosen_mode(image, options)
+    draw = {"lines": _lines, "waves": _waves, "hatch": _hatch, "shade": _shade, "pen": _pen, "contours": _contours}[mode]
     strokes = [_clip(s, w, h) for s in draw(image, options, w, h) if s]
     if not strokes:
         raise DocumentError("nothing dark enough to draw was found: make it darker", "photo_faint")
     return strokes, w, h
+
+
+def chosen_mode(image, options: PhotoOptions) -> str:
+    if options.mode != "auto":
+        return options.mode
+    return "lines" if is_line_art(image) else "pen"
+
+
+def _pen(image, o: PhotoOptions, w: float, h: float) -> List[Stroke]:
+    return pen_drawing(image, o.detail, o.dark, w, h)
+
+
+def _contours(image, o: PhotoOptions, w: float, h: float) -> List[Stroke]:
+    return contours(image, o.detail, o.dark, w, h)
 
 
 def open_photo(data: bytes):

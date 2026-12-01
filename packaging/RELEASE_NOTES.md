@@ -2,7 +2,13 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.9**
+**New in 0.3.10**
+
+- *Pen drawing*: portraits and paintings as a draughtsman would do them, with clear lines for the features and
+  strokes that follow the form; *contours* does a portrait in minutes.
+- The program tells a drawing from a photo and chooses how to draw it; before, every photo was traced like a diagram.
+
+**0.3.9** brought:
 
 - Five more fonts: Propis, Playpen Sans, Yomogi, Klee One, Great Vibes. *Samples* shows your words in all of them.
 - *My notes*: texts kept by name, with earlier versions; nothing a person typed is lost when a file is read.

@@ -132,7 +132,7 @@ def note_dict(note: Note) -> Dict[str, Any]:
     s = note.spec
     return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
                        for sheet in note.sheets],
-            "missing": note.missing, "left_out": note.left_out, "problems": note.problems, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
+            "missing": note.missing, "left_out": note.left_out, "problems": note.problems, "mode": note.mode, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
             "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
 
 

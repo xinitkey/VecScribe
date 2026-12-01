@@ -108,10 +108,10 @@ def test_finer_means_more_lines():
 @pytest.mark.parametrize("mode", MODES)
 def test_darker_draws_more(mode):
     image = gradient()
-    if mode == "lines":
+    if mode in ("lines", "contours"):
         image = Image.new("L", (800, 600), 255)
-        for n, gray in enumerate((100, 178, 200)):      # clear, pale, very pale
-            ImageDraw.Draw(image).line([(100, 100 + 150 * n), (700, 100 + 150 * n)], fill=gray, width=10)
+        for n, gray in enumerate((100, 178, 200) if mode == "lines" else (40, 215, 238)):      # clear, pale, very pale
+            ImageDraw.Draw(image).line([(100, 100 + 150 * n), (700, 100 + 150 * n)], fill=gray, width=10 if mode == "lines" else 4)
     image = encoded(image)
     ink = [length(draw_photo(image, PhotoOptions(mode=mode, dark=d), 100, 100)[0]) for d in (-40, 0, 40)]
     assert ink[0] <= ink[1] <= ink[2] and ink[0] < ink[2]

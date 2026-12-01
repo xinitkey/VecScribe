@@ -45,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pages", default="", help="PDF pages or sheets of a book to read, e.g. 1,3-5")
     p.add_argument("--trace", action="store_true", help="copy the look of a PDF page")
     p.add_argument("--photo", dest="photo", action="append", default=[], metavar="NAME=VALUE",
-                   help="for a photo: mode=lines|waves|hatch|shade, detail=coarse|normal|fine, dark=-50..50, "
+                   help="for a photo: mode=auto|pen|contours|lines|waves|hatch|shade, detail=coarse|normal|fine, dark=-50..50, "
                         "size=10..100, rotate=0|90|180|270, fit=whole|fill|stretch")
     p.add_argument("--drawing", action="append", metavar="NAME=VALUE",
                    help="for a drawing (DXF, SVG; with this option also PDF): scale=0.5 (0: fit the sheet), "
