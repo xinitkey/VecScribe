@@ -2,7 +2,17 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.10**
+**New in 0.3.11**
+
+- *Go to zero after a sheet* can be switched off: the raised pen stays where it ended.
+- Safer with the plotter: a half-sent line of another program never runs, *Stop* overtakes a write that hangs, and an
+  outline stops sooner after a cancel.
+- Turned PDF pages, hidden Word text, nested SVG, 16-bit pictures and odd numbers in tables are read rightly; the
+  lettering of DXF drawings no longer depends on the fonts of the computer.
+- Settings written by a newer version no longer stop the program. If the pen is told to stay, 0.3.10 and earlier do not
+  read the settings: tick *Go to zero* again before going back.
+
+**0.3.10** brought:
 
 - *Pen drawing*: portraits and paintings as a draughtsman would do them, with clear lines for the features and
   strokes that follow the form; *contours* does a portrait in minutes.
