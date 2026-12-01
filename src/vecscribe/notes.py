@@ -5,14 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from .document import Block, DocumentError, Kind, load_document, parse_text
+from .document import Block, DocumentError, Kind, Places, load_document, parse_text_with_places
 from .document.drawing import DrawingOptions, draw_drawing, is_drawing
 from .document.pdf import page_count, trace_page
 from .document.photo import PhotoOptions, chosen_mode, draw_photo, is_photo, open_photo
 from .document.picture import draw_picture, is_fenced
 from .fonts import StrokeFont
 from .geometry import Orientation
-from .layout.notebook import layout_note
+from .layout.notebook import Element, WrittenWord, layout_note
 from .layout.sheets import HandStyle, SheetSpec, make_sheet, make_style
 from .profile import MachineProfile
 
@@ -46,6 +46,9 @@ class Note:
     mode: Optional[str] = None          # how a photo is drawn, when that was left to the program
     left_out: Dict[str, int] = field(default_factory=dict)      # what the source has and the sheets have not
     problems: List[Dict[str, Any]] = field(default_factory=list)        # why a QR code or a graph is not drawn
+    elements: List[Element] = field(default_factory=list)               # what can be stretched
+    words: List[WrittenWord] = field(default_factory=list)
+    places: Places = field(default_factory=dict)                        # the lines its blocks come from
 
     @property
     def reach(self) -> Tuple[float, float, float, float]:
@@ -57,7 +60,8 @@ def note_from_blocks(blocks: Sequence[Block], options: NoteOptions) -> Note:
     blocks = [_with_data(b, options) for b in blocks]
     result = layout_note(blocks, options.sheet, options.fonts, options.style,
                          lambda p, w, h: draw_picture(p, options.fonts if is_fenced(p.name) else options.technical or options.fonts, w, h))
-    return Note([p.strokes for p in result.pages], result.missing, options.sheet, left_out=result.left_out, problems=result.problems)
+    return Note([p.strokes for p in result.pages], result.missing, options.sheet, left_out=result.left_out, problems=result.problems,
+                elements=result.elements, words=result.words)
 
 
 def _with_data(b: Block, options: NoteOptions) -> Block:
@@ -69,7 +73,10 @@ def _with_data(b: Block, options: NoteOptions) -> Block:
 
 
 def note_from_text(text: str, fmt: str, options: NoteOptions) -> Note:
-    return note_from_blocks(parse_text(text, fmt), options)
+    blocks, places = parse_text_with_places(text, fmt)
+    note = note_from_blocks(blocks, options)
+    note.places = places
+    return note
 
 
 def note_from_file(data: bytes, filename: str, options: NoteOptions,
@@ -102,7 +109,10 @@ def with_pictures(blocks: Sequence[Block], wanted: bool) -> Sequence[Block]:
 def note_from_photo(data: bytes, photo: PhotoOptions, options: NoteOptions) -> Note:
     note = Note([], [], options.sheet)
     x0, y0, x1, y1 = note.reach
-    _place(note, *draw_photo(data, photo, x1 - x0, y1 - y0))
+    strokes, w, h = draw_photo(data, photo, x1 - x0, y1 - y0)
+    x, y = _place(note, strokes, w, h)
+    grown = 100.0 / photo.size
+    note.elements.append(Element("photo", 0, 0, x, y, w, h, "left" if note.spec.from_zero else "center", w * grown / 10, w * grown, h * grown))
     note.mode = chosen_mode(open_photo(data), photo) if photo.mode == "auto" else None
     return note
 
@@ -117,12 +127,13 @@ def note_from_drawing(data: bytes, filename: str, drawing: DrawingOptions, optio
     return note
 
 
-def _place(note: Note, strokes: Strokes, w: float, h: float) -> None:
+def _place(note: Note, strokes: Strokes, w: float, h: float) -> Tuple[float, float]:
     """One sheet: in the corner when writing starts at the zero, else in the middle."""
     x0, y0, x1, y1 = note.reach
     if not note.spec.from_zero:
         x0, y0 = (x0 + x1 - w) / 2, (y0 + y1 - h) / 2
     note.sheets.append([[(x + x0, y + y0) for x, y in s] for s in strokes])
+    return x0, y0
 
 
 def parse_page_list(text: str) -> Optional[List[int]]:

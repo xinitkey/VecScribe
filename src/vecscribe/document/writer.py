@@ -46,7 +46,7 @@ def to_markdown(blocks: Iterable[Block]) -> str:
         elif b.kind is Kind.TABLE:
             lines += ["", *write_table(b, inline)]
         elif len(b.spans) == 1 and b.spans[0].math and b.spans[0].math.display:
-            lines += ["", f"$${b.spans[0].math.source}$$"]
+            lines += ["", f"$${b.spans[0].math.source}$$" + (f"{{size={100 * b.scale:.0f}}}" if b.scale != 1.0 else "")]
         else:
             text = _one_line(b.spans)
             if b.align is Align.LEFT:

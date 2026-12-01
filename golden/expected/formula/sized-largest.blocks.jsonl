@@ -1,0 +1,2 @@
+{"align": "center", "is": "Block", "kind": "paragraph", "rows": [], "scale": 4.0, "spans": [{"is": "Span", "math": {"display": true, "is": "Formula", "source": "\\frac{a}{b}", "tree": {"is": "Row", "items": [{"bottom": {"is": "Row", "items": [{"is": "Sym", "text": "b"}]}, "is": "Frac", "top": {"is": "Row", "items": [{"is": "Sym", "text": "a"}]}}]}}, "text": "a/b"}], "widths": []}
+{"indent": true, "is": "Block", "kind": "paragraph", "rows": [], "spans": [{"is": "Span", "text": "после"}], "widths": []}

@@ -42,7 +42,7 @@ function tableAt(lines, i) {
   const rules = splitRow(lines[start + 1]);
   const align = (rule = "") => (rule.endsWith(":") ? (rule.startsWith(":") ? "center" : "right") : "left");
   return { start: i, end, model: {
-    rows: cellsOf(texts), header: !words.includes("noheader"),
+    rows: cellsOf(texts), header: !words.includes("noheader"), align: words.find((w) => w === "center" || w === "right") || "left",
     aligns: Array.from({ length: width }, (_, c) => align(rules[c])), widths: Array.from({ length: width }, (_, c) => widths[c] || null) } };
 }
 
@@ -71,6 +71,7 @@ function writeTable(m) {
     texts[r][c] = cell.text.trim().replaceAll("|", "\\|").replace(/\s*\n\s*/g, "<br>") || " ";
   }));
   const options = m.widths.some(Boolean) ? m.widths.map((w) => (w ? String(w) : "*")) : [];
+  if (m.align && m.align !== "left") options.push(m.align);
   if (!m.header) options.push("noheader");
   const rule = { left: "---", center: ":-:", right: "--:" };
   const line = (cells) => "| " + cells.join(" | ") + " |";

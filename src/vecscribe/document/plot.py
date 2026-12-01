@@ -3,7 +3,7 @@
     y = sin(x)              f(x) = x^2/4 - 1            x = 2 (a vertical line)
     x = cos(t), y = sin(t)                              (1; 2) (3; 4,5)     line (0; 0) (2; 1)
     x: -2pi..2pi            y: -3..3                    t: 0..2pi
-    width = 100             height = 70                 grid = yes          equal = yes
+    width = 100             height = 70                 grid = yes          equal = yes         align = left
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ WHY = {
 _RANGE = re.compile(r"^([xyt])\s*:\s*(.+?)\s*(?:\.\.\.?|…)\s*(.+)$")
 _EQUATION = re.compile(r"^([^\W\d_][^\W_]{0,7})\s*(?:\(\s*([xt])\s*\))?\s*=\s*(.*)$")
 _POINTS = re.compile(r"^(?:(line|points?|линия|ломаная|точки)\b\s*:?)?\s*(?=\()(.+)$", re.I)
-_SETTINGS = ("width", "height", "grid", "equal")
+_SETTINGS = ("width", "height", "grid", "equal", "align")
 _YES, _NO = ("yes", "true", "on", "1", "да"), ("no", "false", "off", "0", "нет")
 
 
@@ -85,6 +85,7 @@ class Graph:
     height: Optional[float] = None
     grid: bool = False
     equal: bool = False
+    align: str = "center"
     comma: bool = False     # the decimal sign
 
 
@@ -142,7 +143,9 @@ def _read_line(g: Graph, line: str, number: int) -> None:
 
 
 def _read_setting(g: Graph, key: str, value: str, number: int) -> None:
-    if key in ("grid", "equal") and value in _YES + _NO:
+    if key == "align" and value in ("left", "center", "right"):
+        g.align = value
+    elif key in ("grid", "equal") and value in _YES + _NO:
         setattr(g, key, value in _YES)
     elif key in ("width", "height") and re.fullmatch(r"[0-9]{1,4}([.,][0-9]{1,4})?\s*(mm|мм)?", value):
         setattr(g, key, max(LEAST, float(re.match(r"[0-9.,]+", value).group().replace(",", "."))))      # type: ignore[union-attr]

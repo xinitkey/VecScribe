@@ -84,6 +84,7 @@ class Block:
     checked: Optional[bool] = None          # task list item
     align: Align = Align.LEFT
     indent: bool = False                    # first-line indent
+    scale: float = 1.0                      # of a formula on a line of its own
     # table: all rows equally long, None where another cell reaches over
     rows: List[List[Optional[Cell]]] = field(default_factory=list)
     header: int = 0                         # rows repeated on the next sheet

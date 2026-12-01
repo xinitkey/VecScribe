@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 217.212,
+     "points": 665,
+     "strokes": 40
+    },
+    "program": {
+     "bounds": [
+      25.01,
+      12.23,
+      101.93,
+      71.06
+     ],
+     "draw_mm": 216.647,
+     "lines": 541,
+     "seconds": 48.68,
+     "strokes": 40,
+     "travel_mm": 394.636
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "текст\n\n$$\\frac{a}{b}=\\sqrt{x}$${size=200}\n\nпосле\n\n$$x^2+y^2$${size=50}\n\nконец"
+  }
+ }
+}

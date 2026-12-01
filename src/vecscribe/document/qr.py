@@ -50,6 +50,11 @@ class QrText(NamedTuple):
 
 def read_qr(data: bytes) -> QrText:
     """The options are the first or the last lines, what stands between them is the content."""
+    return read_qr_with_align(data)[0]
+
+
+def read_qr_with_align(data: bytes) -> Tuple[QrText, str]:
+    """Also the side of the sheet it stands at."""
     if len(data) > 4 * MAX_TEXT:
         raise _too_long(len(data), "L")
     lines = [line.strip() for line in data.decode("utf-8", "replace").split("\n")]
@@ -58,19 +63,25 @@ def read_qr(data: bytes) -> QrText:
         while lines and (not lines[end] or _option(lines[end])):
             options += [found] if (found := _option(lines.pop(end))) else []
     width = level = None
+    align = "center"
     for key, value in options:
+        if key == "align":
+            align = value.lower()
+            continue
         if key == "level" and len(value) == 1 and value.upper() in LEVELS:
             level = value.upper()
         elif key == "width" and re.fullmatch(r"\d{1,4}([.,]\d{1,6})?\s*(mm|мм)?", value):
             width = float(re.match(r"[\d.,]+", value).group().replace(",", "."))
         else:
             raise DocumentError(f"QR code: unknown setting: {key} = {value[:40]}", "qr_setting", what=f"{key} = {value[:40]}")
-    return QrText("\n".join(lines), width, level)
+    return QrText("\n".join(lines), width, level), align
 
 
 def _option(line: str) -> Optional[Tuple[str, str]]:
     key, sign, value = line[:80].partition("=")
-    return (key.strip().lower(), value.strip()) if sign and key.strip().lower() in ("width", "level") else None
+    key, value = key.strip().lower(), value.strip()
+    known = key in ("width", "level") or key == "align" and value.lower() in ("left", "center", "right")
+    return (key, value) if sign and known else None
 
 
 def _too_long(size: int, level: str) -> DocumentError:
@@ -80,6 +91,11 @@ def _too_long(size: int, level: str) -> DocumentError:
 
 def draw_qr(data: bytes, width: float, height: float, side: Optional[float] = None) -> Tuple[List[Stroke], float]:
     """Strokes in mm from the corner of the quiet zone, and the side of the square; within the room."""
+    return draw_qr_with_least(data, width, height, side)[:2]
+
+
+def draw_qr_with_least(data: bytes, width: float, height: float, side: Optional[float] = None) -> Tuple[List[Stroke], float, float]:
+    """Also the least side a pen can draw."""
     text, asked, level = read_qr(data)
     dark = encode(text, level or "M", level is None)
     modules = len(dark) + 2 * QUIET
@@ -88,7 +104,7 @@ def draw_qr(data: bytes, width: float, height: float, side: Optional[float] = No
     if side < modules * LEAST_MODULE - 1e-6:
         raise DocumentError(f"the squares of this QR code would be too small for a pen: it has to be at least {least} mm wide",
                             "qr_small", least=least)
-    return fill_modules(dark, side / modules), side
+    return fill_modules(dark, side / modules), side, float(least)
 
 
 # ---- strokes ------------------------------------------------------------------------------- #

@@ -16,7 +16,7 @@ from vecscribe.geometry.orientation import Orientation, jog_vector
 from vecscribe.profile import AxesConfig, Corner, Direction, MachineProfile
 
 WEB = Path(vecscribe.__file__).parent / "web"
-SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "table.js", "picture.js", "tools.js", "notes.js", "rest.js", "fonts.js", "notify.js", "app.js")
+SCRIPTS = ("i18n.js", "wizard.js", "tutorial.js", "table.js", "picture.js", "tools.js", "notes.js", "rest.js", "stretch.js", "view.js", "fonts.js", "notify.js", "app.js")
 AXES = [(x, y) for x, y in itertools.product(Direction, Direction) if x.horizontal != y.horizontal]
 
 
@@ -550,3 +550,15 @@ def test_a_graph_and_a_qr_code_stand_in_blocks_of_their_own():
     assert got[1]["text"] == "а \n\n```qr\nhttps://x.org\n```\n\n б" and got[1]["text"][got[1]["start"]:got[1]["end"]] == "https://x.org"
     for text in (g["text"] for g in got):
         assert [b.kind.value for b in parse_markdown(text)].count("picture") == 1
+
+
+# ---- rulers -------------------------------------------------------------------------------- #
+@pytest.mark.parametrize("length, pixels", [(165, 2.9), (148, 1.9), (210, 1.2), (297, 12), (40, 0.5)])
+def test_a_ruler_counts_centimetres_from_the_corner(length, pixels):
+    marks = node(f"console.log(JSON.stringify(rulerMarks({length}, {pixels})))")
+    assert marks[0] == {"mm": 0, "long": 2, "name": "0"} and length - marks[-1]["mm"] < 10
+    named = [m for m in marks if m["name"]]
+    assert all(float(m["name"]) == m["mm"] / 10 and m["long"] == 2 for m in named)
+    gaps = {b["mm"] - a["mm"] for a, b in zip(named, named[1:])}
+    assert len(gaps) <= 1 and all(gap * pixels >= 24 for gap in gaps)       # the figures do not touch
+    assert all((b["mm"] - a["mm"]) * pixels >= 4.9 for a, b in zip(marks, marks[1:]))

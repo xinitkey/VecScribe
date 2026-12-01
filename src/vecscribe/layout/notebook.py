@@ -7,10 +7,12 @@ letter or line becomes one mark: a list of strokes in page millimetres.
 from __future__ import annotations
 
 import math
+import os
 import random
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
+from ..document.markdown import LARGEST, SMALLEST
 from ..document.model import Align, Block, DocumentError, Kind, Picture, Span
 from ..document.picture import PictureStrokes, is_fenced
 from ..fonts.strokefont import StrokeFont
@@ -66,6 +68,35 @@ class NoteResult:
     missing: List[str]
     left_out: Dict[str, int] = field(default_factory=dict)      # "picture", "equation", "file" -> how many
     problems: List[Dict[str, Any]] = field(default_factory=list)        # code, values, message: why a fenced block is not drawn
+    elements: List["Element"] = field(default_factory=list)
+    words: List["WrittenWord"] = field(default_factory=list)
+
+
+class WrittenWord(NamedTuple):
+    sheet: int
+    block: int
+    x: float            # of its left edge
+    y: float            # of the line it stands on
+    width: float
+    text: str
+
+
+@dataclass(frozen=True)
+class Element:
+    """What stands on a sheet in a frame of its own, so that it can be made larger or smaller."""
+    kind: str           # "picture", "qr", "graph", "table", "formula", "photo"
+    sheet: int
+    block: int          # its number among the blocks
+    x: float
+    y: float
+    width: float
+    height: float
+    align: str
+    least: float        # mm, the narrowest
+    most: float         # the widest
+    tallest: float
+    columns: Tuple[float, ...] = ()     # of a table
+    scale: float = 1.0                  # of a formula
 
 
 DrawPicture = Callable[[Picture, float, float], PictureStrokes]      # within a width and a height
@@ -77,6 +108,9 @@ class NotebookLayout:
         self._draw_picture = draw
         self.left_out: Dict[str, int] = {}
         self.problems: List[Dict[str, Any]] = []
+        self.elements: List[Element] = []
+        self.words: List[WrittenWord] = []
+        self._number = 0            # of the block that is laid out
         self.face = face
         self.style = style
         self._rnd = random.Random(style.seed)
@@ -91,6 +125,7 @@ class NotebookLayout:
     def layout(self, blocks: Sequence[Block]) -> NoteResult:
         blocks = self._without_first_indent(blocks)
         for i, block in enumerate(blocks):
+            self._number = i
             if block.kind is Kind.BLANK and i and blocks[i - 1].kind is Kind.HEADING \
                     and blocks[i - 1].level > 1:
                 continue            # a sub-heading stays with its text
@@ -98,7 +133,7 @@ class NotebookLayout:
             self._block(block, following)
         while len(self.pages) > 1 and not self.pages[-1].marks:
             self.pages.pop()
-        return NoteResult(self.pages, sorted(self.face.missing), self.left_out, self.problems)
+        return NoteResult(self.pages, sorted(self.face.missing), self.left_out, self.problems, self.elements, self.words)
 
     def _without_first_indent(self, blocks: Sequence[Block]) -> Sequence[Block]:
         """Starting from zero, the first line starts at zero too."""
@@ -224,8 +259,24 @@ class NotebookLayout:
                 TableLayout(self, b).draw()
         elif b.kind is Kind.PICTURE:
             self._picture(b)
+        elif len(b.spans) == 1 and b.spans[0].math and b.spans[0].math.display:
+            self._display(b)
         else:
             self._paragraph(b.spans, align=b.align, indent=self.style.indent if b.indent else 0.0)
+
+    def _display(self, b: Block) -> None:
+        """A formula on a line of its own, framed by its ink."""
+        page, known = len(self.pages), len(self.pages[-1].marks)
+        self._paragraph(b.spans, align=b.align, scale=b.scale)
+        marks = self.pages[-1].marks[known if len(self.pages) == page else 0:]
+        points = [p for mark in marks for stroke in mark for p in stroke]
+        if not points:
+            return
+        x0, y0 = (min(p[k] for p in points) for k in (0, 1))
+        width, height = max(p[0] for p in points) - x0, max(p[1] for p in points) - y0
+        one = width / b.scale
+        self._element("formula", x0, y0, width, height, b.align.value, min(width, SMALLEST * one), height * LARGEST / b.scale,
+                      most=min(LARGEST * one, self._right() - self._left()), scale=b.scale)
 
     def _picture(self, b: Block) -> None:
         drawn = None
@@ -251,10 +302,17 @@ class NotebookLayout:
         x = self._left() + {Align.CENTER: slack / 2, Align.RIGHT: slack}.get(b.align, 0.0)
         for stroke in drawn.strokes:
             self._line([(x + px, top + py) for px, py in stroke])
+        kind = {".qr": "qr", ".graph": "graph"}.get(os.path.splitext(b.picture.name)[1], "picture") if fenced else "picture"
+        self._element(kind, x, top, drawn.width, drawn.height, b.align.value, drawn.least, self._bottom - self.sheet.top_edge - caption)
         self._hang = 0.0
         self._y = self._snap(top + drawn.height + 0.85 * step) - step
         if caption:
             self._paragraph(b.spans, align=b.align, scale=0.9)
+
+    def _element(self, kind: str, x: float, y: float, width: float, height: float, align: str, least: float, tallest: float,
+                 columns: Sequence[float] = (), most: Optional[float] = None, scale: float = 1.0) -> None:
+        self.elements.append(Element(kind, len(self.pages) - 1, self._number, x, y, width, height, align, least,
+                                     most or self._right() - self._left(), tallest, tuple(columns), scale))
 
     def _heading(self, b: Block, following: Optional[Kind]) -> None:
         if following and self._lines_left() < 2 and not self._page_is_fresh():
@@ -467,6 +525,7 @@ class NotebookLayout:
                 self._extend_run(runs, words[n - 1], word, x, x + gap)
                 x += gap
             last: Optional[Tuple[Letter, Mark]] = None
+            begins = x
             for k, letter in enumerate(word):
                 width = self._letter_width(letter)
                 y = self._y + (x - x_start) * drift
@@ -479,6 +538,9 @@ class NotebookLayout:
                     if getattr(letter.span, name):
                         self._add_run(runs, name, x, x + width, 0.6 * self._xh * letter.scale)
                 x += width + (self._gap(letter, word[k + 1]) if k < len(word) - 1 else 0.0)
+            text = "".join(letter.ch for letter in word if letter.box is None)
+            if text.strip():
+                self.words.append(WrittenWord(len(self.pages) - 1, self._number, begins, self._y, x - begins, text))
         for name, a, b in runs:
             self._decorate(name, a, b)
 

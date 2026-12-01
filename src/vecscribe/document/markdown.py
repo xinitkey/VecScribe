@@ -8,17 +8,18 @@ links, ``$math$``, and "-> text <-" / "-> text ->" for centre / right.
 from __future__ import annotations
 
 import re
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .mathtext import math_spans
 from .model import Align, Block, Kind, Span, Spans
-from .picture import fenced_picture, picture_line
+from .picture import fenced_align, fenced_picture, picture_line
 from .plain import split_alignment
 from .tables import table_at
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _RULE = re.compile(r"^ {0,3}([-*_])(?:\s*\1){2,}\s*$")
 _FENCE = re.compile(r"^ {0,3}(```+|~~~+)")
+Places = Dict[int, Tuple[int, int]]          # of a block: its first line and the one after its last
 _ITEM = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
 _TASK = re.compile(r"^\[([ xXхХ])\]\s+(.*)$")
 _QUOTE = re.compile(r"^ {0,3}((?:>\s?)+)(.*)$")
@@ -26,6 +27,8 @@ _DISPLAY = re.compile(r"^\s*\$\$(.*)$")
 _PAGE_BREAK = re.compile(r"^\s*(\\newpage|\\pagebreak|<!--\s*pagebreak\s*-->)\s*$", re.I)
 
 _MAX_FORMULA = 60       # lines
+_SIZE = re.compile(r"^\s*(?:\{\s*size\s*=\s*(\d{2,3})\s*%?\s*\})?\s*$")         # after $$: a formula in percent of its usual size
+SMALLEST, LARGEST = 0.5, 4.0
 
 _INLINE = re.compile(
     r"(?P<esc>\\[\\`*_{}\[\]()#+\-.!|>~$])"
@@ -81,12 +84,18 @@ class _Parser:
         self.comma = bool(re.search("[а-яё]", text, re.I))     # the decimal sign
         self.i = 0
         self.blocks: List[Block] = []
+        self.places: Places = {}
         self.buffer: List[str] = []
         self.list_indents: List[int] = []
 
     def run(self) -> List[Block]:
         while self.i < len(self.lines):
+            line, known = self.i, len(self.blocks)
             self._line(self.lines[self.i])
+            for n in range(known, len(self.blocks)):
+                self.places.setdefault(n, (line, self.i))
+            if known == len(self.blocks) and known and not self.buffer and self.lines[line].strip():
+                self.places[known - 1] = (self.places[known - 1][0], self.i)        # a list item goes on
         self._flush()
         return self.blocks
 
@@ -97,13 +106,16 @@ class _Parser:
         for line in self.buffer:
             hard = line.endswith("  ") or line.endswith("\\")
             joined += line.rstrip().rstrip("\\").strip() + ("\n" if hard else " ")
-        self.buffer = []
+        first, self.buffer = self.i - len(self.buffer), []
+        known = len(self.blocks)
         for n, part in enumerate(joined.strip().split("\n")):
             aligned = split_alignment(part)
             if aligned:
                 self.blocks.append(Block(Kind.PARAGRAPH, parse_inline(aligned[0]), align=aligned[1]))
             elif part.strip():
                 self.blocks.append(Block(Kind.PARAGRAPH, parse_inline(part.strip()), indent=n == 0))
+        for n in range(known, len(self.blocks)):
+            self.places[n] = (first, self.i)
 
     def _line(self, line: str) -> None:
         heading, item, quote = _HEADING.match(line), _ITEM.match(line), _QUOTE.match(line)
@@ -138,8 +150,8 @@ class _Parser:
         elif split_alignment(line):
             self._flush()
             self.buffer.append(line)
-            self._flush()
             self.i += 1
+            self._flush()
         elif self.list_indents and line.startswith(" ") and not self.buffer \
                 and self.blocks and self.blocks[-1].kind is Kind.LIST_ITEM:
             self.blocks[-1].spans += [Span(" "), *parse_inline(line.strip())]
@@ -178,21 +190,24 @@ class _Parser:
         picture = fenced_picture(word, [b.text for b in self.blocks[first:]], self.comma)
         if picture:
             self.list_indents = []
-            self.blocks[first:] = [Block(Kind.PICTURE, align=Align.CENTER, picture=picture)]
+            self.blocks[first:] = [Block(Kind.PICTURE, align=Align(fenced_align(picture)), picture=picture)]
 
     def _display(self, line: str) -> bool:
-        """$$...$$ on lines of its own."""
+        """$$...$$ on lines of its own, with {size=150} after it."""
         parts: List[str] = []
         for n in range(self.i, min(self.i + _MAX_FORMULA, len(self.lines))):
             rest = self.lines[n] if n > self.i else _DISPLAY.match(line).group(1)
             inside, end, after = rest.partition("$$")
             parts.append(inside)
             if end:
-                if after.strip() or not "".join(parts).strip():
+                size = _SIZE.match(after)
+                if not size or not "".join(parts).strip():
                     return False
                 self._flush()
                 self.list_indents = []
-                self.blocks.append(Block(Kind.PARAGRAPH, math_spans(" ".join(parts), True), align=Align.CENTER))
+                scale = min(max(int(size.group(1)) / 100, SMALLEST), LARGEST) if size.group(1) else 1.0
+                self.places[len(self.blocks)] = (self.i, n + 1)
+                self.blocks.append(Block(Kind.PARAGRAPH, math_spans(" ".join(parts), True), align=Align.CENTER, scale=scale))
                 self.i = n + 1
                 return True
             if n > self.i and not rest.strip():
@@ -238,3 +253,8 @@ def _starts_block(line: Optional[str]) -> bool:
 
 def parse_markdown(text: str) -> List[Block]:
     return _Parser(text).run()
+
+
+def parse_with_places(text: str) -> Tuple[List[Block], Places]:
+    parser = _Parser(text)
+    return parser.run(), parser.places

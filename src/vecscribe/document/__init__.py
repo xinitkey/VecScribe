@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from .docx import parse_docx
-from .markdown import parse_markdown
+from .markdown import Places, parse_markdown, parse_with_places
 from .model import Align, Block, DocumentError, Kind, Picture, Span, paragraph
 from .pdf import parse_pdf
 from .picture import is_fenced
@@ -25,6 +25,11 @@ def parse_text(text: str, fmt: str = "markdown") -> List[Block]:
     if fmt not in ("plain", "markdown"):
         raise DocumentError(f"unknown text format: {fmt}")
     return parse_markdown(text) if fmt == "markdown" else parse_plain(text)
+
+
+def parse_text_with_places(text: str, fmt: str = "markdown") -> Tuple[List[Block], Places]:
+    """Also the lines every block comes from."""
+    return parse_with_places(text) if fmt == "markdown" else (parse_text(text, fmt), {})
 
 
 def decode_text(data: bytes) -> str:

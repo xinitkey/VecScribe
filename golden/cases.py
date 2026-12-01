@@ -146,6 +146,8 @@ def formula() -> Iterator[Case]:
         yield note(f"{n:03d}", f"текст ${source}$ и ещё\n\n$${source}$$")
     yield note("long-display", f"$${LONG}$$")
     yield note("long-inline", f"Ряд ${LONG}$ сходится.")
+    yield note("sized", "текст\n\n" + r"$$\frac{a}{b}=\sqrt{x}$${size=200}" + "\n\nпосле\n\n" + r"$$x^2+y^2$${size=50}" + "\n\nконец")
+    yield note("sized-largest", r"$$\frac{a}{b}$${size=900}" + "\n\nпосле")
     yield note("in-places", "# Заголовок $x^2$\n\n- пункт $\\frac{a}{b}$\n\n> цитата $\\sqrt{x}$\n\n| $\\alpha$ | b |\n|---|---|\n| $\\frac{1}{2}$ | $x_1$ |\n\n**жирная $x$** ~~$y$~~")
     yield note("tall-on-dense", r"высокая $\frac{\frac{a}{b}}{\frac{c}{d}}$ в строке " * 3, sheet="notebook-dense")
     yield note("tall-on-notebook", r"высокая $\frac{\frac{a}{b}}{\frac{c}{d}}$ в строке " * 3)
@@ -167,6 +169,8 @@ def table() -> Iterator[Case]:
             ("too-wide-words", "|" + " Достопримечательность |" * 5 + "\n|" + "---|" * 5 + "\n|" + " 1234567890 |" * 5),
             ("long", "| № | квадрат |\n|---|---:|\n" + "\n".join(f"| {n} | {n * n} |" for n in range(1, 41))),
             ("long-cell", "| a | b |\n|---|---|\n| " + STORY * 4 + " | 1 |"), ("taller-than-sheet", "| a |\n|---|\n| " + STORY * 14 + " |"),
+            ("center", "<!-- table: 20 30 center -->\n| a | b |\n|---|---|\n| 1 | 2 |"), ("right", "<!-- table: right noheader -->\n" + TABLE),
+            ("center-long", "<!-- table: 20 30 center -->\n| № | квадрат |\n|---|---:|\n" + "\n".join(f"| {n} | {n * n} |" for n in range(1, 41))),
             ("two", TABLE + "\n\n" + TABLE), ("empty-cells", "| | |\n|---|---|\n| | |\n| | x |"), ("widths-too-large", "<!-- table: 200 200 200 -->\n" + TABLE)):
         yield note(name, text)
     for name in ("notebook-dense", "a4", "spiral-a5", "ruled"):
@@ -195,6 +199,9 @@ def qr() -> Iterator[Case]:
                        ("level-l", "level = L\nСъешь ещё этих мягких французских булок"), ("width-mm", "width = 25,5 мм\n1"), ("figures", "8" * 150)):
         yield note(name, f"код:\n\n```qr\n{text}\n```\n\nпосле")
     yield note("russian-word", "```qr-код\nтекст\n```")
+    for name, text in (("left", "align = left\nhttps://example.org"), ("right", "https://example.org\nwidth = 40\nalign = right"),
+                       ("setting-inside", "https://a.b\nwidth = 9\nhttps://c.d"), ("align-of-content", "https://a.b\nalign = somewhere")):
+        yield note(name, f"до\n\n```qr\n{text}\n```\n\nпосле")
     for name, text in (("empty", ""), ("too-small", "width = 12\n" + "x" * 200), ("bad-setting", "level = Z\nx"), ("too-long", "x" * 3000)):
         yield note(f"problem-{name}", f"до\n\n```qr\n{text}\n```\n\nпосле")
 
@@ -217,6 +224,7 @@ def graph() -> Iterator[Case]:
     for name, text in GRAPHS.items():
         yield note(name, f"```graph\n{text}\n```")
     yield note("in-text", f"До графика.\n\n```график\n{GRAPHS['sine']}\n```\n\n" + STORY)
+    yield note("right", f"```graph\n{GRAPHS['parabola']}\nwidth = 60\nalign = right\n```")
     yield note("english-text", "Before.\n\n```graph\ny = x/2\n```\n\nAfter.")
     yield note("another-font", f"```graph\n{GRAPHS['several']}\n```", font="neucha")
     yield note("small-sheet", f"```graph\n{GRAPHS['parabola']}\n```", overrides={"width": 70, "height": 70, "left": 5, "right": 5})

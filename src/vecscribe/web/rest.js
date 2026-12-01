@@ -42,6 +42,7 @@ function renderPart() {
   $("part").hidden = !(strokes && strokes.length) || !!state.rest || state.status.job.running;
   $("canvas").classList.toggle("choosing", part.choosing);
   $("partHint").hidden = !part.choosing;
+  renderStretch();
 }
 
 function drawPart(c, strokes) {

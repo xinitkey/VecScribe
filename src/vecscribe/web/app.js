@@ -9,6 +9,7 @@ const state = {
   update: null, updated: false, waitingFor: "",      // the version being installed
   file: null,
   note: null,            // last /api/note answer
+  noteText: null,        // the text it was made of
   page: 0,
   program: null,         // program of the sheet on screen
   ink: { id: 0, strokes: [] },       // what the running job draws
@@ -126,17 +127,18 @@ async function layout() {
 async function layOut(run) {
   saveDraft();
   const options = noteOptions();
-  let note;
+  let note, text = null;
   if (state.file) {
     const form = new FormData();
     form.append("file", state.file);
     form.append("options", JSON.stringify({ ...options, pages: $("pdfPages").value, trace: $("pdfMode").value === "trace", pictures: $("filePictures").checked, photo: photoOptions(), ...(isDrawing(state.file) ? { drawing: drawingOptions() } : {}) }));
     note = await api("POST", "note/file", form);
   } else {
-    note = await api("POST", "note", { ...options, text: $("text").value, format: $("format").value });
+    text = $("text").value;
+    note = await api("POST", "note", { ...options, text, format: $("format").value });
   }
   if (run !== layoutRun) return;      // something newer is on its way
-  state.note = note;
+  Object.assign(state, { note, noteText: text });
   dropPart();
   if (state.status.job.running && state.jobNote) state.look = "note";      // who changes something wants to see it
   await showPage(Math.min(state.page, note.sheets.length - 1));
@@ -188,6 +190,7 @@ async function showPage(index) {
   state.page = index;
   state.program = null;
   drawSheet();
+  drawRulers();
   renderFacts();
   placeNib();
   renderPart();
@@ -323,12 +326,14 @@ const PAPER = "#fefefe", INK = "#1b2f86", PENCIL = "#b9c3d6";
 
 function drawSheet() {
   const note = state.rest || state.note;
+  renderStretch();
   const canvas = $("canvas");
-  const k = Math.max(1, window.devicePixelRatio || 1) * 4.6;     // pixels per millimetre
+  const most = 8192 / Math.max(note.width, note.height);        // a canvas can be no larger
+  const k = Math.min(most, Math.max(1, window.devicePixelRatio || 1) * 4.6 * view.zoom);     // pixels per millimetre
   canvas.width = Math.round(note.width * k);
   canvas.height = Math.round(note.height * k);
-  canvas.parentElement.style.setProperty("--wide", `${Math.round(note.width * 4.6)}px`);
-  canvas.parentElement.style.setProperty("--shape", note.width / note.height);
+  $("ruled").style.setProperty("--wide", `${Math.round(note.width * 4.6)}px`);
+  $("ruled").style.setProperty("--shape", note.width / note.height);
   const c = canvas.getContext("2d");
   c.setTransform(k, 0, 0, k, 0, 0);
   c.fillStyle = PAPER;
@@ -916,6 +921,7 @@ function setLang(value) {
   renderPictures();
   renderNoteHead();
   renderPart();
+  renderStretch();
   renderRest();
   renderTools();
   renderCoach(false);
@@ -925,6 +931,8 @@ function setLang(value) {
 async function start() {
   wireCompose();
   wirePlotter();
+  wireStretch();
+  wireView();
   wireCalibration();
   wireWizard();
   wireTour();

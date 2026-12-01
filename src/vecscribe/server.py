@@ -133,7 +133,11 @@ def note_dict(note: Note) -> Dict[str, Any]:
     return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
                        for sheet in note.sheets],
             "missing": note.missing, "left_out": note.left_out, "problems": note.problems, "mode": note.mode, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
-            "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
+            "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y},
+            "elements": [{**{k: round(v, 3) if isinstance(v, float) else v for k, v in vars(e).items()},
+                          "columns": [round(w, 3) for w in e.columns], "lines": note.places.get(e.block)} for e in note.elements],
+            "words": [[w.sheet, w.block, round(w.x, 1), round(w.y, 1), round(w.width, 1), w.text] for w in note.words],
+            "places": {str(n): lines for n, lines in note.places.items()}}
 
 
 def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOSTS,

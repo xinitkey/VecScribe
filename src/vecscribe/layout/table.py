@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 SCALES = (1.0, 0.92, 0.85, 0.78, 0.72, 0.66, 0.6)
 PAD = 0.6               # x-heights on both sides of a cell
 BASELINE = 0.72         # of a line's height
+LEAST_COLUMN = 8.0      # mm, the narrowest a table is stretched to
 TALL = 2.8              # x-heights a line needs, from "Й" to "р"
 Line = List["Word"]
 
@@ -28,6 +29,7 @@ class TableLayout:
         self.note = note
         self.rows: List[List[Optional[Cell]]] = [[c and replace(c) for c in row] for row in block.rows]
         self.header = block.header
+        self.align = block.align
         self.count = len(self.rows[0])
         self.scale, self.widths = self._fit(block.widths)
         self.pad = PAD * note._xh * self.scale
@@ -269,9 +271,15 @@ class TableLayout:
                         above = math.floor(above / self.note.sheet.cell + 1e-6) * self.note.sheet.cell
                     self._write(lines, c, cell, places[r][0] + max(0.0, above))
 
+    def _x(self) -> float:
+        """The left edge; the margins may be others on the next sheet."""
+        note = self.note
+        slack = max(0.0, note._right() - note._left() - sum(self.widths))
+        return note._left() + {Align.CENTER: slack / 2, Align.RIGHT: slack}.get(self.align, 0.0)
+
     def _write(self, lines: Sequence[Line], c: int, cell: Cell, top: float) -> None:
         note = self.note
-        x0 = note._left() + sum(self.widths[:c]) + self.pad
+        x0 = self._x() + sum(self.widths[:c]) + self.pad
         room = sum(self.widths[c:c + cell.across]) - 2 * self.pad
         for n, line in enumerate(lines):
             slack = max(0.0, room - note._line_width(line))
@@ -285,7 +293,7 @@ class TableLayout:
         if not self.done:
             return
         owner = self._owners()
-        xs = [self.note._left()]
+        xs = [self._x()]
         for w in self.widths:
             xs.append(xs[-1] + w)
         ys = [self.done[0][1], *(bottom for _, _, bottom in self.done)]
@@ -297,6 +305,8 @@ class TableLayout:
                 drawn = [False] * self.count
             for i, j in _runs(drawn):
                 self.note._line([(xs[i], y), (xs[j], y)])
+        self.note._element("table", xs[0], ys[0], xs[-1] - xs[0], ys[-1] - ys[0], self.align.value,
+                           min(LEAST_COLUMN * self.count, xs[-1] - xs[0]), ys[-1] - ys[0], self.widths)
         for c in range(self.count + 1):
             drawn = [c in (0, self.count) or owner[r, c - 1] != owner[r, c] for r in numbers]
             for i, j in _runs(drawn):

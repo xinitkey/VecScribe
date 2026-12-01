@@ -118,6 +118,12 @@ Pictures of a Word or PDF file come along; a box switches them off.
 **QR codes and graphs.** A fenced block with the word `qr` holds what the code says, one with the
 word `graph` holds functions, such as `y = sin(x)`, and ranges, such as `x: -6..6`.
 
+**On the sheet itself.** Drag a corner of a picture, QR code, graph, formula, table or photo to
+change its size, and the border between two columns; drag a picture, QR code, graph or table to a
+side. Double click opens it, Delete removes it, Ctrl+Z takes it back: all of it stands in the text.
+Double click on a word leads to it in the text. Rulers count centimetres from the corner; the
+buttons under the sheet, or Ctrl and the wheel, bring it nearer. A file may be dropped anywhere.
+
 **Tables.** Open an Excel, OpenDocument or CSV file, a Word or PDF document with tables, or
 paste cells from a spreadsheet into the text field. *Edit its text and tables* turns any of
 them into a text you can change, and every table in the text has a button that opens an

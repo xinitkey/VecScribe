@@ -3,7 +3,7 @@
 Pipe tables as in Markdown, with what it lacks added so that other programs
 still show the table:
 
-    <!-- table: 20 * 35 noheader -->      widths in mm, * for automatic
+    <!-- table: 20 * 35 noheader -->      widths in mm, * for automatic; center or right for the whole table
     | Name | Number ||
     |:-----|-------:|:--:|
     | two lines<br>in a cell | << | ^^ |
@@ -105,7 +105,9 @@ def table_at(lines: Sequence[str], i: int, inline: Inline) -> Optional[Tuple[Blo
         end += 1
     words = options.group(1).split() if options else []
     widths = [None if w == "*" else float(w) for w in words if w == "*" or re.fullmatch(r"\d{1,3}(\.\d+)?", w)]
-    return make_table(_cells(texts, inline), 0 if "noheader" in words else 1, widths, aligns), end
+    block = make_table(_cells(texts, inline), 0 if "noheader" in words else 1, widths, aligns)
+    block.align = next((Align(w) for w in words if w in ("center", "right")), Align.LEFT)
+    return block, end
 
 
 def split_row(line: str) -> List[str]:
@@ -174,6 +176,8 @@ def write_table(b: Block, inline: Callable[[Spans], str]) -> List[str]:
             texts[r][c] = inline(cell.spans).replace("\n", "<br>").replace("|", "\\|").strip() or " "
     out = []
     options = ["*" if w is None else f"{w:g}" for w in b.widths] if any(b.widths) else []
+    if b.align is not Align.LEFT:
+        options.append(b.align.value)
     if not b.header:
         options.append("noheader")
     if options:

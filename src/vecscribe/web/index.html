@@ -73,7 +73,7 @@
       <label><span data-t="photoFit"></span><select data-photo="fit"><option value="whole" data-t="fitWhole"></option><option value="fill" data-t="fitFill"></option><option value="stretch" data-t="fitStretch"></option></select></label>
       <div class="row">
         <label><span data-t="photoDark"></span><input type="range" data-photo="dark" min="-50" max="50" step="5" value="0"></label>
-        <label><span data-t="photoSize"></span><input type="range" data-photo="size" min="10" max="100" step="5" value="100"></label>
+        <label><span data-t="photoSize"></span><input type="range" data-photo="size" min="10" max="100" step="1" value="100"></label>
       </div>
       <p class="hint" data-t="photoHint"></p>
       <button id="readText" class="wide" data-t="readText"></button>
@@ -151,11 +151,16 @@
 
   <section class="desk" aria-labelledby="hPaper">
     <h2 id="hPaper" class="sr" data-t="preview"></h2>
-    <div class="stage">
-      <div class="sheet" id="sheetBox"><canvas id="canvas"></canvas><i id="nib" hidden></i><p id="empty" data-t="empty"></p></div>
+    <div class="stage" id="stage">
+      <div class="ruled" id="ruled">
+      <div class="ruler top" aria-hidden="true"><canvas id="rulerTop"></canvas><i id="markTop" hidden></i></div>
+      <div class="ruler left" aria-hidden="true"><canvas id="rulerLeft"></canvas><i id="markLeft" hidden></i></div>
+      <div class="sheet" id="sheetBox"><canvas id="canvas"></canvas><div id="stretch" tabindex="-1"></div><i id="nib" hidden></i><p id="empty" data-t="empty"></p></div>
+      </div>
     </div>
     <div class="under">
       <span id="pager" class="pager" hidden></span>
+      <span class="zoom"><button id="zoomOut" data-ta="zoomOut">−</button><button id="zoomName" data-ta="zoomReset">100 %</button><button id="zoomIn" data-ta="zoomIn">+</button></span>
       <span id="facts"></span>
       <button id="part" class="quiet" hidden></button>
       <button id="download" class="quiet" data-t="download"></button>
@@ -375,6 +380,7 @@
   <div class="foot"><button id="coachBack" class="quiet" data-t="tBack"></button><button id="coachExtra"></button><button id="coachNext"></button></div>
 </aside>
 
+<div id="dropHere" hidden><p data-t="dropHere"></p></div>
 <div id="toasts" aria-live="polite"></div>
 <script src="i18n.js?v=dev"></script>
 <script src="wizard.js?v=dev"></script>
@@ -384,6 +390,8 @@
 <script src="tools.js?v=dev"></script>
 <script src="notes.js?v=dev"></script>
 <script src="rest.js?v=dev"></script>
+<script src="stretch.js?v=dev"></script>
+<script src="view.js?v=dev"></script>
 <script src="fonts.js?v=dev"></script>
 <script src="notify.js?v=dev"></script>
 <script src="app.js?v=dev"></script>

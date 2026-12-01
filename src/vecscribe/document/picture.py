@@ -16,13 +16,14 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 from .drawing import DrawingOptions, draw_drawing, is_drawing
 from .model import DocumentError, Picture
 from .photo import PhotoOptions, draw_photo, is_photo, open_photo
-from .plot import draw_graph
-from .qr import draw_qr
+from .plot import LEAST as LEAST_GRAPH, draw_graph
+from .qr import draw_qr_with_least, read_qr_with_align
 
 Stroke = List[Tuple[float, float]]
 
 DOTS = 150 / 25.4               # per mm, for a photo that does not say how large it is
 LEAST = 15.0                    # mm; nothing is drawn narrower unless asked
+LEAST_ASKED = 10.0              # mm; nor by stretching it
 MAX_PICTURE = 32 * 1024 * 1024
 KEPT_DAYS = 30                  # a picture no text mentions
 _PHOTO_SETTINGS, _DRAWING_SETTINGS = {"mode", "detail", "dark", "rotate"}, {"rotate", "thick"}
@@ -35,6 +36,7 @@ class PictureStrokes(NamedTuple):
     width: float
     height: float
     missing: List[str]
+    least: float = LEAST_ASKED      # mm, the width it cannot go below
 
 
 _cache: "OrderedDict[Tuple[Any, ...], PictureStrokes]" = OrderedDict()
@@ -65,10 +67,10 @@ def _letters(fonts: Sequence[Any]) -> int:
 def _draw(picture: Picture, fonts: Sequence[Any], width: float, height: float) -> PictureStrokes:
     settings: Dict[str, Any] = dict(picture.options)
     if picture.name.endswith(".qr"):
-        code, side = draw_qr(picture.data, width, height, picture.width)
-        return PictureStrokes(code, side, side, [])
+        code, side, least = draw_qr_with_least(picture.data, width, height)      # its settings are read there: content is no setting
+        return PictureStrokes(code, side, side, [], least)
     if picture.name.endswith(".graph"):
-        return PictureStrokes(*draw_graph(picture.data, fonts, width, height, settings.get("comma") == "true", picture.width))
+        return PictureStrokes(*draw_graph(picture.data, fonts, width, height, settings.get("comma") == "true", picture.width), LEAST_GRAPH)
     if is_drawing(picture.name):
         options = DrawingOptions.build({k: v == "true" if k == "thick" else v for k, v in settings.items() if k in _DRAWING_SETTINGS})
         d = draw_drawing(picture.data, picture.name, options, fonts, min(width, picture.width or width), height)
@@ -177,6 +179,17 @@ def fenced_picture(word: str, lines: Sequence[str], comma: bool = False) -> Opti
     options = [("comma", "true")] if comma and FENCES[word] == "plot.graph" else []
     options += [("fence", word)] if word not in ("qr", "graph") else []
     return Picture(FENCES[word], "\n".join(lines).encode("utf-8", "replace"), width, tuple(options))
+
+
+def fenced_align(picture: Picture) -> str:
+    """Where a block that is a picture stands; a faulty one is told when it is drawn."""
+    if picture.name.endswith(".qr"):
+        try:
+            return read_qr_with_align(picture.data)[1]
+        except DocumentError:
+            return "center"
+    found = re.findall(r"^\s*align\s*=\s*(left|center|right)\s*$", picture.data.decode("utf-8", "replace"), re.I | re.M)
+    return found[-1].lower() if found else "center"
 
 
 def write_fenced(picture: Picture) -> List[str]:
