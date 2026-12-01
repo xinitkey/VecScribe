@@ -1,11 +1,13 @@
-"""Choosing a font, putting settings back, lines that are written already."""
+"""Choosing a font, putting settings back, lines that are written already, settings of other versions."""
+
+import json
 
 import pytest
 from test_app import http       # noqa: F401  (the fixture)
 
 from vecscribe.fonts import FontLibrary
 from vecscribe.layout.sheets import SheetError, make_sheet
-from vecscribe.profile import MachineProfile
+from vecscribe.profile import MachineProfile, ProfileError, ProfileStore
 from vecscribe.studio import Studio, StudioError
 
 RUSSIAN = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
@@ -101,3 +103,75 @@ def test_skipped_lines_have_limits():
     for bad in (-1, 201, "x"):
         with pytest.raises(SheetError):
             make_sheet("notebook", {"skip": bad})
+
+
+# ---- settings of other versions ------------------------------------------------------------------- #
+# 0.3.10 refuses the whole file for a field it does not know, and then nothing can be done in it, not even an update
+KNOWN_TO_0_3_10 = set("""
+name travel_x travel_y hold_motors original_g54 original_idle_delay pen pen.mechanism pen.z_up pen.z_down pen.z_feed pen.z_limit
+pen.s_up pen.s_down pen.s_max pen.delay_up pen.delay_down pen.calibrated axes axes.corner axes.x_dir axes.y_dir axes.calibrated
+motion motion.draw_feed motion.travel_feed motion.max_feed motion.max_accel motion.simplify motion.join
+link link.port link.baudrate link.rx_budget""".split())
+
+
+def fields(data, parent=""):
+    for name, value in data.items():
+        yield parent + name
+        if isinstance(value, dict):
+            yield from fields(value, f"{parent}{name}.")
+
+
+@pytest.fixture
+def kept(tmp_path):
+    """A store, and what is in its file."""
+    path = tmp_path / "profile.json"
+    return ProfileStore(path), lambda: json.loads(path.read_text("utf-8")), path
+
+
+def test_0_3_10_can_read_the_settings_until_something_new_is_chosen(kept):
+    store, file, _ = kept
+    store.update({"link": {"port": "COM3"}, "pen": {"z_up": 1.0, "z_down": 3.0, "calibrated": True}, "axes": {"calibrated": True},
+                  "hold_motors": True, "original_idle_delay": 25, "original_g54": [0, 0, 0]})        # as after a first connect
+    assert set(fields(file())) <= KNOWN_TO_0_3_10
+    store.update({"go_home": False})
+    assert file()["go_home"] is False and ProfileStore(store.path).get().go_home is False
+    store.update({"go_home": True})
+    assert set(fields(file())) <= KNOWN_TO_0_3_10 and ProfileStore(store.path).get().go_home is True
+
+
+def test_the_page_is_told_every_setting(kept):
+    assert kept[0].get().to_dict()["go_home"] is True
+
+
+def test_settings_of_a_newer_version_are_read_and_kept(kept):
+    store, file, path = kept
+    newer = {**MachineProfile().to_dict(), "travel_x": 143.0, "later": {"a": [1, 2]}, "window": None}
+    newer["pen"] = {**newer["pen"], "z_up": 1.5, "tilt": 30}
+    newer["axes"] = {**newer["axes"], "skew": 0.1}
+    path.write_text(json.dumps(newer), "utf-8")
+    assert store.get().travel_x == 143.0 and store.get().pen.z_up == 1.5
+    store.update({"travel_y": 188.0, "pen": {"z_up": 1.0}})
+    after = file()
+    assert (after["travel_y"], after["pen"]["z_up"], after["pen"]["tilt"], after["axes"]["skew"]) == (188.0, 1.0, 30, 0.1)
+    assert after["later"] == {"a": [1, 2]} and "window" in after
+    again = ProfileStore(path)
+    again.update({"travel_x": 144.0})
+    assert file()["later"] == {"a": [1, 2]} and file()["pen"]["tilt"] == 30 and "later" not in again.get().to_dict()
+
+
+def test_an_unknown_setting_is_still_refused_from_the_page(kept, http):
+    store, file, _ = kept
+    with pytest.raises(ProfileError, match="unknown"):
+        store.update({"later": 1})
+    with pytest.raises(ProfileError, match="unknown"):
+        store.update({"pen": {"tilt": 1}})
+    assert http("PATCH", "/api/profile", {"later": 1})[0] == 400
+
+
+@pytest.mark.parametrize("broken", ["[]", "3", '"x"', '{"pen": 3}', '{"travel_x": "wide"}', '{"pen": {"mechanism": "rocket"}}', "{"])
+def test_a_broken_file_is_still_told(kept, broken):
+    store, _, path = kept
+    path.write_text(broken, "utf-8")
+    with pytest.raises(ProfileError):
+        store.get()
+    assert path.read_text("utf-8") == broken

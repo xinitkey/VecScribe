@@ -17,7 +17,7 @@ import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Optional, Type, TypeVar
+from typing import Any, Dict, Optional, Tuple, Type, TypeVar
 
 T = TypeVar("T")
 
@@ -177,6 +177,8 @@ class MachineProfile:
         return _from_plain(MachineProfile, _merge(self.to_dict(), patch))
 
 
+# 0.3.10 refuses a whole file for a field it does not know: what it lacks is written once it was changed
+_LATER = ("go_home",)
 _NESTED = {"pen": PenConfig, "axes": AxesConfig, "motion": MotionConfig, "link": LinkConfig}
 _ENUMS = {"mechanism": PenMechanism, "corner": Corner, "x_dir": Direction, "y_dir": Direction}
 
@@ -185,6 +187,23 @@ def _to_plain(obj: Any) -> Any:
     if dataclasses.is_dataclass(obj):
         return {f.name: _to_plain(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
     return obj.value if isinstance(obj, Enum) else obj
+
+
+def _split(cls: type, data: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The fields of cls, and those it does not have: of a newer version."""
+    names = {f.name for f in dataclasses.fields(cls)}
+    known: Dict[str, Any] = {}
+    unknown: Dict[str, Any] = {}
+    for name, value in data.items():
+        if name not in names:
+            unknown[name] = value
+        elif name in _NESTED and isinstance(value, dict):
+            known[name], more = _split(_NESTED[name], value)
+            if more:
+                unknown[name] = more
+        else:
+            known[name] = value
+    return known, unknown
 
 
 def _merge(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
@@ -264,6 +283,7 @@ class ProfileStore:
         self.path = Path(path) if path else home_dir() / "profile.json"
         self._lock = threading.Lock()
         self._profile: Optional[MachineProfile] = None
+        self._unknown: Dict[str, Any] = {}      # of a newer version: goes back into the file as it was
 
     def get(self) -> MachineProfile:
         with self._lock:
@@ -280,14 +300,22 @@ class ProfileStore:
 
     def _read(self) -> MachineProfile:
         try:
-            return MachineProfile.from_dict(json.loads(self.path.read_text("utf-8")))
+            data = json.loads(self.path.read_text("utf-8"))
         except FileNotFoundError:
             return MachineProfile()
         except json.JSONDecodeError as e:
             raise ProfileError(f"{self.path} is not valid JSON: {e}") from None
+        if isinstance(data, dict):
+            data, self._unknown = _split(MachineProfile, data)
+        return MachineProfile.from_dict(data)
 
     def _write(self, profile: MachineProfile) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.part")
-        tmp.write_text(json.dumps(profile.to_dict(), ensure_ascii=False, indent=2) + "\n", "utf-8")
+        plain, fresh = profile.to_dict(), MachineProfile()
+        for name in _LATER:
+            if plain[name] == getattr(fresh, name):
+                del plain[name]
+        plain = _merge(plain, self._unknown)
+        tmp.write_text(json.dumps(plain, ensure_ascii=False, indent=2) + "\n", "utf-8")
         os.replace(tmp, self.path)
