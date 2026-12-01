@@ -32,10 +32,13 @@
     <div class="row">
       <label class="file"><input type="file" id="file" accept=".txt,.md,.markdown,.docx,.pdf,.xlsx,.xlsm,.ods,.csv,.tsv,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.dxf,.svg"><span data-t="openFile"></span></label>
       <button id="newTable" data-t="tableNew"></button>
+      <label class="file"><input type="file" id="picture" multiple accept=".jpg,.jpeg,.png,.webp,.bmp,.gif,.tif,.tiff,.dxf,.svg"><span data-t="pictureAdd"></span></label>
       <button id="clearFile" class="quiet" hidden data-t="clearFile"></button>
     </div>
     <div id="tables" class="tables" hidden></div>
+    <div id="pictures" class="tables" hidden></div>
     <button id="editFile" class="wide" data-t="editFile" hidden></button>
+    <label class="check" id="picturesRow" hidden><input type="checkbox" id="filePictures" checked><span data-t="filePictures"></span></label>
     <div class="row" id="pdfRow" hidden>
       <label><span id="pdfPagesName"></span><input id="pdfPages" data-tp="pdfPagesHint"></label>
       <label id="pdfModeBox"><span data-t="pdfMode"></span><select id="pdfMode">
@@ -54,7 +57,7 @@
     </div>
     <div id="photoRow" class="photo" hidden>
       <label><span data-t="photoMode"></span><select data-photo="mode">
-        <option value="lines" data-t="photoLines"></option><option value="waves" data-t="photoWaves"></option><option value="hatch" data-t="photoHatch"></option></select></label>
+        <option value="lines" data-t="photoLines"></option><option value="waves" data-t="photoWaves"></option><option value="hatch" data-t="photoHatch"></option><option value="shade" data-t="photoShade"></option></select></label>
       <div class="row">
         <label><span data-t="photoDetail"></span><select data-photo="detail">
           <option value="coarse" data-t="detailCoarse"></option><option value="normal" data-t="detailNormal" selected></option><option value="fine" data-t="detailFine"></option></select></label>
@@ -110,8 +113,10 @@
         <label><span data-t="slant"></span><input type="number" data-style="slant" min="-30" max="45"></label>
         <label><span data-t="indent"></span><input type="number" data-style="indent" min="0" max="60"></label>
         <label><span data-t="jitter"></span><input type="number" data-style="jitter" min="0" max="2" step="0.1"></label>
+        <label><span data-t="variety"></span><input type="number" data-style="variety" min="0" max="2" step="0.1"></label>
         <label><span data-t="seed"></span><input type="number" data-style="seed"></label>
       </div>
+      <label class="check"><input type="checkbox" data-style="joined"><span data-t="joined"></span></label>
       <label class="check"><input type="checkbox" data-style="hyphenate"><span data-t="hyphenate"></span></label>
     </details>
     <details>
@@ -137,10 +142,13 @@
     <div class="under">
       <span id="pager" class="pager" hidden></span>
       <span id="facts"></span>
+      <button id="part" class="quiet" hidden></button>
       <button id="download" class="quiet" data-t="download"></button>
     </div>
+    <p id="partHint" class="note" data-t="partHint" hidden></p>
     <p id="look" class="note" hidden><span id="lookText"></span> <button id="lookOther"></button></p>
     <p id="missing" class="note warn" hidden></p>
+    <p id="leftOut" class="note warn" hidden></p>
     <p id="beyond" class="note" hidden><span id="beyondText"></span> <button data-wizard="field" data-t="measureField"></button></p>
   </section>
 
@@ -166,6 +174,14 @@
 
       <div class="job">
         <button id="write" class="primary big wide"></button>
+        <div id="rest" class="note rest" hidden>
+          <p id="restText"></p>
+          <div id="restTools" hidden>
+            <input type="range" id="restAt" min="0" step="1" data-ta="restAt">
+            <div class="row"><button type="button" class="quiet" data-rest="-10">−10</button><button type="button" class="quiet" data-rest="-1">−1</button><span id="restCount" class="grow"></span><button type="button" class="quiet" data-rest="1">+1</button><button type="button" class="quiet" data-rest="10">+10</button></div>
+          </div>
+          <div class="row"><button id="restOpen" data-t="restOpen"></button><button id="restGo" class="primary" data-t="restGo" hidden></button><button id="restClose" class="quiet" data-t="restClose" hidden></button><button id="restDrop" class="quiet" data-t="restDrop"></button></div>
+        </div>
         <div class="row" id="jobButtons" hidden>
           <button id="pause"></button>
           <button id="cancel" data-t="cancel"></button>
@@ -173,6 +189,7 @@
         <div class="progress" id="progress" hidden><i id="bar"></i></div>
         <button id="pausedSettings" class="wide" data-calibrate data-t="pausedSettings" hidden></button>
         <p class="hint" id="jobText"></p>
+        <label class="check"><input type="checkbox" id="notify"><span data-t="notify"></span></label>
       </div>
 
       <h3 data-t="move"></h3>
@@ -275,6 +292,22 @@
   <div class="foot"><button type="button" class="quiet" id="tableRemove" data-t="tableRemove"></button><button type="button" id="tableCancel" data-t="tableCancel"></button><button type="button" class="primary" id="tableSave" data-t="tableSave"></button></div>
 </dialog>
 
+<dialog id="pictureDialog" class="tabler" aria-labelledby="pictureTitle">
+  <div class="head"><h2 id="pictureTitle" data-t="pictureTitle"></h2><span id="pictureFile" class="hint"></span></div>
+  <div class="row"><label class="grow"><span data-t="pictureCaption"></span><input id="pictureCaption"></label></div>
+  <div class="row">
+    <label><span data-t="pictureWidth"></span><input id="pictureWidth" inputmode="decimal" data-tp="pictureAuto"></label>
+    <label><span data-t="pictureAlign"></span><select id="pictureAlign"><option value="left" data-t="alignLeft"></option><option value="center" data-t="alignCenter"></option><option value="right" data-t="alignRight"></option></select></label>
+    <label><span data-t="photoRotate"></span><select id="pictureRotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+  </div>
+  <div class="row photoOnly">
+    <label><span data-t="photoMode"></span><select id="pictureMode"></select></label>
+    <label><span data-t="photoDetail"></span><select id="pictureDetail"></select></label>
+    <label><span data-t="photoDark"></span><input type="range" id="pictureDark" min="-50" max="50" step="5"></label>
+  </div>
+  <div class="foot"><button type="button" class="quiet" id="pictureRemove" data-t="pictureRemove"></button><button type="button" id="pictureCancel" data-t="tableCancel"></button><button type="button" class="primary" id="pictureSave" data-t="tableSave"></button></div>
+</dialog>
+
 <dialog id="off" class="welcome" aria-labelledby="offTitle">
   <h2 id="offTitle" data-t="offTitle"></h2>
   <p id="offText"></p>
@@ -300,6 +333,9 @@
 <script src="wizard.js?v=dev"></script>
 <script src="tutorial.js?v=dev"></script>
 <script src="table.js?v=dev"></script>
+<script src="picture.js?v=dev"></script>
+<script src="rest.js?v=dev"></script>
+<script src="notify.js?v=dev"></script>
 <script src="app.js?v=dev"></script>
 </body>
 </html>

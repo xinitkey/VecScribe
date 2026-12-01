@@ -9,10 +9,13 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass, field, replace
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from ..document.model import Align, Block, Kind, Span
+from ..document.model import Align, Block, DocumentError, Kind, Picture, Span
+from ..document.picture import PictureStrokes
 from ..fonts.strokefont import StrokeFont
+from .formula import Box, FormulaWriter
+from .hand import bend, join
 from .hyphenation import break_points
 from .sheets import HandStyle, SheetSpec
 from .table import TableLayout
@@ -23,6 +26,9 @@ HEADING_SCALE = {1: 1.2, 2: 1.1}
 _DASHES = {"—", "–", "-", "―"}
 _BREAK_AFTER = {"-", "/", "—", "–"}
 _POINTS = set(".,:;")
+_PIECE = "\ue000"         # part of a formula, after which a line may end
+_LAST_PIECE = "\ue001"
+ABOVE, BELOW = 0.7, 0.3     # of a line's height that its letters may use
 _MAX_PAGES = 200
 
 
@@ -33,6 +39,7 @@ class Letter:
     shape: Optional[GlyphShape]     # None: a space inside an unbreakable word
     scale: float                    # relative to the x-height
     raise_by: float = 0.0           # up, in x-heights
+    box: Optional[Box] = None       # part of a formula: drawn as it is
 
     @property
     def is_space(self) -> bool:
@@ -57,15 +64,23 @@ class NotePage:
 class NoteResult:
     pages: List[NotePage]
     missing: List[str]
+    left_out: Dict[str, int] = field(default_factory=dict)      # "picture", "equation", "file" -> how many
+
+
+DrawPicture = Callable[[Picture, float, float], PictureStrokes]      # within a width and a height
 
 
 class NotebookLayout:
-    def __init__(self, sheet: SheetSpec, face: Typeface, style: HandStyle) -> None:
+    def __init__(self, sheet: SheetSpec, face: Typeface, style: HandStyle, draw: Optional[DrawPicture] = None) -> None:
         self.sheet = sheet
+        self._draw_picture = draw
+        self.left_out: Dict[str, int] = {}
         self.face = face
         self.style = style
         self._rnd = random.Random(style.seed)
         self._tan = math.tan(math.radians(style.slant))
+        self._formulas = FormulaWriter(face, self._rnd, style.letter_gap, style.jitter, self._tan, style.word_gap, style.bending)
+        self._hang = 0.0            # how far the last line reaches down more than usual, mm
         self.pages: List[NotePage] = []
         self._y = 0.0               # baseline of the last written line
         self._new_page()
@@ -81,7 +96,7 @@ class NotebookLayout:
             self._block(block, following)
         while len(self.pages) > 1 and not self.pages[-1].marks:
             self.pages.pop()
-        return NoteResult(self.pages, sorted(self.face.missing))
+        return NoteResult(self.pages, sorted(self.face.missing), self.left_out)
 
     def _without_first_indent(self, blocks: Sequence[Block]) -> Sequence[Block]:
         """Starting from zero, the first line starts at zero too."""
@@ -126,15 +141,32 @@ class NotebookLayout:
         self.pages.append(NotePage())
         first = self._snap(self.sheet.top_edge + min(self.sheet.line_step, 1.8 * self._xh))
         self._y = first - self.sheet.line_step
+        self._hang = 0.0
 
     def _page_is_fresh(self) -> bool:
         return not self.pages[-1].marks
 
-    def _advance(self, lines: float = 1.0) -> None:
-        self._y = self._snap(self._y + self.sheet.line_step * lines)
-        if self._y > self._bottom + 1e-6:
+    def _advance(self, line: Sequence[Word] = ()) -> None:
+        """To the baseline of the next line, which may hold something high."""
+        above, below = self._overhang(line, self.sheet.line_step)
+        self._y = self._snap(self._y + self.sheet.line_step + self._hang + above)
+        if self._y + below > self._bottom + 1e-6 and not (self._page_is_fresh() and self._y <= self._bottom):
             self._new_page()
             self._y = self._snap(self._y + self.sheet.line_step)
+        self._hang = below
+
+    def _overhang(self, line: Sequence[Word], step: float) -> Tuple[float, float]:
+        """How much more than a line of letters its formulas need above and below, mm."""
+        up, down = self._reach(line)
+        return max(0.0, up - ABOVE * step), max(0.0, down - BELOW * step)
+
+    def _reach(self, line: Sequence[Word]) -> Tuple[float, float]:
+        """What the formulas of a line take above and below the baseline, with some air, mm."""
+        boxes = [(c.box, c.scale) for w in line for c in w if c.box]
+        if not boxes:
+            return 0.0, 0.0
+        air = 0.2 * self._xh
+        return max(b.up * k for b, k in boxes) * self._xh + air, max(b.down * k for b, k in boxes) * self._xh + air
 
     def _first_line_drop(self, words: Sequence[Word]) -> float:
         """How far the page's first line must go down so its tall letters fit.
@@ -145,10 +177,12 @@ class NotebookLayout:
         if not self._page_is_fresh():
             return 0.0
         ascent = max((self._ascent(c) for w in words for c in w if c.shape), default=0.0)
-        ascent *= 1 + 0.08 * self.style.jitter      # taller, tilted or raised by chance
+        ascent *= 1 + 0.08 * self.style.jitter + 0.07 * self.style.bending      # taller, tilted or raised by chance
         return max(0.0, self.sheet.min_top + ascent - self._y)
 
     def _ascent(self, letter: Letter) -> float:
+        if letter.box:
+            return letter.box.up * letter.scale * self._xh
         top = -min(y for s in letter.shape.strokes for _, y in s)
         return (top * letter.scale + letter.raise_by) * self._xh
 
@@ -162,7 +196,8 @@ class NotebookLayout:
                 self._new_page()
         elif b.kind is Kind.BLANK:
             if not self._page_is_fresh() and self._lines_left() > 1:
-                self._y = self._snap(self._y + self.sheet.line_step)
+                self._y = self._snap(self._y + self._hang + self.sheet.line_step)
+                self._hang = 0.0
         elif b.kind is Kind.HEADING:
             self._heading(b, following)
         elif b.kind is Kind.LIST_ITEM:
@@ -177,8 +212,37 @@ class NotebookLayout:
         elif b.kind is Kind.TABLE:
             if b.rows and b.rows[0]:
                 TableLayout(self, b).draw()
+        elif b.kind is Kind.PICTURE:
+            self._picture(b)
         else:
             self._paragraph(b.spans, align=b.align, indent=self.style.indent if b.indent else 0.0)
+
+    def _picture(self, b: Block) -> None:
+        drawn = None
+        step, top_edge = self.sheet.line_step, self.sheet.top_edge
+        caption = 1.2 * step if b.text.strip() else 0.0
+        if b.picture and b.picture.data and self._draw_picture:
+            try:
+                drawn = self._draw_picture(b.picture, self._right() - self._left(), self._bottom - top_edge - caption)
+            except DocumentError:
+                pass
+        if not drawn:
+            why = b.marker or ("file" if b.picture and not b.picture.data else "picture")
+            self.left_out[why] = self.left_out.get(why, 0) + 1
+            return
+        self.face.missing.update(drawn.missing)
+        top = top_edge if self._page_is_fresh() else self._y + self._hang + 0.5 * step
+        if top + drawn.height + caption > self._bottom + 1e-6 and not self._page_is_fresh():
+            self._new_page()
+            top = top_edge
+        slack = max(0.0, self._right() - self._left() - drawn.width)
+        x = self._left() + {Align.CENTER: slack / 2, Align.RIGHT: slack}.get(b.align, 0.0)
+        for stroke in drawn.strokes:
+            self._line([(x + px, top + py) for px, py in stroke])
+        self._hang = 0.0
+        self._y = self._snap(top + drawn.height + 0.85 * step) - step
+        if caption:
+            self._paragraph(b.spans, align=b.align, scale=0.9)
 
     def _heading(self, b: Block, following: Optional[Kind]) -> None:
         if following and self._lines_left() < 2 and not self._page_is_fresh():
@@ -228,9 +292,14 @@ class NotebookLayout:
         words = self._words(spans, scale)
         first = True
         while words or (first and marker):
-            self._advance()
             x0 = self._left() + left + (indent if first else 0.0)
-            line, words = self._fill(words, self._right() - x0)
+            line, rest = self._fill(words, self._right() - x0)
+            page = len(self.pages)
+            self._advance(line)
+            if len(self.pages) != page:         # other margins there
+                x0 = self._left() + left + (indent if first else 0.0)
+                line, rest = self._fill(words, self._right() - x0)
+            words = rest
             drop = self._first_line_drop(line)
             self._y += drop
             if first and marker:
@@ -250,6 +319,9 @@ class NotebookLayout:
         words: List[Word] = []
         current: Word = []
         for span in spans:
+            if span.math:
+                current.extend(self._formula(span, scale))
+                continue
             for ch in span.text:
                 if ch in " \n\u2009\u3000":
                     if current:
@@ -262,6 +334,13 @@ class NotebookLayout:
         if current:
             words.append(current)
         return self._bind_dashes(words)
+
+    def _formula(self, span: Span, scale: float) -> Word:
+        assert span.math
+        room = (self.sheet.width - sum(self.sheet.margins(0))) / (self._xh * scale)
+        pieces = self._formulas.pieces(span.math.tree, span.math.display, room)
+        return [Letter(_PIECE if n < len(pieces) - 1 else _LAST_PIECE, span, GlyphShape((), box.width), scale, 0.0, box)
+                for n, box in enumerate(pieces)]
 
     @staticmethod
     def _bind_dashes(words: List[Word]) -> List[Word]:
@@ -300,7 +379,11 @@ class NotebookLayout:
 
     def _gap(self, a: Letter, b: Letter) -> float:
         """Space between two neighbouring letters of a word."""
+        if a.box and b.box:
+            return 0.0
         gap = self.style.letter_gap
+        if a.box or b.box:          # a comma after a formula, a bracket before it
+            return gap * min(a.scale, b.scale) * self._xh
         if a.shape and b.shape and a.scale == b.scale and a.raise_by == b.raise_by:
             # a figure has no ink to face over a point: it would come to stand above it
             gap -= kern(a.shape, b.shape) * (0.35 if a.ch in _POINTS or b.ch in _POINTS else 1.0)
@@ -336,8 +419,10 @@ class NotebookLayout:
     def _split(self, word: Word, room: float, force: bool) -> Tuple[Word, Word]:
         """Longest part of the word that fits; force: split anywhere if needed."""
         text = "".join(c.ch for c in word)
+        # a formula is broken when it would not fit into half a line
+        long = force or self._width(word) > 0.5 * (self._right() - self._left())
         points = [(i + 1, False) for i, c in enumerate(text[:-1])
-                  if c in _BREAK_AFTER or word[i].is_space]
+                  if c in _BREAK_AFTER or word[i].is_space or c == _PIECE and long]
         if self.style.hyphenate:
             points += [(i, True) for i in break_points(text)]
         for i, hyphen in sorted(points, reverse=True):
@@ -345,6 +430,10 @@ class NotebookLayout:
             if head and self._width(head) <= room + 1e-6:
                 return head, word[i:]
         if force:
+            first = word[0]
+            if first.box and self._width(word[:1]) > room > 0:          # a formula in a list or a narrow column
+                box = first.box.scaled(room / self._width(word[:1]))
+                return [replace(first, box=box, shape=GlyphShape((), box.width))], word[1:]
             for i in range(len(word) - 1, 0, -1):
                 if self._width(word[:i]) <= room:
                     return word[:i], word[i:]
@@ -365,11 +454,15 @@ class NotebookLayout:
                 gap = self._word_gap(word) * (1 + self._rnd.uniform(-0.12, 0.0) * j)
                 self._extend_run(runs, words[n - 1], word, x, x + gap)
                 x += gap
+            last: Optional[Tuple[Letter, Mark]] = None
             for k, letter in enumerate(word):
                 width = self._letter_width(letter)
                 y = self._y + (x - x_start) * drift
                 if not letter.is_space:
                     self._draw(letter, x, y)
+                    last = self._join(last, letter, y)
+                else:
+                    last = None
                 for name in ("underline", "wavy", "strike"):
                     if getattr(letter.span, name):
                         self._add_run(runs, name, x, x + width, 0.6 * self._xh * letter.scale)
@@ -406,17 +499,35 @@ class NotebookLayout:
         self._line([(a + (b - a) * i / n, y + amp * math.sin(2 * math.pi * (b - a) * i / n / period))
                     for i in range(n + 1)])
 
+    def _join(self, last: Optional[Tuple[Letter, Mark]], letter: Letter, line: float) -> Optional[Tuple[Letter, Mark]]:
+        """Goes on from the letter before to the one that was just drawn."""
+        if not self.style.joined or letter.box or not letter.ch.isalpha():
+            return None
+        mark = self.pages[-1].marks[-1]
+        if last and last[0].scale == letter.scale and last[0].raise_by == letter.raise_by:
+            joined = join(last[1], mark, self._xh * letter.scale, line)
+            if joined:
+                last[1][joined[0]] = joined[1]
+        return letter, mark
+
     def _draw(self, letter: Letter, x: float, y: float) -> None:
         assert letter.shape is not None
+        if letter.box:
+            k = letter.scale * self._xh
+            self.pages[-1].marks += [[[self._on_sheet((x + px * k, y + py * k)) for px, py in s] for s in mark]
+                                     for mark in letter.box.marks]
+            return
         j = self.style.jitter
         size = letter.scale * self._xh * (1 + self._rnd.uniform(-0.035, 0.035) * j)
         angle = math.radians(self._rnd.uniform(-1.6, 1.6) * j)
         cos_a, sin_a = math.cos(angle), math.sin(angle)
         dy = self._rnd.uniform(-0.04, 0.04) * j * self._xh - letter.raise_by * self._xh
         mark: Mark = []
+        small = letter.shape.width < 0.35 or not letter.ch.isalnum()
+        bent = bend(self._rnd, letter.shape.width, self.style.bending * (0.3 if small else 1.0))
         for stroke in letter.shape.strokes:
             points = []
-            for px, py in stroke:
+            for px, py in (bent(*p) for p in stroke):
                 sx, sy = (px - py * self._tan) * size, py * size
                 points.append(self._on_sheet((x + sx * cos_a - sy * sin_a,
                                               y + dy + sx * sin_a + sy * cos_a)))
@@ -441,5 +552,5 @@ class NotebookLayout:
 
 
 def layout_note(blocks: Sequence[Block], sheet: SheetSpec, fonts: Sequence[StrokeFont],
-                style: HandStyle) -> NoteResult:
-    return NotebookLayout(sheet, Typeface(fonts), style).layout(blocks)
+                style: HandStyle, draw: Optional[DrawPicture] = None) -> NoteResult:
+    return NotebookLayout(sheet, Typeface(fonts), style, draw).layout(blocks)

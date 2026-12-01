@@ -1,4 +1,4 @@
-"""Let a real build replace itself: update_check.py OLD NEW
+"""Let a real build replace itself: update_check.py OLD NEW [FOLDER, such as VecScribe.app/Contents/MacOS]
 
 OLD comes from old_version.py, NEW is the program about to be released.
 """
@@ -23,8 +23,8 @@ PORT = 8797
 WINDOWS = sys.platform == "win32"
 old, new = (Path(a).resolve() for a in sys.argv[1:3])
 home = Path(tempfile.mkdtemp())
-folder = home / "Plot Scribe (1)"
-folder.mkdir()
+folder = home / (sys.argv[3] if len(sys.argv) > 3 else "Plot Scribe (1)")
+folder.mkdir(parents=True)
 program = folder / ("VecScribe-windows-x64.exe" if WINDOWS else "VecScribe")
 shutil.copy(old, program)
 version = subprocess.run([new, "--version"], capture_output=True, text=True, check=True).stdout.split()[-1]

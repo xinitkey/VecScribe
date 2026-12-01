@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
-from typing import List, Optional, Sequence, Tuple
+from dataclasses import replace
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from .docx import parse_docx
 from .markdown import parse_markdown
-from .model import Align, Block, DocumentError, Kind, Span, paragraph
+from .model import Align, Block, DocumentError, Kind, Picture, Span, paragraph
 from .pdf import parse_pdf
 from .plain import parse_plain
 from .spreadsheet import parse_csv, parse_ods, parse_xlsx
@@ -56,9 +57,16 @@ def load_document(data: bytes, filename: str,
     raise DocumentError(f"unsupported file type: {ext or filename}")
 
 
-def file_as_text(data: bytes, filename: str, pages: Optional[Sequence[int]] = None) -> Tuple[str, str]:
-    """What ``load_document`` reads, as a text that gives the same note, and its format."""
+def file_as_text(data: bytes, filename: str, pages: Optional[Sequence[int]] = None,
+                 keep: Optional[Callable[[Picture], str]] = None) -> Tuple[str, str]:
+    """What ``load_document`` reads, as a text that gives the same note, and its format.
+    keep: stores a picture and tells the name the text mentions it by; without it there are none."""
     ext = os.path.splitext(filename)[1].lower()
     if ext in TEXT_EXTENSIONS:
         return decode_text(data).replace("\r\n", "\n"), TEXT_EXTENSIONS[ext]
-    return to_markdown(load_document(data, filename, pages)), "markdown"
+    blocks = load_document(data, filename, pages)
+    if not keep:
+        blocks = [b for b in blocks if b.kind is not Kind.PICTURE]
+    else:
+        blocks = [replace(b, picture=replace(b.picture, name=keep(b.picture), data=b"")) if b.picture else b for b in blocks]
+    return to_markdown(blocks), "markdown"

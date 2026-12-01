@@ -13,8 +13,9 @@ from __future__ import annotations
 import threading
 import time
 from bisect import bisect_right
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, ContextManager, Dict, List, Optional, Sequence
 
 from .grbl import ControllerError, GrblController, StreamResult
 
@@ -72,6 +73,10 @@ class JobSpec:
     hold: bool = False                  # pause on the spot instead of after the stroke
     before: Optional[Callable[[], None]] = None     # around every part
     after: Optional[Callable[[], None]] = None
+    awake: Callable[[], ContextManager[None]] = nullcontext     # around the whole job, in its thread
+    drawn: int = 0                      # strokes on the paper before it begins
+    progress: Optional[Callable[[int], None]] = None            # strokes on the paper now
+    ended: Optional[Callable[[str], None]] = None               # with the last state
 
 
 class Job:
@@ -86,9 +91,9 @@ class Job:
         self._pause = threading.Event()
         self._resumed = threading.Event()
         self._part = spec.part
-        self._lines = self._drawn = 0       # done in earlier parts
-        self._status = JobStatus("running", label=spec.label, id=spec.id,
-                                 estimate=spec.part.seconds, strokes=len(spec.part.ink_ends))
+        self._lines, self._drawn = 0, spec.drawn        # done in earlier parts
+        self._status = JobStatus("running", label=spec.label, id=spec.id, estimate=spec.part.seconds,
+                                 drawn=spec.drawn, strokes=spec.drawn + len(spec.part.ink_ends))
         self._started = time.monotonic()
         self._ended: Optional[float] = None
         self._paused_at: Optional[float] = None
@@ -176,6 +181,10 @@ class Job:
 
     # -- worker --------------------------------------------------------------- #
     def _work(self) -> None:
+        with self._spec.awake():
+            self._run()
+
+    def _run(self) -> None:
         result: Optional[StreamResult] = None
         error: Optional[str] = None
         try:
@@ -208,8 +217,10 @@ class Job:
         return result
 
     def _progress(self, sent: int, total: int) -> None:
-        self._set(sent=self._lines + sent, total=self._lines + total,
-                  drawn=self._drawn + self._part.strokes_after(sent))
+        drawn = self._drawn + self._part.strokes_after(sent)
+        self._set(sent=self._lines + sent, total=self._lines + total, drawn=drawn)
+        if self._spec.progress:
+            self._spec.progress(drawn)
 
     def _wait_for_resume(self) -> Optional[JobPart]:
         """Let the last moves run out, then wait; None when cancelled."""
@@ -255,12 +266,11 @@ class Job:
 
     def _end(self, result: Optional[StreamResult], error: Optional[str]) -> None:
         self._ended = self._paused_at or time.monotonic()
-        if self._stopped.is_set():
-            self._set(state="stopped", error=None)
-        elif error:
-            self._set(state="failed", error=error)
-        else:
-            self._set(state="cancelled" if result and result.cancelled else "done")
+        state = ("stopped" if self._stopped.is_set() else "failed" if error else
+                 "cancelled" if result and result.cancelled else "done")
+        if self._spec.ended:
+            self._spec.ended(state)
+        self._set(state=state, error=error if state == "failed" else None)
 
 
 @dataclass(frozen=True)

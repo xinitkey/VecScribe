@@ -52,6 +52,11 @@ class NoteRequest(BaseModel):
     style: Dict[str, Any] = {}
 
 
+class DraftRequest(BaseModel):
+    text: str
+    format: str = "markdown"
+
+
 class ProgramRequest(BaseModel):
     strokes: List[List[float]]          # x, y, x, y, ... in millimetres
     width: float = Field(gt=0, le=1000)
@@ -81,6 +86,10 @@ class DrawRequest(BaseModel):
     height: Optional[float] = Field(default=None, gt=0, le=1000)    # changes during a pause
 
 
+class ContinueRequest(BaseModel):
+    first: int = Field(ge=0)
+
+
 class OutlineRequest(BaseModel):
     width: float = Field(gt=0, le=1000)
     height: float = Field(gt=0, le=1000)
@@ -90,7 +99,7 @@ def note_dict(note: Note) -> Dict[str, Any]:
     s = note.spec
     return {"sheets": [[[round(v, 3) for p in stroke for v in p] for stroke in sheet]
                        for sheet in note.sheets],
-            "missing": note.missing, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
+            "missing": note.missing, "left_out": note.left_out, "scale": note.scale, "width": s.width, "height": s.height, "reach": note.reach,
             "grid": {"cell": s.cell, "x": s.grid_x, "y": s.grid_y}}
 
 
@@ -149,6 +158,15 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     def update_preferences(patch: Dict[str, Any]):
         return st.preferences.update(patch)
 
+    @app.get("/api/draft")
+    def draft():
+        return st.draft.get()
+
+    @app.put("/api/draft")
+    def keep_draft(r: DraftRequest):
+        st.draft.update(r.model_dump())
+        return {"ok": True}
+
     @app.post("/api/note")
     def note(r: NoteRequest):
         return note_dict(st.note_text(r.text, r.format, r.font, r.sheet, r.overrides, r.style))
@@ -166,13 +184,18 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
         return note_dict(await run_in_threadpool(
             st.note_file, data, file.filename or "", o.get("font"), o.get("sheet", "notebook"),
             o.get("overrides"), o.get("style"), str(o.get("pages", "")), bool(o.get("trace")),
-            o.get("photo") or {}, o.get("drawing")))
+            o.get("photo") or {}, o.get("drawing"), None, o.get("pictures", True) is not False))
 
     @app.post("/api/file/text")
-    async def file_text(file: UploadFile = File(...), pages: str = Form("")):
+    async def file_text(file: UploadFile = File(...), pages: str = Form(""), pictures: bool = Form(True)):
         data = await upload(file)
-        text, fmt = await run_in_threadpool(st.file_text, data, file.filename or "", pages)
+        text, fmt = await run_in_threadpool(st.file_text, data, file.filename or "", pages, pictures)
         return {"text": text, "format": fmt}
+
+    @app.post("/api/pictures")
+    async def add_picture(file: UploadFile = File(...)):
+        data = await upload(file)
+        return {"name": await run_in_threadpool(st.add_picture, data, file.filename or "")}
 
     @app.post("/api/photo/text")
     async def photo_text(file: UploadFile = File(...), rotate: int = Form(0)):
@@ -221,7 +244,7 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     @app.get("/api/status")
     def status():
         app.state.seen = time.monotonic()
-        return {**st.status(), "job": st.job_status().to_dict()}
+        return {**st.status(), "job": st.job_status().to_dict(), "unfinished": st.unfinished_sheet()}
 
     @app.post("/api/connect")
     def connect(r: ConnectRequest):
@@ -247,6 +270,19 @@ def create_app(studio: Optional[Studio] = None, hosts: Sequence[str] = LOCAL_HOS
     @app.post("/api/outline")
     def outline(r: OutlineRequest):
         return st.trace_outline(r.width, r.height).to_dict()
+
+    @app.get("/api/unfinished")
+    def unfinished():
+        return st.unfinished_ink()
+
+    @app.post("/api/unfinished")
+    def go_on(r: ContinueRequest):
+        return st.continue_sheet(r.first).to_dict()
+
+    @app.delete("/api/unfinished")
+    def forget_unfinished():
+        st.forget_unfinished()
+        return {"ok": True}
 
     @app.get("/api/job/ink")
     def job_ink():

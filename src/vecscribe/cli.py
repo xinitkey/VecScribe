@@ -8,7 +8,7 @@ import socket
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from . import __version__
 from .layout.sheets import SHEETS, HandStyle, make_sheet
@@ -45,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pages", default="", help="PDF pages or sheets of a book to read, e.g. 1,3-5")
     p.add_argument("--trace", action="store_true", help="copy the look of a PDF page")
     p.add_argument("--photo", dest="photo", action="append", default=[], metavar="NAME=VALUE",
-                   help="for a photo: mode=lines|waves|hatch, detail=coarse|normal|fine, dark=-50..50, "
+                   help="for a photo: mode=lines|waves|hatch|shade, detail=coarse|normal|fine, dark=-50..50, "
                         "size=10..100, rotate=0|90|180|270, fit=whole|fill|stretch")
     p.add_argument("--drawing", action="append", metavar="NAME=VALUE",
                    help="for a drawing (DXF, SVG; with this option also PDF): scale=0.5 (0: fit the sheet), "
@@ -79,6 +79,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     if not args.command:
+        from .launch import attach
+        if attach(sys.argv[1:] if argv is None else argv):
+            return 0
         args = build_parser().parse_args(["serve"])
     try:
         return int(args.func(args) or 0)
@@ -183,12 +186,14 @@ def cmd_write(args: argparse.Namespace) -> int:
     if args.file:
         note = studio.note_file(Path(args.file).read_bytes(), args.file, args.font, args.sheet,
                                 overrides, style, args.pages, args.trace, _pairs(args.photo),
-                                None if args.drawing is None else _pairs(args.drawing))
+                                None if args.drawing is None else _pairs(args.drawing), _beside(Path(args.file)))
     else:
         note = studio.note_text(args.text.replace("\\n", "\n"), "markdown", args.font, args.sheet,
                                 overrides, style)
     if note.missing:
         print(f"no letters for: {' '.join(note.missing)}", file=sys.stderr)
+    for what, n in note.left_out.items():
+        print(f"not drawn: {n} {what}{'s' if n > 1 else ''}", file=sys.stderr)
     count = len(note.sheets)
     if args.only and not 1 <= args.only <= count:
         raise StudioError(f"the note has {count} sheets")
@@ -201,6 +206,16 @@ def cmd_write(args: argparse.Namespace) -> int:
     if args.dry_run:
         return _dry_run(studio, args, programs, make_sheet(args.sheet, overrides))
     return _draw(studio, args.port, programs)
+
+
+def _beside(text: Path) -> Callable[[str], Optional[bytes]]:
+    """The pictures a Markdown file mentions: in its folder or below."""
+    folder = text.resolve().parent
+
+    def find(name: str) -> Optional[bytes]:
+        path = (folder / name).resolve()
+        return path.read_bytes() if path.is_relative_to(folder) and path.is_file() else None
+    return find
 
 
 def _dry_run(studio: Studio, args: argparse.Namespace, programs: Dict[int, str], spec) -> int:

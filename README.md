@@ -21,11 +21,12 @@
 Type Markdown, or open a Word, Excel, PDF or text file, a photo or an engineering drawing. See
 it on your own notebook sheet. Let the plotter write it.
 
-- **Looks written.** Single-line fonts, optical spacing, slant, small variations
-  between letters, Russian and Latin hyphenation.
+- **Looks written.** Single-line fonts, optical spacing, slant, no two letters quite alike,
+  joined ones if you like, Russian and Latin hyphenation.
 - **Sits on the grid.** Baselines land on the printed lines of grid or ruled
-  notebooks. Headings, lists, tables, quotes, formulas.
-- **Draws, too.** Photos as lines, waves or hatching. DXF, SVG and PDF drawings true to
+  notebooks. Headings, lists, tables, quotes, formulas with fraction bars, roots and
+  matrices, pictures between the lines.
+- **Draws, too.** Photos as lines, waves, hatching or shading. DXF, SVG and PDF drawings true to
   scale, with line types, thick lines and technical lettering.
 - **Does not crash the carriage.** Cheap plotters have no limit switches, so every
   program is checked before it is sent, and the first error stops the job.
@@ -47,6 +48,10 @@ vecscribe
 ```
 
 The page opens at `http://localhost:8765`. No plotter yet? Choose `demo` as the port.
+
+The files are not signed, so Windows and macOS ask before the first start. Windows: *More info*,
+then *Run anyway*. macOS: *Privacy & Security* in the settings, then *Open Anyway*. For macOS there
+is an application (`.app.zip`) and a program for the terminal (`.tar.gz`).
 
 **Updates.** A downloaded program tells when a new version is out: press *Update*, it
 downloads, checks and replaces itself and comes back on the same page, with the text
@@ -80,6 +85,12 @@ All numbers can also be typed under *Calibration*.
 Then *Write sheet 1*. **STOP** resets the controller at once; nothing is sent after
 it until you press Unlock. *Cancel* lifts the pen and goes home.
 
+**Go on later.** A sheet that was cancelled, stopped or lost its connection can be gone on with,
+also after a restart: the program shows what should be on the paper, you move the border if
+it looks different, and the pen writes from there. *Part of the sheet* writes only what you
+draw a box around. The computer does not fall asleep while a sheet is written, and tells
+you when it is done if you want it to. The text you write is kept by itself.
+
 ## What you can write
 
 | Source | Result |
@@ -89,8 +100,18 @@ it until you press Unlock. *Cancel* lifts the pen and goes home.
 | `- item`, `1. item`, `- [ ] task` | lists and boxes |
 | `> quote`, `\| a \| b \|` | side bar, ruled table |
 | `$x^2 \leq \frac{a}{b}$` | formula in a line |
+| `$$\int_0^1 x\,dx$$` | formula on a line of its own |
+| `![Fig. 1](cat.jpg){width=60}` | picture with a caption |
 | `-> text ->`, `-> text <-` | right, centred |
 | `\newpage` | next sheet |
+
+**Formulas.** LaTeX as notes use it: fractions, roots, sums and integrals with limits, matrices,
+systems, vectors, braces, arrows. Formulas of a Word file are read as they are. A command the
+program does not know is reported, never dropped in silence.
+
+**Pictures in the text.** *Insert a picture*, or paste or drop one into the text field: a photo, DXF or
+SVG. Its button below the text sets the width, the place, the caption and how it is drawn.
+Pictures of a Word or PDF file come along; a box switches them off.
 
 **Tables.** Open an Excel, OpenDocument or CSV file, a Word or PDF document with tables, or
 paste cells from a spreadsheet into the text field. *Edit its text and tables* turns any of
@@ -102,7 +123,8 @@ A PDF can be re-written by hand, traced as it looks, or taken as a drawing. A sc
 text, so it can only be traced.
 
 **Photos.** *Lines* for drawings, diagrams and handwriting, *waves* and *hatching* for
-portraits; the whole picture, or the sheet filled by cutting its edges or stretching it.
+portraits, *shading* for a drawing worked out until the dark is really dark (a full sheet takes
+about an hour); the whole picture, or the sheet filled by cutting its edges or stretching it.
 *Read the text* turns a photo of a page into text you can correct and have
 written by hand. The computer reads it itself, nothing is uploaded: macOS and Windows
 bring the reader along, on Linux install `tesseract-ocr`.

@@ -7,6 +7,7 @@ from typing import Iterable, List
 
 from .markdown import parse_inline
 from .model import Align, Block, Kind, Span, Spans
+from .picture import write_picture
 from .tables import write_table
 
 _SPECIAL = re.compile(r"([\\`*_\[\]~$])")
@@ -37,8 +38,13 @@ def to_markdown(blocks: Iterable[Block]) -> str:
             else:
                 lines += ["", "```"]
             lines += [b.text, "```"]
+        elif b.kind is Kind.PICTURE:
+            if b.picture:
+                lines += ["", write_picture(b.picture, re.sub(r"[\[\]]", "", _one_line(b.spans)), b.align.value)]
         elif b.kind is Kind.TABLE:
             lines += ["", *write_table(b, inline)]
+        elif len(b.spans) == 1 and b.spans[0].math and b.spans[0].math.display:
+            lines += ["", f"$${b.spans[0].math.source}$$"]
         else:
             text = _one_line(b.spans)
             if b.align is Align.LEFT:
@@ -62,6 +68,9 @@ def inline(spans: Spans) -> str:
     out = ""
     for span in _merged(spans):
         text = span.text
+        if span.math:
+            out += f"${span.math.source}$"
+            continue
         if span.shift and text.strip():
             out += "$" + ("^" if span.shift > 0 else "_") + "{" + re.sub(r"[{}$\\]", "", text.strip()) + "}$"
             continue
@@ -80,7 +89,7 @@ def _merged(spans: Spans) -> Spans:
     """Word cuts a sentence into many runs of the same style."""
     out: Spans = []
     for s in spans:
-        if out and out[-1].styled(text="") == s.styled(text=""):
+        if out and not s.math and out[-1].styled(text="") == s.styled(text=""):
             out[-1] = out[-1].styled(text=out[-1].text + s.text)
         else:
             out.append(s)

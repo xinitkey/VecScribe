@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from vecscribe import cli
 from vecscribe.document import DocumentError
-from vecscribe.document.photo import HATCH_MM, MODES, ROW_MM, PhotoOptions, draw_photo
+from vecscribe.document.photo import HATCH_MM, MODES, PITCH_MM, ROW_MM, PhotoOptions, draw_photo
 from vecscribe.profile import ProfileStore
 from vecscribe.studio import Studio
 
@@ -62,7 +62,7 @@ def test_lines_follow_the_ink_and_not_the_grid_or_the_shade():
             assert on_bar or on_post
 
 
-@pytest.mark.parametrize("mode", ["waves", "hatch"])
+@pytest.mark.parametrize("mode", ["waves", "hatch", "shade"])
 def test_dark_gets_more_ink_than_light(mode):
     strokes, w, h = draw_photo(encoded(gradient()), PhotoOptions(mode=mode), 120, 120)
     parts = [0.0] * 4
@@ -78,7 +78,7 @@ def test_dark_gets_more_ink_than_light(mode):
 def test_white_stays_paper():
     white = Image.new("L", (200, 200), 255)
     ImageDraw.Draw(white).rectangle([0, 0, 40, 200], fill=0)
-    for mode in ("waves", "hatch"):
+    for mode in ("waves", "hatch", "shade"):
         strokes, w, _ = draw_photo(encoded(white), PhotoOptions(mode=mode), 100, 100)
         assert max(x for s in strokes for x, _ in s) < 0.2 * w + 4
 
@@ -99,7 +99,7 @@ def test_every_mode_fits_the_sheet_and_the_safety_check(studio, mode, detail):
 
 
 def test_finer_means_more_lines():
-    for mode, steps in (("waves", ROW_MM), ("hatch", HATCH_MM)):
+    for mode, steps in (("waves", ROW_MM), ("hatch", HATCH_MM), ("shade", PITCH_MM)):
         ink = [length(draw_photo(encoded(gradient()), PhotoOptions(mode=mode, detail=d), 100, 100)[0])
                for d in sorted(steps, key=steps.get, reverse=True)]
         assert ink == sorted(ink)
@@ -145,7 +145,7 @@ def halves():
     return Image.fromarray(a)
 
 
-@pytest.mark.parametrize("mode", ["waves", "hatch"])
+@pytest.mark.parametrize("mode", ["waves", "hatch", "shade"])
 def test_a_photo_can_fill_the_sheet(mode):
     def size(fit, percent=100):
         strokes, w, h = draw_photo(encoded(halves()), PhotoOptions(mode, fit=fit, size=percent), 100, 140)
@@ -173,7 +173,7 @@ def test_filling_cuts_the_edges_and_keeps_the_shape():
 
 @pytest.mark.parametrize("fit", ["whole", "fill", "stretch"])
 def test_every_fit_stays_within_reach(studio, fit):
-    for mode in ("lines", "waves", "hatch"):
+    for mode in MODES:
         note = studio.note_file(encoded(drawing()), "a.jpg", photo={"mode": mode, "fit": fit})
         assert studio.program(note.sheets[0], note.spec.width, note.spec.height).report.ok
 
@@ -227,3 +227,129 @@ def test_photo_from_the_command_line(tmp_path):
     assert cli.main(["write", str(src), "--dry-run", "--out", str(tmp_path / "o"), "--photo", "mode=waves",
                      "--photo", "detail=coarse"]) == 0
     assert (tmp_path / "o" / "drawing-1.gcode").read_text().startswith("G21")
+
+
+# ---- shading ------------------------------------------------------------------------------ #
+def inked(strokes, w, h, pen=0.45, px=20):
+    """The share of the paper under the ink, away from the edges."""
+    image = Image.new("1", (round(w * px), round(h * px)))
+    d = ImageDraw.Draw(image)
+    for s in strokes:
+        d.line([(x * px, y * px) for x, y in s], fill=1, width=round(pen * px))
+    return np.asarray(image)[3 * px:-3 * px, 3 * px:-3 * px].mean()
+
+
+def scene(size=(400, 500)):
+    """Something like a portrait: a shaded ball with a highlight, hard and thin dark things, a light background."""
+    yy, xx = np.mgrid[0:size[1], 0:size[0]] / size[0]
+    r = np.hypot(xx - 0.5, yy - 0.55) / 0.35
+    lit = np.clip(0.8 - 1.2 * (xx - 0.35) - 0.8 * (yy - 0.4), 0.02, 1)
+    image = Image.fromarray((np.where(r < 1, lit, 0.95) * 255).astype(np.uint8))
+    d = ImageDraw.Draw(image)
+    d.ellipse([120, 180, 150, 210], fill=0)
+    d.rectangle([0, 440, 400, 500], fill=10)
+    for k in range(8):
+        d.line([(60 + 30 * k, 40), (90 + 30 * k, 100)], fill=30, width=2)
+    return image
+
+
+def test_shading_goes_from_bare_paper_to_solid_black():
+    ink = []
+    for gray in range(255, -1, -15):
+        try:
+            strokes, w, h = draw_photo(encoded(Image.new("L", (90, 90), gray)), PhotoOptions("shade"), 45, 45)
+            ink.append(inked(strokes, w, h))
+        except DocumentError:
+            ink.append(0.0)
+    assert ink[0] == 0 and ink[-1] > 0.97
+    assert all(a < b + 0.005 for a, b in zip(ink, ink[1:]))             # no step back
+    assert max(b - a for a, b in zip(ink, ink[1:])) < 0.17              # and no jump: no banding
+    assert len({round(v, 2) for v in ink}) > 12
+
+
+def test_the_tones_of_one_picture_are_shaded_in_their_order():
+    grays = [255, 215, 180, 145, 110, 75, 40, 0]
+    image = np.repeat(np.array(grays, np.uint8), 100)[None, :].repeat(300, 0)
+    strokes, w, h = draw_photo(encoded(Image.fromarray(image)), PhotoOptions("shade"), 160, 60)
+    ink = []
+    for n in range(8):                                                  # the middle of each patch
+        part = [[(x - n * 20 - 1, y) for x, y in s] for s in strokes]
+        ink.append(inked(part, 18, h))
+    assert ink == sorted(ink) and ink[0] < 0.01 and ink[-1] > 0.97
+
+
+def test_a_flat_photo_is_drawn_with_the_full_range():
+    wide = np.asarray(scene(), float)
+    flat = Image.fromarray((110 + wide / 255 * 60).astype(np.uint8))
+    a, b = (draw_photo(encoded(i), PhotoOptions("shade"), 100, 125) for i in (scene(), flat))
+    assert length(b[0]) == pytest.approx(length(a[0]), rel=0.1)
+    floor = [[(x, y - 110) for x, y in s] for s in b[0]]                # all of it was darker than 110 + 3
+    assert inked(floor, 100, 15) > 0.97
+    assert not [p for s in b[0] for p in s if p[0] < 12 and 30 < p[1] < 100]     # the light background is paper
+
+
+@pytest.mark.parametrize("detail", PITCH_MM)
+def test_shading_stays_inside_the_picture(detail):
+    for size, rotate in (((130, 180), 0), ((50, 40), 90)):
+        strokes, w, h = draw_photo(encoded(scene()), PhotoOptions("shade", detail, rotate=rotate), *size)
+        for x, y in (p for s in strokes for p in s):
+            assert 0 <= x <= w and 0 <= y <= h
+
+
+def test_shading_hardly_lifts_the_pen_where_it_is_dark():
+    black = encoded(Image.new("L", (90, 90), 0))
+    strokes, w, h = draw_photo(black, PhotoOptions("shade"), 45, 45)
+    assert len(strokes) < 12                                            # two layers of 140 rows each
+    strokes, w, h = draw_photo(encoded(scene()), PhotoOptions("shade"), 100, 125)
+    rows = sum(1 for s in strokes for a, b in zip(s, s[1:])
+               if abs(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180 - 128) < 0.5
+               or abs(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180 - 14) < 0.5)
+    assert len(strokes) < 0.5 * rows
+    assert sum(map(len, strokes)) < 5 * rows                            # no dense points on straight rows
+    assert min(length([s]) for s in strokes) > 0.6                      # no crumbs
+
+
+def test_shading_is_the_same_every_time():
+    a, b = (draw_photo(encoded(scene()), PhotoOptions("shade"), 80, 100) for _ in range(2))
+    assert a == b
+
+
+def test_thin_lines_and_hard_edges_are_drawn_along():
+    strokes, w, h = draw_photo(encoded(scene()), PhotoOptions("shade"), 100, 125)
+    k = 100 / 400
+    for n in range(8):                                                  # each thin line by a stroke of its own
+        ends = ((60 + 30 * n) * k, 40 * k), ((90 + 30 * n) * k, 100 * k)
+        assert any(all(min(math.dist(e, p) for p in s) < 1.2 for e in ends) and length([s]) < 22 for s in strokes)
+    edge = [abs(a[0] - b[0]) for s in strokes for a, b in zip(s, s[1:])
+            if all(abs(y - 440 * k - 0.25) < 0.25 for _, y in (a, b))]
+    assert max(edge) > 40                                               # along the edge of the floor, not across it
+
+
+@pytest.mark.parametrize("detail", PITCH_MM)
+@pytest.mark.parametrize("dark", [-50, 0, 50])
+@pytest.mark.parametrize("fit", ["whole", "fill", "stretch"])
+def test_shading_with_every_setting(detail, dark, fit):
+    for rotate, size in ((0, 100), (90, 40), (180, 10), (270, 100)):
+        options = PhotoOptions("shade", detail, dark, size, rotate, fit)
+        strokes, w, h = draw_photo(encoded(scene()), options, 60, 80)
+        assert strokes and all(0 <= x <= w and 0 <= y <= h for s in strokes for x, y in s)
+
+
+def test_darkest_shades_almost_everything():
+    image = Image.fromarray((np.asarray(scene(), float) * 0.85 + 20).astype(np.uint8))
+    share = [inked(*draw_photo(encoded(image), PhotoOptions("shade", dark=d), 80, 100)) for d in (-50, 0, 50)]
+    assert share == sorted(share) and share[0] < 0.4 and share[2] > 0.6
+
+
+@pytest.mark.parametrize("size", [(3, 3), (1, 1), (2, 900), (900, 2), (3000, 40), (40, 3000), (1, 200)])
+@pytest.mark.parametrize("kind", ["black", "noise"])
+def test_odd_pictures_do_not_crash_the_shading(size, kind):
+    noise = np.random.default_rng(0).integers(0, 255, size[::-1]).astype(np.uint8)
+    image = Image.new("L", size, 0) if kind == "black" else Image.fromarray(noise)
+    for fit in ("whole", "fill", "stretch"):
+        try:
+            strokes, w, h = draw_photo(encoded(image), PhotoOptions("shade", fit=fit), 60, 80)
+        except DocumentError:                                           # a sliver with no room for a stroke
+            assert fit != "stretch" or kind == "noise"
+            continue
+        assert all(0 <= x <= w and 0 <= y <= h for s in strokes for x, y in s)

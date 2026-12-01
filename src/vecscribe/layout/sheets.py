@@ -92,11 +92,18 @@ class HandStyle:
     jitter: float = 0.5          # 0: every letter identical, 1: lively
     seed: int = 1
     hyphenate: bool = True
+    variety: float = 0.8         # how much the shape of a letter changes from one to the next
+    joined: bool = False         # lines from letter to letter
+
+    @property
+    def bending(self) -> float:
+        """Without jitter every letter is the same, whatever the variety."""
+        return self.variety * min(1.0, 2 * self.jitter)
 
     def __post_init__(self) -> None:
         _finite(self)
         limits = {"x_height": (0.8, 15), "letter_gap": (-0.5, 2), "word_gap": (0.3, 6),
-                  "slant": (-30, 45), "indent": (0, 60), "jitter": (0, 2)}
+                  "slant": (-30, 45), "indent": (0, 60), "jitter": (0, 2), "variety": (0, 2)}
         for name, (lo, hi) in limits.items():
             if not lo <= getattr(self, name) <= hi:
                 raise SheetError(f"{name} must be within {lo}..{hi}")

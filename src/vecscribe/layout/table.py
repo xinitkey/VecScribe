@@ -42,11 +42,11 @@ class TableLayout:
         """The words of every line the author wrote."""
         parts: List[List[Span]] = [[]]
         for span in cell.spans:
-            for n, text in enumerate(span.text.split("\n")):
+            for n, text in enumerate([span.text] if span.math else span.text.split("\n")):
                 if n:
                     parts.append([])
                 if text:
-                    parts[-1].append(span.styled(text=text))
+                    parts[-1].append(span if span.math else span.styled(text=text))
         return [self.note._words(p, scale) for p in parts]
 
     def _fit(self, asked: Sequence[Optional[float]]) -> Tuple[float, List[float]]:
@@ -128,6 +128,7 @@ class TableLayout:
                 lines = [ln for words in self._words(cell, self.scale) for ln in self.note._wrap(words, width)]
                 while lines and not lines[-1]:
                     lines.pop()
+                lines = self._spread(lines)
                 self.lines[r, c] = lines
                 if cell.down > 1:
                     tall.append((r, cell.down, len(lines)))
@@ -137,6 +138,27 @@ class TableLayout:
             lack = need - sum(self.heights[r:r + n])
             if lack > 0:
                 self.heights[r + n - 1] += lack
+
+    def _spread(self, lines: Sequence[Line]) -> List[Line]:
+        """Empty lines around those that hold a high formula."""
+        out: List[Line] = []
+        for line in lines:
+            above, below = self.note._overhang(line, self.step)
+            if above + below and above + below - self._slack(line) > 1e-6:
+                out += [[]] * math.ceil(above / self.step - 1e-6) + [line] + [[]] * math.ceil(below / self.step - 1e-6)
+            else:
+                out.append(line)
+        return out
+
+    def _slack(self, line: Line) -> float:
+        """How far a line with a formula may be moved up or down within its height, mm."""
+        up, down = self.note._reach(line)
+        return max(0.0, self.step - up - down)
+
+    def _lift(self, line: Line) -> float:
+        """A fraction that hangs a little too low stands higher instead of taking another line."""
+        above, below = self.note._overhang(line, self.step)
+        return below if below and not above and below <= self._slack(line) else 0.0
 
     def _bands(self) -> List[Tuple[int, int]]:
         """Rows that merged cells tie together."""
@@ -187,6 +209,7 @@ class TableLayout:
         self._rules()
         note = self.note
         note._y = note._snap(self.top + 0.7 * note.sheet.line_step) - note.sheet.line_step
+        note._hang = 0.0
 
     def _started(self) -> bool:
         return bool(self.done) or not self.note._page_is_fresh()
@@ -253,7 +276,7 @@ class TableLayout:
         for n, line in enumerate(lines):
             slack = max(0.0, room - note._line_width(line))
             x = x0 + {Align.CENTER: slack / 2, Align.RIGHT: slack}.get(cell.align, 0.0)
-            note._y = top + (n + BASELINE) * self.step
+            note._y = top + (n + BASELINE) * self.step - self._lift(line)
             note._write_line(line, x)
 
     # -- ruled lines ---------------------------------------------------------------------- #

@@ -6,15 +6,18 @@ from __future__ import annotations
 import dataclasses
 import threading
 import time
+from contextlib import nullcontext
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from .bridge import keep_awake
 from .device.grbl import GrblController
 from .device.guard import PlotterGuard
-from .device.job import Job, JobSpec, JobStatus
+from .device.job import Job, JobPart, JobSpec, JobStatus
 from .device.transport import is_simulator
 from .document.drawing import DrawingOptions, is_drawing
 from .document import file_as_text
 from .document.photo import PhotoOptions
+from .document.picture import PictureStore
 from .document.scan import read_photo
 from .fonts import TECHNICAL_FONT, FontLibrary
 from .gcode.check import ProgramReport
@@ -25,6 +28,7 @@ from .plotting import Program, job_part, make_program, program_to_sheet, rest_of
 from .preferences import Preferences
 from .preview import render_sheet
 from .profile import ProfileStore
+from .unfinished import SheetPlan, Unfinished
 
 
 class StudioError(Exception):
@@ -37,14 +41,6 @@ class StudioError(Exception):
 
 def _busy() -> StudioError:
     return StudioError("the plotter is drawing", code="busy")
-
-
-@dataclasses.dataclass(frozen=True)
-class SheetPlan:
-    """What a job puts on the paper, independent of pen, speeds and axes."""
-    strokes: List[Stroke]
-    width: float
-    height: float
 
 
 def _restarting() -> StudioError:
@@ -70,9 +66,12 @@ class Studio:
         self.profiles = profiles or ProfileStore()
         self.fonts = fonts or FontLibrary()
         self.preferences = preferences or Preferences()
+        self.draft = self.preferences.draft
+        self.pictures = PictureStore(self.preferences.path.with_name("pictures"))
         self.controller: Optional[GrblController] = None
         self.guard: Optional[PlotterGuard] = None
         self._port = ""
+        self.unfinished = Unfinished(self.preferences.path.parent)
         self._device_lock = threading.RLock()
         self._job: Optional[Job] = None
         self._plan: Optional[SheetPlan] = None      # of the job; None if it cannot be changed
@@ -87,8 +86,9 @@ class Studio:
                 "style": dataclasses.asdict(HandStyle())}
 
     def _options(self, font: Optional[str], sheet: str, overrides: Optional[Dict[str, Any]],
-                 style: Optional[Dict[str, Any]]) -> NoteOptions:
-        return NoteOptions.build(sheet, overrides, style, self.fonts.chain(font), self.profiles.get())
+                 style: Optional[Dict[str, Any]], pictures: Optional[Callable[[str], Optional[bytes]]] = None) -> NoteOptions:
+        return NoteOptions.build(sheet, overrides, style, self.fonts.chain(font), self.profiles.get(),
+                                 self.fonts.chain(TECHNICAL_FONT), pictures or self.pictures.get)
 
     def note_text(self, text: str, fmt: str = "markdown", font: Optional[str] = None,
                   sheet: str = "notebook", overrides: Optional[Dict[str, Any]] = None,
@@ -99,18 +99,25 @@ class Studio:
                   sheet: str = "notebook", overrides: Optional[Dict[str, Any]] = None,
                   style: Optional[Dict[str, Any]] = None, pages: str = "",
                   trace: bool = False, photo: Optional[Dict[str, Any]] = None,
-                  drawing: Optional[Dict[str, Any]] = None) -> Note:
+                  drawing: Optional[Dict[str, Any]] = None,
+                  pictures: Optional[Callable[[str], Optional[bytes]]] = None, draw_pictures: bool = True) -> Note:
+        """pictures: where a Markdown file finds those it mentions; draw_pictures: those of any document."""
         lines = None
         if is_drawing(filename, drawing is not None):
             lines = DrawingOptions.build(drawing or {})
             font = TECHNICAL_FONT if lines.lettering == "technical" else font
-        return note_from_file(data, filename, self._options(font, sheet, overrides, style),
-                              parse_page_list(pages), trace, PhotoOptions.build(photo or {}), lines)
+        return note_from_file(data, filename, self._options(font, sheet, overrides, style, pictures),
+                              parse_page_list(pages), trace, PhotoOptions.build(photo or {}), lines, draw_pictures)
 
-    @staticmethod
-    def file_text(data: bytes, filename: str, pages: str = "") -> Tuple[str, str]:
+    def file_text(self, data: bytes, filename: str, pages: str = "", pictures: bool = True) -> Tuple[str, str]:
         """A file as a text to be edited, and the format of that text."""
-        return file_as_text(data, filename, parse_page_list(pages))
+        return file_as_text(data, filename, parse_page_list(pages),
+                            (lambda p: self.pictures.add(p.name, p.data)) if pictures else None)
+
+    def add_picture(self, data: bytes, filename: str) -> str:
+        """The name a text mentions it by."""
+        self.pictures.tidy(str(self.draft.get().get("text", "")))
+        return self.pictures.add(filename, data)
 
     @staticmethod
     def photo_text(data: bytes, rotate: int = 0) -> str:
@@ -300,16 +307,58 @@ class Studio:
                 raise _busy()
             report = g.authorize(gcode)
             profile = self.profiles.get()
-            part = job_part(gcode, report, profile)
-            self._plan = None
+            plan = None
             if width and height:
                 ink = program_to_sheet(gcode, width, height, profile)
-                self._plan = SheetPlan([s.points for s in ink], width, height)
-            self._job_count += 1
-            spec = JobSpec(part, g.give_up_lines, label, self._job_count, hold=self._plan is None,
-                           before=lambda: g.arm_bridge(True), after=lambda: g.arm_bridge(False))
-            self._job = Job(self.controller, spec).start()
-            return self._job.status()
+                plan = SheetPlan([s.points for s in ink], width, height, label)
+            return self._start(g, job_part(gcode, report, profile), label, plan)
+
+    def _start(self, g: PlotterGuard, part: JobPart, label: str, plan: Optional[SheetPlan], drawn: int = 0) -> JobStatus:
+        simulated = is_simulator(self._port)
+        self._plan = plan
+        self._job_count += 1
+        if plan:
+            self.unfinished.begin(plan, drawn, keep=not simulated)
+        spec = JobSpec(part, g.give_up_lines, label, self._job_count, hold=plan is None,
+                       before=lambda: g.arm_bridge(True), after=lambda: g.arm_bridge(False),
+                       awake=nullcontext if simulated else keep_awake, drawn=drawn,
+                       progress=self.unfinished.progress if plan else None,
+                       ended=(lambda state: self.unfinished.end(state == "done")) if plan else None)
+        self._job = Job(self.controller, spec).start()
+        return self._job.status()
+
+    # -- a sheet that was not finished ----------------------------------------------- #
+    def unfinished_sheet(self) -> Optional[Dict[str, Any]]:
+        left = self.unfinished
+        if self.drawing or not left.plan:
+            return None
+        return {"label": left.plan.label, "drawn": left.drawn, "strokes": len(left.plan.strokes)}
+
+    def unfinished_ink(self) -> Dict[str, Any]:
+        plan = self.unfinished.plan
+        if self.drawing or not plan:
+            raise StudioError("there is no unfinished sheet", code="nothing_left")
+        return {"width": plan.width, "height": plan.height, "drawn": self.unfinished.drawn, "label": plan.label,
+                "strokes": [[round(v, 2) for p in s for v in p] for s in plan.strokes]}
+
+    def continue_sheet(self, first: int) -> JobStatus:
+        """Draw the strokes from ``first`` on, the way the profile says now."""
+        with self._device_lock:
+            g = self._ready()
+            if self.drawing:
+                raise _busy()
+            plan = self.unfinished.plan
+            if not plan or not 0 <= first < len(plan.strokes):
+                raise StudioError("there is no unfinished sheet", code="nothing_left")
+            profile = self.profiles.get()
+            gcode = rest_of_sheet(plan.strokes[first:], plan.width, plan.height, profile).gcode
+            return self._start(g, job_part(gcode, g.authorize(gcode), profile), plan.label, plan, first)
+
+    def forget_unfinished(self) -> None:
+        with self._device_lock:
+            if self.drawing:
+                raise _busy()
+            self.unfinished.forget()
 
     def _resume(self) -> None:
         """Draw what is left, the way the profile says now."""

@@ -8,12 +8,14 @@ from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
 from .drawing import pdf_paths
-from .model import Align, Block, DocumentError, Kind, Span
+from .model import Align, Block, DocumentError, Kind, Picture, Span
+from .picture import png
 from .ruling import Grid, Lines, grids
 
 _BULLET = re.compile(r"^\s*([•▪◦‣●○■–—*-])\s+(.*)$")
 _NUMBER = re.compile(r"^\s*(\d{1,3}[.)])\s+(.*)$")
 _TRACE_DPI = 200
+LEAST_PICTURE, MAX_PICTURES = 12.0, 30      # mm; of a page
 _HYPHEN_MARKS = ("\ufffe", "\u00ad", "\u0002")   # pdfium's hyphenated line break, soft hyphen
 
 
@@ -75,12 +77,33 @@ def _page_blocks(page) -> List[Block]:
     tables = grids(lines, width * height)
     text = _page_lines(page, tables)
     tables = [g for g in tables if sum(bool(t.strip()) for t in g.texts.values()) > 1]
-    tops = [page.get_height() - g.ys[0] / k for g in tables]
+    between = sorted([(page.get_height() - g.ys[0] / k, n, g.block()) for n, g in enumerate(tables)]
+                     + _pictures(page, len(tables)), key=lambda found: (-found[0], found[1]))
     blocks: List[Block] = []
-    for n in range(len(tables) + 1):
-        blocks += _reflow([ln for ln in text if sum((ln.top + ln.bottom) / 2 < t for t in tops) == n], text)
-        blocks += [tables[n].block()] if n < len(tables) else []
+    for n in range(len(between) + 1):
+        blocks += _reflow([ln for ln in text if sum((ln.top + ln.bottom) / 2 < found[0] for found in between) == n], text)
+        blocks += [between[n][2]] if n < len(between) else []
     return blocks
+
+
+def _pictures(page, number: int) -> List[Tuple[float, int, Block]]:
+    """The pictures of the page as (top, number, block); not a scan with its text behind it."""
+    import pypdfium2.raw as raw
+    k, whole = 25.4 / 72, page.get_width() * page.get_height()
+    out: List[Tuple[float, int, Block]] = []
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=5):
+        try:
+            left, bottom, right, top = obj.get_pos() if hasattr(obj, "get_pos") else obj.get_bounds()
+            w, h = (right - left) * k, (top - bottom) * k
+            if min(w, h) < LEAST_PICTURE or (right - left) * (top - bottom) > 0.75 * whole or len(out) >= MAX_PICTURES:
+                continue
+            image = obj.get_bitmap(render=True).to_pil().convert("RGB")
+            image.thumbnail((2400, 2400))
+            picture = Picture(f"picture-{number + len(out) + 1}.png", png(image), w)
+            out.append((top, number + len(out), Block(Kind.PICTURE, align=Align.CENTER, picture=picture)))
+        except Exception:       # a damaged picture is reported, the text goes on
+            out.append((0.0, number + len(out), Block(Kind.PICTURE, marker="picture")))
+    return out
 
 
 def _page_lines(page, tables: Sequence[Grid] = ()) -> List[_Line]:

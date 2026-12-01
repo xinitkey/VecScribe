@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
+
+from .formula import Formula
 
 
 class DocumentError(ValueError):
@@ -29,6 +31,7 @@ class Kind(str, Enum):
     CODE = "code"
     RULE = "rule"
     TABLE = "table"
+    PICTURE = "picture"
     BLANK = "blank"
     PAGE_BREAK = "page_break"
 
@@ -41,6 +44,7 @@ class Span:
     wavy: bool = False          # italic in the source
     strike: bool = False
     shift: int = 0
+    math: Optional[Formula] = None      # drawn instead of the text, which says the same in one line
 
     def styled(self, **kw) -> "Span":
         return replace(self, **kw)
@@ -62,6 +66,15 @@ class Cell:
         return "".join(s.text for s in self.spans)
 
 
+@dataclass(frozen=True)
+class Picture:
+    """A photo or a drawing standing in the text."""
+    name: str                           # of its file; the ending tells what it is
+    data: bytes = field(default=b"", repr=False)
+    width: Optional[float] = None       # mm; None: as in the source, or what there is room for
+    options: Tuple[Tuple[str, str], ...] = ()       # how it is drawn: ("mode", "waves"), ...
+
+
 @dataclass
 class Block:
     kind: Kind
@@ -75,6 +88,9 @@ class Block:
     rows: List[List[Optional[Cell]]] = field(default_factory=list)
     header: int = 0                         # rows repeated on the next sheet
     widths: List[Optional[float]] = field(default_factory=list)     # of the columns, mm
+    # picture: its spans are the caption; without one nothing can be drawn and the
+    # marker tells what it was: "picture" or "equation" (of an old editor)
+    picture: Optional[Picture] = None
 
     @property
     def text(self) -> str:

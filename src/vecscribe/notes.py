@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from .document import Block, DocumentError, load_document, parse_text
+from .document import Block, DocumentError, Kind, load_document, parse_text
 from .document.drawing import DrawingOptions, draw_drawing, is_drawing
 from .document.pdf import page_count, trace_page
 from .document.photo import PhotoOptions, draw_photo, is_photo
+from .document.picture import draw_picture
 from .fonts import StrokeFont
 from .geometry import Orientation
 from .layout.notebook import layout_note
@@ -23,14 +24,17 @@ class NoteOptions:
     sheet: SheetSpec
     style: HandStyle
     fonts: Sequence[StrokeFont]
+    technical: Sequence[StrokeFont] = ()                # for drawings in the text
+    pictures: Callable[[str], Optional[bytes]] = lambda name: None      # those a text mentions
 
     @classmethod
     def build(cls, sheet: str, overrides: Optional[Dict[str, Any]], style: Optional[Dict[str, Any]],
-              fonts: Sequence[StrokeFont], profile: MachineProfile) -> "NoteOptions":
+              fonts: Sequence[StrokeFont], profile: MachineProfile, technical: Sequence[StrokeFont] = (),
+              pictures: Callable[[str], Optional[bytes]] = lambda name: None) -> "NoteOptions":
         """Everything outside the plotter's reach is off limits from the start."""
         spec = make_sheet(sheet, overrides or {})
         reach = Orientation(profile, spec.width, spec.height).reach_page
-        return cls(spec.within(reach), make_style(style or {}), fonts)
+        return cls(spec.within(reach), make_style(style or {}), fonts, technical, pictures)
 
 
 @dataclass
@@ -39,6 +43,7 @@ class Note:
     missing: List[str]
     spec: SheetSpec
     scale: Optional[float] = None       # of a drawing: 0.5 is 1:2
+    left_out: Dict[str, int] = field(default_factory=dict)      # what the source has and the sheets have not
 
     @property
     def reach(self) -> Tuple[float, float, float, float]:
@@ -47,8 +52,18 @@ class Note:
 
 
 def note_from_blocks(blocks: Sequence[Block], options: NoteOptions) -> Note:
-    result = layout_note(blocks, options.sheet, options.fonts, options.style)
-    return Note([p.strokes for p in result.pages], result.missing, options.sheet)
+    blocks = [_with_data(b, options) for b in blocks]
+    result = layout_note(blocks, options.sheet, options.fonts, options.style,
+                         lambda p, w, h: draw_picture(p, options.technical or options.fonts, w, h))
+    return Note([p.strokes for p in result.pages], result.missing, options.sheet, left_out=result.left_out)
+
+
+def _with_data(b: Block, options: NoteOptions) -> Block:
+    """The picture a text only mentions."""
+    if not b.picture or b.picture.data:
+        return b
+    data = options.pictures(b.picture.name)
+    return replace(b, picture=replace(b.picture, data=data)) if data else b
 
 
 def note_from_text(text: str, fmt: str, options: NoteOptions) -> Note:
@@ -58,15 +73,15 @@ def note_from_text(text: str, fmt: str, options: NoteOptions) -> Note:
 def note_from_file(data: bytes, filename: str, options: NoteOptions,
                    pages: Optional[Sequence[int]] = None, trace: bool = False,
                    photo: Optional[PhotoOptions] = None,
-                   drawing: Optional[DrawingOptions] = None) -> Note:
-    """trace: copy the look of PDF pages instead of re-writing their text.
+                   drawing: Optional[DrawingOptions] = None, pictures: bool = True) -> Note:
+    """pictures: also those in a document.  trace: copy the look of PDF pages instead of re-writing their text.
     drawing: take the lines of a PDF page as they are (DXF and SVG always are drawings)."""
     if is_drawing(filename, drawing is not None):
         return note_from_drawing(data, filename, drawing or DrawingOptions(), options, (pages or [1])[0])
     if is_photo(filename):
         return note_from_photo(data, photo or PhotoOptions(), options)
     if not trace:
-        return note_from_blocks(load_document(data, filename, pages), options)
+        return note_from_blocks(with_pictures(load_document(data, filename, pages), pictures), options)
     if not filename.lower().endswith(".pdf"):
         raise DocumentError("only PDF pages can be traced")
     note = Note([], [], options.sheet)
@@ -75,6 +90,10 @@ def note_from_file(data: bytes, filename: str, options: NoteOptions,
         strokes, _ = trace_page(data, number, x1 - x0, y1 - y0)
         note.sheets.append([[(x + x0, y + y0) for x, y in s] for s in strokes])
     return note
+
+
+def with_pictures(blocks: Sequence[Block], wanted: bool) -> Sequence[Block]:
+    return blocks if wanted else [b for b in blocks if b.kind is not Kind.PICTURE or b.marker == "equation"]
 
 
 def note_from_photo(data: bytes, photo: PhotoOptions, options: NoteOptions) -> Note:

@@ -228,3 +228,9 @@ dialog .row { margin-top: .7rem; } dialog section > .primary { margin-top: 1rem;
 .toast.bad { background: #a3231b; color: #fff; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+/* ---- a part of the sheet, the rest of a sheet ---- */
+canvas.choosing { cursor: crosshair; touch-action: none; }
+.rest p { margin: 0 0 .5rem; } .rest .row { margin-top: .5rem; align-items: center; } .rest input[type="range"] { width: 100%; }
+#restCount { text-align: center; font-variant-numeric: tabular-nums; }
+#pictureDialog { width: min(40rem, 95vw); padding-bottom: 1.2rem; } #pictureFile { margin-left: auto; }

@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: windows-x64, ext: .exe }
+          - { os: windows-latest, name: windows-x64, ext: .exe, icon: "--icon packaging/vecscribe.ico", info: "--version-file version-app.txt", bridge_info: "--version-file version-bridge.txt" }
           - { os: macos-15, name: macos-arm64, ext: "" }
           - { os: macos-15-intel, name: macos-x64, ext: "" }
           - { os: ubuntu-22.04, name: linux-x64, ext: "" }
@@ -27,17 +27,23 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install . pyinstaller matplotlib
+      - name: Version information of the Windows programs
+        if: runner.os == 'Windows'
+        run: |
+          python packaging/version_info.py version-app.txt "Hand-written notes on a pen plotter"
+          python packaging/version_info.py version-bridge.txt "VecScribe bridge"
       - name: Build the application
         run: >
-          pyinstaller --onefile --name VecScribe --collect-data vecscribe
+          pyinstaller --onefile --name VecScribe ${{ matrix.icon }} ${{ matrix.info }} --collect-data vecscribe
           --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw
           --collect-data ezdxf --collect-all winrt
           --exclude-module matplotlib --exclude-module tkinter packaging/launcher.py
       - name: Build the bridge
-        run: pyinstaller --onefile --name VecScribe-bridge src/vecscribe/bridge.py
+        run: pyinstaller --onefile --name VecScribe-bridge ${{ matrix.icon }} ${{ matrix.bridge_info }} src/vecscribe/bridge.py
       - name: Try them
         run: |
           python packaging/smoke.py "dist/VecScribe${{ matrix.ext }}"
+          if [ "${{ runner.os }}" = Windows ]; then python packaging/icon_check.py dist/VecScribe.exe dist/VecScribe-bridge.exe; fi
           python -c "from matplotlib.figure import Figure; f = Figure((6, 8)); f.text(.2, .8, 'Check', size=40); f.savefig('check.pdf')"
           python packaging/pdf_check.py "dist/VecScribe${{ matrix.ext }}" check.pdf
           "dist/VecScribe-bridge${{ matrix.ext }}" --help
@@ -45,6 +51,7 @@ jobs:
         run: |
           pyinstaller --onefile --name VecScribe-old --distpath old --collect-data vecscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-data ezdxf --collect-all winrt --exclude-module matplotlib --exclude-module tkinter packaging/old_version.py
           python packaging/update_check.py "old/VecScribe-old${{ matrix.ext }}" "dist/VecScribe${{ matrix.ext }}"
+          if [ "${{ runner.os }}" = macOS ]; then python packaging/update_check.py old/VecScribe-old dist/VecScribe VecScribe.app/Contents/MacOS; fi
       - name: Pack
         run: |
           mkdir out
@@ -55,6 +62,13 @@ jobs:
             chmod +x dist/VecScribe dist/VecScribe-bridge
             tar -C dist -czf "out/VecScribe-${{ matrix.name }}.tar.gz" VecScribe VecScribe-bridge
           fi
+      - name: Pack the macOS application
+        if: runner.os == 'macOS'
+        run: |
+          python packaging/mac_app.py dist/VecScribe "out/VecScribe-${{ matrix.name }}.app.zip"
+          mkdir check && ditto -x -k "out/VecScribe-${{ matrix.name }}.app.zip" check
+          codesign --verify --strict check/VecScribe.app
+          test "$(check/VecScribe.app/Contents/MacOS/VecScribe --version)" = "vecscribe $(python -c 'from vecscribe import __version__ as v; print(v)')"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

@@ -2,14 +2,19 @@ Hand-written notes on a Grbl pen plotter.
 
 ![VecScribe while writing](https://raw.githubusercontent.com/xinitkey/VecScribe/main/docs/demo.gif)
 
-**New in 0.3.6**
+**New in 0.3.7**
 
-- **Photos over the whole sheet.** The whole picture, the sheet filled with the edges cut off,
-  or the picture stretched over the sheet.
-- **Changes are seen while a sheet is written.** The page shows the new version and a button
-  goes back to what is being written. Before, the picture stayed as it was.
-- **Lines of a photo are not lost.** Slanted lines could be eaten up from their ends or vanish;
-  tracing them is also several times quicker now.
+- Real formulas: fraction bars, roots, limits, matrices, systems, vectors. Word formulas are read.
+- Pictures between the lines of a text, also those of a Word or PDF file.
+- Photos can be shaded until the dark is really dark.
+- A sheet that was not finished can be gone on with, and a part of a sheet written alone.
+- No two letters are quite alike; letters can be joined.
+- The text is kept by itself, the computer stays awake while a sheet is written, and a notice
+  tells when it is done.
+- The Windows programs carry the logo; macOS has an application.
+
+**0.3.6** put photos over the whole sheet, showed changes while a sheet is written and kept the
+slanted lines of a photo.
 
 **0.3.5** replaced Bad Script by Caveat and keeps points clear of figures.
 
@@ -21,8 +26,8 @@ find this version: download it once, your calibration and settings are taken ove
 | System | File |
 |---|---|
 | Windows 10/11 | `VecScribe-windows-x64.exe` |
-| macOS, Apple silicon | `VecScribe-macos-arm64.tar.gz` |
-| macOS, Intel | `VecScribe-macos-x64.tar.gz` |
+| macOS, Apple silicon | `VecScribe-macos-arm64.app.zip`, for the terminal `VecScribe-macos-arm64.tar.gz` |
+| macOS, Intel | `VecScribe-macos-x64.app.zip`, for the terminal `VecScribe-macos-x64.tar.gz` |
 | Linux x64 (glibc 2.35+) | `VecScribe-linux-x64.tar.gz` |
 | Linux ARM64 | `VecScribe-linux-arm64.tar.gz` |
 | Any, with Python 3.10+ | `pip install` the `.whl` |
@@ -31,7 +36,8 @@ Start the file and the interface opens at `http://localhost:8765`. No plotter? C
 `demo` as the port.
 
 The builds are not signed. On Windows press *More info*, then *Run anyway*. On macOS
-run `xattr -d com.apple.quarantine VecScribe VecScribe-bridge` in the folder first.
+open the application once, then press *Open Anyway* under *Privacy & Security* in the settings
+(for the terminal: `xattr -d com.apple.quarantine VecScribe VecScribe-bridge`).
 
 `VecScribe-bridge` (or `bridge.py`) goes on the computer the plotter is plugged into
 when VecScribe runs on another one. It has no password: listen on a VPN address.

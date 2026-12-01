@@ -67,15 +67,16 @@ def test_markdown_never_hangs_or_crashes_on_noise():
 
 
 @pytest.mark.parametrize("source, text", [
-    (r"\frac{a+b}{2}", "(a+b)/2"), (r"\sqrt{x}", "√x"), (r"\frac{\Delta y}{\Delta x}", "Δ y/Δ x"),
-    (r"a \leq b", "a ≤ b"), (r"\alpha\beta", "αβ"), (r"\unknown x", "unknownx"),
+    (r"\frac{a+b}{2}", "(a + b)/2"), (r"\sqrt{x}", "√x"), (r"\frac{\Delta y}{\Delta x}", "Δy/Δx"),
+    (r"a \leq b", "a ≤ b"), (r"\alpha\beta", "αβ"), (r"\unknown x", r"\unknownx"), ("x_{10}^2", "x_10^2"),
 ])
 def test_math_text(source, text):
-    assert "".join(s.text for s in math_spans(source)) == text.replace("Δ y/Δ x", "Δy/Δx")
+    assert "".join(s.text for s in math_spans(source)) == text
 
 
-def test_math_scripts():
-    assert [(s.text, s.shift) for s in math_spans("x_{10}^2")] == [("x", 0), ("10", -1), ("2", 1)]
+def test_a_lone_script_is_a_small_letter_of_the_text():
+    assert [(s.text, s.shift, s.math) for s in math_spans("^{2}")] == [("2", 1, None)]
+    assert [(s.text, s.shift, s.math) for s in math_spans("_i")] == [("i", -1, None)]
 
 
 def docx(body):

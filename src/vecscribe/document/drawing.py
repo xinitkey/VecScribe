@@ -53,6 +53,8 @@ class DrawingOptions:
             return cls(float(values.get("scale") or 0), int(values.get("rotate") or 0),
                        str(values.get("thick", True)).lower() not in ("false", "0", "no"),
                        str(values.get("lettering") or "technical"))
+        except DocumentError:
+            raise
         except (TypeError, ValueError):
             raise DocumentError("a drawing setting is not a number") from None
 

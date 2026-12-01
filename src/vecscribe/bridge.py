@@ -25,12 +25,16 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
 from collections import deque
-from typing import Callable, Deque, List, Optional
+from contextlib import contextmanager
+from typing import Callable, Deque, Iterator, List, Optional
 
 log = logging.getLogger("bridge")
 
@@ -38,6 +42,57 @@ QUEUE_BYTES = 8192        # what the client may have unacknowledged
 CONTROLLER_BYTES = 120    # what the controller may have unacknowledged
 CLIENT_TIMEOUT = 10.0     # a VecScribe client polls twice a second; silence = gone
 REALTIME = b"?!~\x18"
+
+
+@contextmanager
+def keep_awake() -> Iterator[None]:
+    """The computer does not fall asleep by itself meanwhile: the plotter would stop.
+
+    A closed lid and the Sleep button still win, and where the system offers
+    nothing for this the drawing goes on without it.  VecScribe uses it too; it
+    stands here because this file has to work alone.
+    """
+    if sys.platform == "win32":         # holds for the thread that asks
+        import ctypes
+        continuous, system_required = 0x80000000, 0x1
+        ask = ctypes.windll.kernel32.SetThreadExecutionState
+        ask.argtypes, ask.restype = [ctypes.c_uint], ctypes.c_uint
+        ask(continuous | system_required)
+        try:
+            yield
+        finally:
+            ask(continuous)
+        return
+    helper = _inhibitor()
+    try:
+        yield
+    finally:
+        if helper:
+            try:
+                os.killpg(helper.pid, signal.SIGTERM)
+                helper.wait(5.0)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+
+def _inhibitor() -> "Optional[subprocess.Popen[bytes]]":
+    """A program that keeps a Mac or a Linux computer awake; it ends with this one at the latest."""
+    me = str(os.getpid())
+    command = (["/usr/bin/caffeinate", "-i", "-w", me] if sys.platform == "darwin" else
+               ["systemd-inhibit", "--what=sleep:idle", "--who=VecScribe", "--why=The plotter is writing",
+                "tail", "--pid", me, "-f", "/dev/null"])
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):   # the libraries of the packed program are not for others
+        for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+            before = env.pop(name + "_ORIG", None)
+            env.pop(name, None)
+            if before:
+                env[name] = before
+    try:
+        return subprocess.Popen(command, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
 
 
 class LineRelay:
@@ -233,7 +288,6 @@ class BridgeServer:
             self._serial_loop()
         except Exception:
             log.exception("serial port lost; restart the bridge")
-            import os
             os._exit(1)
 
     def _serve(self, client: socket.socket, peer) -> None:
@@ -251,7 +305,8 @@ class BridgeServer:
             client.settimeout(1.0)
             self.relay.client_connected()
             self._client = client
-            self._read_client(client)
+            with keep_awake():
+                self._read_client(client)
         finally:
             self._client = None
             client.close()

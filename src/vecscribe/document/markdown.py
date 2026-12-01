@@ -1,7 +1,7 @@
 """Markdown subset used in notes -> blocks.
 
 Headings, paragraphs, nested lists, task lists, quotes, fenced code, rules,
-tables; inline bold (drawn underlined), italic (wavy underline), strike, code,
+tables, pictures; inline bold (drawn underlined), italic (wavy underline), strike, code,
 links, ``$math$``, and "-> text <-" / "-> text ->" for centre / right.
 """
 
@@ -12,6 +12,7 @@ from typing import List, Optional
 
 from .mathtext import math_spans
 from .model import Align, Block, Kind, Span, Spans
+from .picture import picture_line
 from .plain import split_alignment
 from .tables import table_at
 
@@ -21,12 +22,15 @@ _FENCE = re.compile(r"^ {0,3}(```+|~~~+)")
 _ITEM = re.compile(r"^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$")
 _TASK = re.compile(r"^\[([ xXхХ])\]\s+(.*)$")
 _QUOTE = re.compile(r"^ {0,3}((?:>\s?)+)(.*)$")
+_DISPLAY = re.compile(r"^\s*\$\$(.*)$")
 _PAGE_BREAK = re.compile(r"^\s*(\\newpage|\\pagebreak|<!--\s*pagebreak\s*-->)\s*$", re.I)
+
+_MAX_FORMULA = 60       # lines
 
 _INLINE = re.compile(
     r"(?P<esc>\\[\\`*_{}\[\]()#+\-.!|>~$])"
     r"|(?P<code>`+)(?P<codetext>.+?)(?P=code)"
-    r"|\$\$?(?P<math>[^$\n]+)\$\$?"
+    r"|(?:(?<!\d)|(?=\$[\^_]))\$\$?(?=[^\s$])(?P<math>[^$\n]*[^\s$])\$\$?(?!\d)"       # "5$ and 10$" is money
     r"|!?\[(?P<link>[^\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+\"[^\"]*\")?\)"
     r"|<(?P<auto>https?://[^>\s]+)>"
     r"|(?P<both>\*\*\*|___)(?=\S)(?P<bothtext>.+?)(?<=\S)(?P=both)"
@@ -112,6 +116,8 @@ class _Parser:
             self._add(Block(Kind.HEADING, parse_inline(heading.group(2)),
                             level=len(heading.group(1)),
                             align=Align.CENTER if len(heading.group(1)) == 1 else Align.LEFT))
+        elif _DISPLAY.match(line) and self._display(line):
+            pass
         elif _RULE.match(line):
             self._add(Block(Kind.RULE))
         elif quote and not split_alignment(line):
@@ -123,6 +129,9 @@ class _Parser:
             self.list_indents = []
             block, self.i = table_at(self.lines, self.i, parse_inline)
             self.blocks.append(block)
+        elif picture_line(line):
+            caption, picture, align = picture_line(line)
+            self._add(Block(Kind.PICTURE, parse_inline(caption), align=Align(align), picture=picture))
         elif line.strip() == "&nbsp;":
             self._add(Block(Kind.BLANK))
         elif split_alignment(line):
@@ -154,7 +163,7 @@ class _Parser:
         # a blank line separates paragraphs; in a notebook the indent does that,
         # so keep the gap only around structure, not between plain paragraphs
         both_text = previous is Kind.PARAGRAPH and not _starts_block(following)
-        if previous is not Kind.BLANK and following and not loose_list and not both_text:
+        if previous is not Kind.BLANK and following and not loose_list and not both_text and following.strip() != "&nbsp;":
             self.blocks.append(Block(Kind.BLANK))
 
     def _code(self, fence: str) -> None:
@@ -164,6 +173,25 @@ class _Parser:
             self.blocks.append(Block(Kind.CODE, [Span(self.lines[self.i])]))
             self.i += 1
         self.i += 1
+
+    def _display(self, line: str) -> bool:
+        """$$...$$ on lines of its own."""
+        parts: List[str] = []
+        for n in range(self.i, min(self.i + _MAX_FORMULA, len(self.lines))):
+            rest = self.lines[n] if n > self.i else _DISPLAY.match(line).group(1)
+            inside, end, after = rest.partition("$$")
+            parts.append(inside)
+            if end:
+                if after.strip() or not "".join(parts).strip():
+                    return False
+                self._flush()
+                self.list_indents = []
+                self.blocks.append(Block(Kind.PARAGRAPH, math_spans(" ".join(parts), True), align=Align.CENTER))
+                self.i = n + 1
+                return True
+            if n > self.i and not rest.strip():
+                return False
+        return False
 
     def _quote(self) -> None:
         self._flush()
@@ -199,7 +227,7 @@ class _Parser:
 
 def _starts_block(line: Optional[str]) -> bool:
     return bool(line) and any(p.match(line) for p in (_HEADING, _RULE, _FENCE, _ITEM, _QUOTE)) \
-        or bool(line and line.strip().startswith(("|", "<!-- table:", "&nbsp;")))
+        or bool(line and line.strip().startswith(("|", "<!-- table:", "&nbsp;", "![")))
 
 
 def parse_markdown(text: str) -> List[Block]:

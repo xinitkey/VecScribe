@@ -124,20 +124,62 @@ async function layout() {
 }
 
 async function layOut(run) {
+  saveDraft();
   const options = noteOptions();
   let note;
   if (state.file) {
     const form = new FormData();
     form.append("file", state.file);
-    form.append("options", JSON.stringify({ ...options, pages: $("pdfPages").value, trace: $("pdfMode").value === "trace", photo: photoOptions(), ...(isDrawing(state.file) ? { drawing: drawingOptions() } : {}) }));
+    form.append("options", JSON.stringify({ ...options, pages: $("pdfPages").value, trace: $("pdfMode").value === "trace", pictures: $("filePictures").checked, photo: photoOptions(), ...(isDrawing(state.file) ? { drawing: drawingOptions() } : {}) }));
     note = await api("POST", "note/file", form);
   } else {
     note = await api("POST", "note", { ...options, text: $("text").value, format: $("format").value });
   }
   if (run !== layoutRun) return;      // something newer is on its way
   state.note = note;
+  dropPart();
   if (state.status.job.running && state.jobNote) state.look = "note";      // who changes something wants to see it
   await showPage(Math.min(state.page, note.sheets.length - 1));
+}
+
+// The text is kept by the program, not by the browser: the page may be opened elsewhere next time.
+const draft = { saved: null, busy: false, failed: false };      // saved: null until the old one is here
+const draftNow = () => JSON.stringify({ text: $("text").value, format: $("format").value });
+
+async function saveDraft() {
+  if (draft.saved === null || draft.busy) return;
+  draft.busy = true;
+  try {
+    for (let now = draftNow(); now !== draft.saved; now = draftNow()) {
+      await api("PUT", "draft", JSON.parse(now));
+      draft.saved = now;
+    }
+    draft.failed = false;
+  } catch (error) {
+    if (!draft.failed) toast(t("draftFailed", { reason: error.message }), true);
+    draft.failed = true;
+  } finally {
+    draft.busy = false;
+  }
+}
+
+async function loadDraft() {
+  const kept = await api("GET", "draft");
+  if (!state.updated && typeof kept.text === "string" && !$("text").value) {
+    $("text").value = kept.text;
+    if (["markdown", "plain"].includes(kept.format)) $("format").value = kept.format;
+    renderTables();
+    renderPictures();
+  }
+  draft.saved = JSON.stringify({ text: kept.text || "", format: kept.format || "markdown" });
+}
+
+// What was typed in the last moment before the page is closed.
+function saveDraftAtTheEnd() {
+  if (draft.saved === null || draftNow() === draft.saved) return;
+  try {
+    fetch("/api/draft", { method: "PUT", body: draftNow(), headers: { "Content-Type": "application/json" }, keepalive: true });
+  } catch (_) { /* longer than a closing page may send; it was saved a moment ago */ }
 }
 
 async function showPage(index) {
@@ -146,7 +188,8 @@ async function showPage(index) {
   drawSheet();
   renderFacts();
   placeNib();
-  const strokes = state.note.sheets[index];
+  renderPart();
+  const strokes = chosenStrokes(state.note.sheets[index]);
   if (!strokes.length) return;
   const note = state.note;
   const program = await api("POST", "program", { strokes, width: note.width, height: note.height });
@@ -198,9 +241,17 @@ function setFile(file) {
   $("editFile").hidden = !file || PHOTO.test(file.name) || isDrawing(file);
   $("photoRow").hidden = !file || !PHOTO.test(file.name);
   $("drawingRow").hidden = !file || !isDrawing(file);
+  renderFileRows();
   $("text").disabled = $("newTable").disabled = !!file;
   if (!file) $("file").value = "";
+  $("picture").disabled = !!file;
   renderTables();
+  renderPictures();
+}
+
+function renderFileRows() {
+  const file = state.file, pdf = file && /\.pdf$/i.test(file.name);
+  $("picturesRow").hidden = !(file && (/\.docx$/i.test(file.name) || pdf && $("pdfMode").value === "text"));
 }
 
 // The file goes to the text field: its words and tables can be edited there.
@@ -208,12 +259,15 @@ async function editFile() {
   const form = new FormData(), book = /\.(xlsx|xlsm|ods|csv|tsv)$/i.test(state.file.name);
   form.append("file", state.file);
   form.append("pages", $("pdfPages").value);
-  const { text, format } = await api("POST", "file/text", form);
+  form.append("pictures", $("filePictures").checked);
+  const { text, format } = await api("POST", "file/text", form), lost = $("leftOut").textContent;
   setFile(null);
   $("text").value = text;
   $("format").value = format;
   renderTables();
+  renderPictures();
   await layout();
+  if (lost) toast(lost, true);
   const [first] = tablesOf(text);
   if (book && first) openTable(first.model, first);
   else $("text").focus();
@@ -261,7 +315,7 @@ async function addFont(file) {
 const PAPER = "#fefefe", INK = "#1b2f86", PENCIL = "#b9c3d6";
 
 function drawSheet() {
-  const note = state.note;
+  const note = state.rest || state.note;
   const canvas = $("canvas");
   const k = Math.max(1, window.devicePixelRatio || 1) * 4.6;     // pixels per millimetre
   canvas.width = Math.round(note.width * k);
@@ -276,10 +330,11 @@ function drawSheet() {
   drawReach(c, note);
   c.lineWidth = 0.4;
   c.lineCap = c.lineJoin = "round";
-  const strokes = note.sheets[state.page];
+  const strokes = state.rest ? state.rest.strokes : note.sheets[state.page];
   $("empty").hidden = strokes.length > 0;
+  if (state.rest) return drawRest(c);
   const job = state.status.job;
-  if (!job.running || state.look === "note" || job.label !== sheetLabel() || state.ink.id !== job.id) return strokeAll(c, strokes, INK);
+  if (!job.running || state.look === "note" || job.label !== sheetLabel() || state.ink.id !== job.id) return drawPart(c, strokes) || strokeAll(c, strokes, INK);
   // while writing: the plan in pencil, what is already on paper in ink
   strokeAll(c, state.ink.strokes.slice(job.drawn), PENCIL);
   strokeAll(c, state.ink.strokes.slice(0, job.drawn), INK);
@@ -315,7 +370,7 @@ async function loadInk(job) {
   if (state.note) drawSheet();
 }
 
-const sheetLabel = () => `sheet ${state.page + 1}`;
+const sheetLabel = () => `sheet ${state.page + 1}${partBox() ? " part" : ""}`;
 
 // Where the pen is on the sheet, from the plotter's own position.
 function placeNib() {
@@ -375,7 +430,10 @@ function renderFacts() {
   renderLook();
   $("missing").hidden = !note.missing.length;
   $("missing").textContent = t("missing", { list: note.missing.slice(0, 30).join(" ") });
-  $("write").textContent = t("writeSheet", { i: state.page + 1 });
+  const lost = Object.entries(note.left_out || {}).map(([what, n]) => t("leftOut." + what, { n }));
+  $("leftOut").hidden = !lost.length;
+  $("leftOut").textContent = lost.join(" ");
+  $("write").textContent = t(partBox() ? "writePart" : "writeSheet", { i: state.page + 1 });
   $("write").disabled = !r || state.status.job.running;
 }
 
@@ -451,6 +509,8 @@ function applyStatus(status) {
   $("parkHint").hidden = !next || next.dataset.ready !== "origin";
   renderJob(status.job, before.job);
   renderFacts();
+  renderRest();
+  renderPart();
   if (status.job.running && status.job.id !== state.ink.id) loadInk(status.job).catch(() => {});
   if (state.note && (status.job.running || before.job.running)) drawSheet();
   placeNib();
@@ -475,16 +535,18 @@ function renderJob(job, before) {
   const values = { sent: job.sent, total: job.total, time: clock(job.elapsed), estimate: clock(job.estimate || 0), error: job.error };
   $("jobText").textContent = job.state === "idle" ? "" : t("job" + job.state[0].toUpperCase() + job.state.slice(1), values);
   if (before && before.running && !job.running) jobEnded(job, values);
+  showJobTitle(job);
 }
 
 function jobEnded(job, values) {
+  jobFinished(job, values, state.prefs.notify);
   if (job.warning) toast(t("penMayBeDown", { why: job.warning }), true);
   if (job.state === "failed") return toast(t("jobFailed", values), true);
   if (job.state !== "done") return;
   if (job.label === "outline") return toast(t("outlineDone"));
   toast(t("jobDone", values));
   const n = state.note ? state.note.sheets.length : 0;
-  if (job.label === sheetLabel() && state.page < n - 1) {
+  if (job.label === sheetLabel() && !partBox() && state.page < n - 1) {
     act(null, () => showPage(state.page + 1));
     toast(t("nextSheetReady", { i: state.page + 2, n }));
   }
@@ -632,8 +694,12 @@ function wireCompose() {
   $("clearFile").addEventListener("click", () => { setFile(null); layoutSoon(0); });
   on("editFile", "click", editFile);
   wireTables();
+  wirePictures();
+  wirePart();
+  wireRest();
+  $("pdfMode").addEventListener("change", renderFileRows);
   $("pdfMode").addEventListener("change", () => { $("editFile").hidden = !state.file || isDrawing(state.file); $("drawingRow").hidden = !state.file || !isDrawing(state.file); });
-  for (const e of [$("format"), $("pdfMode"), $("pdfPages"), ...all("[data-photo], [data-drawing]")]) e.addEventListener("change", () => layoutSoon(0));
+  for (const e of [$("format"), $("pdfMode"), $("pdfPages"), $("filePictures"), ...all("[data-photo], [data-drawing]")]) e.addEventListener("change", () => layoutSoon(0));
   $("sheet").addEventListener("change", applyPreset);
   $("font").addEventListener("change", renderFontTools);
   for (const e of [...all("[data-sheet], [data-style]"), $("sheet"), $("font"), $("fromZero")]) {
@@ -652,6 +718,7 @@ function wireCompose() {
 
 async function quit() {
   if (state.status.connected && !window.confirm(t("quitConfirm"))) return;
+  await saveDraft();
   const { motors_left_on: left } = await api("POST", "quit");
   clearInterval(state.polling);
   $("offText").textContent = t(left ? "motorsLeft" : "offText");
@@ -821,6 +888,9 @@ function setLang(value) {
   if (state.ports.length) renderPorts();
   renderUpdate();
   renderTables();
+  renderPictures();
+  renderPart();
+  renderRest();
   renderCoach(false);
   applyStatus(state.status);
 }
@@ -834,6 +904,7 @@ async function start() {
   state.prefs = await api("GET", "preferences").catch(() => ({}));
   setLang(state.prefs.lang || (/^(ru|uk|be|kk)/.test(navigator.language || "") ? "ru" : "en"));
   $("lang").addEventListener("change", (e) => { setLang(e.target.value); savePreferences(); });
+  wireNotify();
   state.presets = await api("GET", "presets");
   renderSheets();
   if (state.prefs.sheet) $("sheet").value = state.prefs.sheet;
@@ -846,6 +917,8 @@ async function start() {
   await loadProfile();
   await loadPorts();
   state.updated = restoreDraft();
+  await act(null, loadDraft);
+  window.addEventListener("pagehide", saveDraftAtTheEnd);
   $("port").addEventListener("change", () => {
     state.portChosen = true;
     selectPort($("port").value);
