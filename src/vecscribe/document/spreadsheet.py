@@ -258,7 +258,8 @@ def format_number(text: str, fmt: str, since_1904: bool = False) -> str:
     if own_sign:
         value = -value
     least, most = decimals.count("0") + decimals.count("?"), len(decimals)
-    number = str(value.copy_abs().quantize(Decimal(1).scaleb(-most), ROUND_HALF_UP, _EXACT)) if abs(value) < Decimal(10) ** 20 else _general(abs(value))
+    # format "f": str() writes 0.0000001 as 1E-7
+    number = format(value.copy_abs().quantize(Decimal(1).scaleb(-most), ROUND_HALF_UP, _EXACT), "f") if abs(value) < Decimal(10) ** 20 else _general(abs(value))
     whole, _, part = number.partition(".")
     while len(part) > least and part.endswith("0"):
         part = part[:-1]

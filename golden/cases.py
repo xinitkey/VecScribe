@@ -217,7 +217,8 @@ GRAPHS = {
     "grid": "y = x^2 - 2\ngrid = yes", "grid-equal": "y = x\ngrid = yes\nequal = yes\nx: -4..4\ny: -3..3", "decimal-comma": "y = 0,5x + 1,5", "decimal-point": "y = 0.5x + 1.5\nx: -2.5..2.5",
     "russian-names": "y = arctg x\ny = sh x\nx: -3..3", "russian-keyboard": "у = х^2", "constant": "y = 3", "zero": "y = 0", "degree-signs": "y = x² + x⁻¹", "powers": "y = 2^x\ny = x^(1/3)",
     "max-min": "y = max(x; -x)\ny = min(x; 1)", "dotted-styles": "y = x\ny = x+1\ny = x+2\ny = x+3\ny = x+4", "long-label": "y = sin(x)cos(x) + sin(2x)cos(2x) + x/10", "nothing-left": "y = sqrt(x-3)\nx: 0..10",
-    "jump": "y = x/|x|", "large-values": "y = 1000000x", "small-values": "y = x/1000000", "cot": "y = ctg x\nx: 0..2pi", "hyperbola": "y = (x+1)/(x-1)"}
+    "jump": "y = x/|x|", "large-values": "y = 1000000x", "small-values": "y = x/1000000", "cot": "y = ctg x\nx: 0..2pi", "hyperbola": "y = (x+1)/(x-1)",
+    "power-of-power": "y = 2^-x^2\ny = 2^(x/2)^2 - 1\nx: -2..2"}
 
 
 def graph() -> Iterator[Case]:
@@ -404,7 +405,8 @@ WORDS = ("электрификация железнодорожный подъе
          "programming dictionary straightforward rhythm їжак євро соль-бемоль человеконенавистничество").split()
 NUMBERS = [("1234.5", "General"), ("0.1", "General"), ("3", "0.00"), ("1234567.891", "#,##0"), ("-5.5", "#,##0.00"), ("-5.5", "0.0;(0.0)"), ("0", "0;-0;нет"), ("0.256", "0%"), ("0.256", "0.0%"), ("1.5", "0.0##"),
            ("1.23456", "0.0##"), ("5", '0" шт."'), ("7", "000"), ("12", "[$₽-419]#,##0"), ("45000", "dd.mm.yyyy"), ("45000.5", "dd/mm/yy h:mm"), ("0.75", "h:mm:ss"), ("1.5", "[h]:mm"), ("45000", "d mmmm yyyy"),
-           ("45000", "mmm.yy"), ("0.0423611", "mm:ss"), ("1e20", "General"), ("abc", "0.00"), ("-0.001", "0.00"), ("2", "@"), ("0.125", "0.00"), ("0.375", "0.00"), ("2.5", "0"), ("3.5", "0"), ("1e-7", "General"), ("NaN", "0.00"), ("Infinity", "General"), ("1e400", "0"), ("1234567890123456789.1234567891", "0.0000000000")]
+           ("45000", "mmm.yy"), ("0.0423611", "mm:ss"), ("1e20", "General"), ("abc", "0.00"), ("-0.001", "0.00"), ("2", "@"), ("0.125", "0.00"), ("0.375", "0.00"), ("2.5", "0"), ("3.5", "0"), ("1e-7", "General"), ("NaN", "0.00"), ("Infinity", "General"), ("1e400", "0"), ("1234567890123456789.1234567891", "0.0000000000"),
+           ("0.0000001", "0.0000000"), ("1.0E-10", "0.0000000"), ("1e-10", "0.00000000000")]
 EXPRESSIONS = ["2x", "3sin(x)", "x(x+1)", "x^2/4 - 1", "-x^2", "2^-x", "2^x^2", "x²", "x⁻¹", "|x-3|", "||x|-3|", "sin²x", "sin^2 x", "sin 2x", "xsinx", "sin x cos x", "tg x", "ctg(x)", "arctg x", "arcctg x", "sh x", "lg x",
                "ln x", "log2(x)", "log_3 x", "log(2; x)", "root(3; x)", "√x", "e^x", "2πx", "пи x", "0,5x", ".5x", "max(x; 1)", "min(x, 1,5)", "х^2", "1/2x", "floor(x)", "round(x)", "frac(x)", "sign(-x)", "1/x", "0/x",
                "9^9^9^9", "x^(1/3)", "coth x", "sec x", "cbrt(x)", "arcsin(x/5)", "", "x+", "(x", "x)", "foo(x)", "2 3", "x2", "1e5", "root(1;2;3)", "x" * 401, "(" * 60 + "x" + ")" * 60]

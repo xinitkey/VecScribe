@@ -152,6 +152,14 @@ def test_what_is_no_number_stays_as_it_is(value, fmt):
     assert format_number(value, fmt) == value
 
 
+@pytest.mark.parametrize("value, fmt, shown", [
+    ("0.0000001", "0.0000000", "0,0000001"), ("1.0E-10", "0.0000000", "0,0000000"), ("1e-10", "0.00000000000", "0,00000000010"),
+    ("0.00000012", "#,##0.0000000", "0,0000001"), ("-0.0000001", "0.0000000", "-0,0000001"), ("0.000000049", "0.0000000", "0,0000000"),
+    ("1e-9", "0.0%", "0,0%"), ("0.000000001", "0.000000000%", "0,000000100%"), ("1E+2", "0.0", "100,0")])
+def test_small_numbers_are_written_without_an_exponent(value, fmt, shown):
+    assert format_number(value, fmt) == shown
+
+
 def test_many_figures():
     assert format_number("1234567890123456789.1234567891", "0.0000000000") == "1234567890123456789,1234567891"
     assert format_number("99999999999999999999.5", "0." + "0" * 20).startswith("99999999999999999999,5")

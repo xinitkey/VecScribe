@@ -110,6 +110,10 @@ def test_values_where_there_are_none():
     ("sqrt(x)", False, [("√x", False)]), ("abs(x-2)+1", False, [("|x - 2| + 1", False)]), ("-x**2", False, [("-x", False), ("2", True)]),
     ("0.5x", True, [("0,5x", False)]), ("0,5x", False, [("0.5x", False)]), ("2pi*x", False, [("2π·x", False)]), ("log2(x)", False, [("log₂ x", False)]),
     ("|x|-1", False, [("|x| - 1", False)]), ("root(3;x)", False, [("root(3; x)", False)]),
+    # a power of a power: 2^x^2 is 2^(x^2), not 2^x times something
+    ("2^x^2", False, [("2", False), ("x²", True)]), ("e^x^2", False, [("e", False), ("x²", True)]), ("x^2^3", False, [("x", False), ("2³", True)]),
+    ("2^-x^2", False, [("2", False), ("-x²", True)]), ("2^(x+1)^2", False, [("2", False), ("(x+1)²", True)]), ("x^2²", False, [("x", False), ("2²", True)]),
+    ("2^x²", False, [("2", False), ("x²", True)]), ("2^2^x", False, [("2^2", False), ("x", True)]), ("x^2+x^3", False, [("x", False), ("2", True), (" + x", False), ("3", True)]),
 ])
 def test_a_formula_is_written_as_by_hand(text, comma, pieces):
     assert written(text, "x", comma) == pieces

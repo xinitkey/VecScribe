@@ -1,0 +1,43 @@
+{
+ "answer": {
+  "left_out": {},
+  "missing": [],
+  "mode": null,
+  "problems": [],
+  "reach": [
+   0.0,
+   0.0,
+   165.0,
+   205.0
+  ],
+  "scale": null,
+  "sheets": [
+   {
+    "laid_out": {
+     "mm": 628.362,
+     "points": 1332,
+     "strokes": 124
+    },
+    "program": {
+     "bounds": [
+      36.0,
+      10.0,
+      136.0,
+      79.71
+     ],
+     "draw_mm": 627.267,
+     "lines": 1140,
+     "seconds": 150.13,
+     "strokes": 124,
+     "travel_mm": 1296.73
+    }
+   }
+  ]
+ },
+ "case": {
+  "source": {
+   "format": "markdown",
+   "text": "```graph\ny = 2^-x^2\ny = 2^(x/2)^2 - 1\nx: -2..2\n```"
+  }
+ }
+}

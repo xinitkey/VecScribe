@@ -314,12 +314,17 @@ def written(text: str, variable: str, comma: bool) -> List[Tuple[str, bool]]:
         previous, following = found[i - 1] if i else Token("", ""), found[i + 1] if i + 1 < len(found) else Token("", "")
         i += 1
         if token == "^":
-            end = _closing(found, i) if following.text == "(" else i + 1 + (following.text in ("-", "+"))
-            inside = found[i + 1:end] if following.text == "(" else found[i:end]
-            if inside and len(inside) < 7 and all(t.kind == "power" or t.kind in ("number", "name") and t.text not in _ONE
-                                                  or t.text in "+-*/" for t in _squared(inside)):
-                put(plain(_squared(inside)), True)
-                i = end + (following.text == "(")
+            end = _operand(found, i)
+            chained = end < len(found) and (found[end].text == "^" or found[end].kind == "power")     # 2^x^2 is 2^(x^2)
+            while end < len(found) and (found[end].text == "^" or found[end].kind == "power"):
+                end = _operand(found, end + 1) if found[end].text == "^" else end + 1
+            inside = found[i:end] if chained or following.text != "(" else found[i + 1:end - 1]
+            raised = _squared(inside)
+            allowed = "+-*/()" if chained else "+-*/"
+            if inside and len(raised if chained else inside) < 7 and all(t.kind == "power" or t.kind in ("number", "name") and t.text not in _ONE
+                                                                         or t.text in allowed for t in raised):
+                put(plain(raised), True)
+                i = end
             else:
                 put("^")
         elif kind == "power":
@@ -368,6 +373,13 @@ def _sign(token: Token, comma: bool) -> str:
     if token.kind == "number":
         return token.text.replace(".", ",") if comma else token.text.replace(",", ".")
     return {"pi": "π", ",": "; ", ";": "; ", "*": "·"}.get(token.text, token.text)
+
+
+def _operand(found: List[Token], at: int) -> int:
+    """Where the operand of a ^ that begins at ``at`` ends: a bracket, or a token with its sign."""
+    if at < len(found) and found[at].text == "(":
+        return _closing(found, at) + 1
+    return at + 1 + (at < len(found) and found[at].text in ("-", "+"))
 
 
 def _closing(found: List[Token], at: int) -> int:
