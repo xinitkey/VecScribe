@@ -21,3 +21,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest -q --durations=15 -o faulthandler_timeout=300
+      # A report only: since 022e026 photos should come out byte for byte the same on every computer, and the test
+      # above lets them differ a little.  A difference shows here as a failed step, the job stays green.
+      - name: golden files byte for byte (a report)
+        if: always()
+        continue-on-error: true
+        env:
+          PYTHONUTF8: "1"
+        run: python golden/golden.py check
