@@ -423,6 +423,18 @@ def test_numbers_are_not_broken():
     assert len(last) >= 9 and max(last) - min(last) < spec.line_step / 2
 
 
+def test_a_formula_wider_than_its_column_does_not_stop_the_note():
+    """0.3.12 fell over the empty rest of the formula when a word followed it in its cell."""
+    long = "электромагнитный" * 3
+    spec = make_sheet("a5", {})
+    r = layout_note(parse_markdown(pipes([[r"$\frac{abcdefgh}{x}$ слово", long, long]])), spec, FONTS, HandStyle(x_height=3.0))
+    (word,) = [w for w in r.words if w.text == "слово"]
+    (table,) = r.elements
+    assert table.x < word.x < table.x + table.columns[0] and table.y < word.y < table.y + table.height
+    bars = [m for m in r.pages[0].marks if len(m) == 1 and len(m[0]) == 2 and m[0][0][1] == m[0][1][1] and table.x < m[0][0][0] < word.x + 5]
+    assert len(bars) == 1 and bars[0][0][0][1] < word.y, "the fraction is drawn above the word"
+
+
 # ---- the editor of the page ------------------------------------------------------------------------------- #
 def js(code):
     return node(code)

@@ -482,7 +482,8 @@ class NotebookLayout:
                 continue
             head, tail = self._split(word, room - used - gap, force=not line)
             if head:
-                return line + [head], [tail] + words[i + 1:]
+                # a letter or a formula wider than the line is all of its word: nothing of it is left
+                return line + [head], ([tail] if tail else []) + words[i + 1:]
             return line, words[i:]
         return line, []
 
