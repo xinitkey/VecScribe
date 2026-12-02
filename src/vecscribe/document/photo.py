@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from .model import DocumentError
-from .portrait import contours, is_line_art, pen_drawing
+from .portrait import contours, is_line_art, pen_drawing, steady
 
 Stroke = List[Tuple[float, float]]
 
@@ -221,7 +221,8 @@ def _darkness(image, o: PhotoOptions, w: float, h: float) -> np.ndarray:
     small = _resized(image, w, h, SHADE_PX).filter(ImageFilter.GaussianBlur(0.8))
     small = ImageOps.autocontrast(small, cutoff=1)
     d = 1.0 - np.asarray(small, float) / 255.0
-    return np.clip(d, 0.0, 1.0) ** (2.0 ** (-o.dark / 25.0))
+    d = np.clip(d, 0.0, 1.0)
+    return steady(np.power(d, 2.0 ** (-o.dark / 25.0)), 36) if o.dark else d
 
 
 def _sample(d: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -284,7 +285,8 @@ def _hatch(image, o: PhotoOptions, w: float, h: float) -> List[Stroke]:
     step = HATCH_MM[o.detail]
     strokes: List[Stroke] = []
     for angle, offset, level in HATCH_LAYERS:
-        ux, uy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        # exact numbers: cos and sin of the computer would place the rows a hair apart elsewhere
+        ux, uy = {0: (1.0, 0.0), 45: (math.sqrt(0.5), math.sqrt(0.5)), 135: (-math.sqrt(0.5), math.sqrt(0.5))}[angle]
         nx, ny = -uy, ux
         corners = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
         across = [x * nx + y * ny for x, y in corners]
@@ -292,7 +294,8 @@ def _hatch(image, o: PhotoOptions, w: float, h: float) -> List[Stroke]:
         first = math.ceil(min(across) / step - offset)
         for k in range(first, int(max(across) / step - offset) + 1):
             c = (k + offset) * step
-            t = np.arange(min(along), max(along), 0.2)
+            # steps counted, not added up: np.arange with a fractional step is not the same everywhere
+            t = min(along) + 0.2 * np.arange(max(0, math.ceil((max(along) - min(along)) / 0.2)))
             x, y = c * nx + t * ux, c * ny + t * uy
             inside = (x >= 0) & (x <= w) & (y >= 0) & (y <= h)
             ink = inside & (_sample(d, x, y) >= level)
@@ -347,7 +350,8 @@ def _worked_out(image, darker: float, w: float, h: float, pitch: float) -> np.nd
 
 def _tone(light: np.ndarray, darker: float) -> np.ndarray:
     """From 0 (the first row) to 1 (all rows) and beyond."""
-    return ((1 - light ** TONE_POWER) ** (2.0 ** (-darker / 25.0)) - LIGHTEST) / (BLACK - LIGHTEST)
+    p = steady(np.power(np.float64(1) * light, TONE_POWER), 36)       # in doubles
+    return (steady(np.power(1 - p, 2.0 ** (-darker / 25.0)), 36) - LIGHTEST) / (BLACK - LIGHTEST)
 
 
 def _blurred(a: np.ndarray, px: float) -> np.ndarray:
@@ -413,11 +417,11 @@ def _drawn(strokes: List[Stroke], shape: Tuple[int, ...], w: float, h: float, px
 def _shade_rows(tone: np.ndarray, w: float, h: float, pitch: float, angle: float, even: Tuple[float, float],
                 odd: Tuple[float, float], rng) -> List[Stroke]:
     """Rows of one direction, each drawn where it is darker than its threshold."""
-    ux, uy = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    ux, uy = round(math.cos(math.radians(angle)), 12), round(math.sin(math.radians(angle)), 12)     # see steady
     across = [y * ux - x * uy for x in (0, w) for y in (0, h)]
     along = [x * ux + y * uy for x in (0, w) for y in (0, h)]
     k = np.arange(math.ceil(min(across) / pitch), int(max(across) / pitch) + 1)
-    s = np.arange(min(along), max(along), pitch / ROW_PX)
+    s = min(along) + (pitch / ROW_PX) * np.arange(max(0, math.ceil((max(along) - min(along)) / (pitch / ROW_PX))))
     x, y = s * ux - k[:, None] * pitch * uy, s * uy + k[:, None] * pitch * ux
     t = _between(tone, x / w, y / h)
     over = t - _thresholds(k, len(s), even, odd, rng)
@@ -447,10 +451,11 @@ def _thresholds(k: np.ndarray, n: int, even: Tuple[float, float], odd: Tuple[flo
     closing = k[:, None] % 2 == 1
     shift = np.where(closing, half % 2 * 0.5, rng.random(half.shape))
     cuts = np.arange(n // (GAP_ROWS * ROW_PX) + 4) + shift
-    cuts = (cuts + rng.uniform(-0.2, 0.2, cuts.shape)) * np.where(closing, GAP_ROWS, DASH_ROWS) * ROW_PX
+    # not rng.uniform: numpy multiplies and adds it in one step on some processors only
+    cuts = (cuts + (0.4 * rng.random(cuts.shape) - 0.2)) * np.where(closing, GAP_ROWS, DASH_ROWS) * ROW_PX
     dash = np.array([np.searchsorted(c, np.arange(n)) for c in cuts])
     # multiples of these spread evenly: over the dashes of many rows (disturbed, or it is a pattern), of one row
-    stir = np.take_along_axis(rng.uniform(-0.12, 0.12, cuts.shape), dash, 1)
+    stir = np.take_along_axis((0.24 * rng.random(cuts.shape) - 0.12), dash, 1)
     part = np.where(closing, half * 0.7549 + dash * 0.5698 + stir, rng.random(half.shape) + dash * 0.618) % 1
     light = even[0] + (even[1] - even[0]) * (EVEN_ORDER[half % 4] + part) / 4
     return np.where(closing, odd[0] + (odd[1] - odd[0]) * part, np.maximum(light, 0.05))
@@ -484,14 +489,14 @@ def _zigzags(row: np.ndarray, a: np.ndarray, b: np.ndarray, tone: np.ndarray, x:
     r, s = np.repeat(row, 2), np.column_stack((a, b)).ravel()
     wide = tone.shape[1] + 100
     key = r * wide + s
-    order = np.argsort(key)
+    order = np.argsort(key, kind="stable")       # the ends of a stretch of one sample have one key
     reach, found = int(SOLID_LINK * ROW_PX), []
     for down in (1, 2, 3):
         first = np.searchsorted(key[order], key + down * wide - reach)
         count = np.searchsorted(key[order], key + down * wide + reach, "right") - first
         i = np.repeat(np.arange(2 * n), count)
         j = order[np.arange(len(i)) + np.repeat(first - np.cumsum(count) + count, count)]
-        away = np.hypot(down, (s[j] - s[i]) / ROW_PX)
+        away = np.sqrt(down * down + ((s[j] - s[i]) / ROW_PX) ** 2)
         way = np.linspace(0, 1, 33)[:, None]
         dark = tone[r[i] + np.rint(way * down).astype(int), s[i] + np.rint(way * (s[j] - s[i])).astype(int)].min(axis=0)
         good = ((away <= LINK) & (dark > 0.4)) | ((away <= SOLID_LINK) & (dark > SOLID))

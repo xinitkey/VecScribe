@@ -34,22 +34,22 @@
    },
    {
     "laid_out": {
-     "mm": 157.472,
-     "points": 1076,
+     "mm": 157.542,
+     "points": 1088,
      "strokes": 23
     },
     "program": {
      "bounds": [
       25.12,
-      81.5,
-      105.97,
+      81.45,
+      105.95,
       195.59
      ],
-     "draw_mm": 156.575,
-     "lines": 419,
-     "seconds": 32.03,
+     "draw_mm": 156.643,
+     "lines": 418,
+     "seconds": 32.09,
      "strokes": 23,
-     "travel_mm": 452.163
+     "travel_mm": 455.791
     }
    }
   ]

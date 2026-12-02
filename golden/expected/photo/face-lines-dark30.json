@@ -14,22 +14,22 @@
   "sheets": [
    {
     "laid_out": {
-     "mm": 157.276,
-     "points": 73,
+     "mm": 157.283,
+     "points": 74,
      "strokes": 4
     },
     "program": {
      "bounds": [
       64.84,
-      75.22,
+      75.21,
       100.21,
       129.88
      ],
-     "draw_mm": 157.281,
-     "lines": 102,
+     "draw_mm": 157.286,
+     "lines": 103,
      "seconds": 11.16,
      "strokes": 4,
-     "travel_mm": 188.538
+     "travel_mm": 188.392
     }
    }
   ]

@@ -19,6 +19,7 @@ skeleton into clean polylines:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -62,7 +63,7 @@ class Edge:
     @property
     def length(self) -> float:
         d = np.diff(self.pts, axis=0)
-        return float(np.hypot(d[:, 0], d[:, 1]).sum())
+        return float(np.sqrt(d[:, 0] * d[:, 0] + d[:, 1] * d[:, 1]).sum())
 
 
 def skeleton_graph(sk: np.ndarray):
@@ -71,7 +72,8 @@ def skeleton_graph(sk: np.ndarray):
     pix = set(zip(xs.tolist(), ys.tolist()))
     nb = {p: [(p[0] + dx, p[1] + dy) for dy, dx in _N8
               if (p[0] + dx, p[1] + dy) in pix] for p in pix}
-    is_node = {p for p in pix if len(nb[p]) != 2}
+    pix = sorted(pix, key=lambda p: (p[1], p[0]))       # row by row: an order not of Python's hashing
+    is_node = dict.fromkeys(p for p in pix if len(nb[p]) != 2)
 
     node_of: Dict[Tuple[int, int], int] = {}
     node_xy = []
@@ -228,7 +230,7 @@ def _end_dir(pts: np.ndarray, at_start: bool, span: int) -> np.ndarray:
     else:
         p, q = pts[-1], pts[max(0, len(pts) - 1 - span)]
     v = p - q
-    n = np.hypot(*v)
+    n = np.sqrt(v[0] * v[0] + v[1] * v[1])
     return v / n if n > 1e-9 else np.zeros(2)
 
 
@@ -266,7 +268,8 @@ def assemble_strokes(edges: List[Edge], span: int):
                     eu, ev = pool[u], pool[v]
                     if eu[0] == ev[0] and len(edges[eu[0]].pts) < 6:
                         continue
-                    s = float(-(dirs[eu] @ dirs[ev]))  # 1 = straight on
+                    # 1 = straight on; rounded, so that a symmetric fork is a tie
+                    s = -round(float(dirs[eu][0] * dirs[ev][0] + dirs[eu][1] * dirs[ev][1]), 9)
                     if s > score:
                         best, score = (u, v), s
             if best is None:
@@ -310,9 +313,26 @@ def assemble_strokes(edges: List[Edge], span: int):
     for e in all_ends:  # the rest are closed chains through junctions
         if e not in seen:
             pts, pins, last = walk(e)
-            closed = np.hypot(*(pts[0] - pts[-1])) < 1.5
+            closed = math.dist(pts[0], pts[-1]) < 1.5
             strokes.append((pts, pins, closed, False, False))
     return [s for s in strokes if len(s[0]) >= 2]
+
+
+def _kernel(r: int, sigma: float) -> np.ndarray:
+    """Gaussian weights.  Rounded to 2^-40, so that their sum is exact and exp of the computer does not matter."""
+    q = float(1 << 40)
+    k = np.rint(np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2) * q) / q
+    return k / k.sum()
+
+
+def _convolved(ext: np.ndarray, k: np.ndarray) -> np.ndarray:
+    """np.convolve(..., mode="valid") of both columns, in a fixed order: numpy hands it to BLAS, which adds up
+    in an order of its own on every computer."""
+    n = len(ext) - len(k) + 1
+    out = np.zeros((n, 2))
+    for i, v in enumerate(k.tolist()):
+        out += v * ext[i:i + n]
+    return out
 
 
 def _gauss_open(p: np.ndarray, sigma: float) -> np.ndarray:
@@ -323,12 +343,11 @@ def _gauss_open(p: np.ndarray, sigma: float) -> np.ndarray:
     r = int(min(3 * sigma, n - 1))
     if r < 1:
         return p.copy()
-    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
-    k /= k.sum()
+    k = _kernel(r, sigma)
     head = 2 * p[0] - p[1:r + 1][::-1]
     tail = 2 * p[-1] - p[-r - 1:-1][::-1]
     ext = np.vstack([head, p, tail])
-    out = np.stack([np.convolve(ext[:, j], k, mode="valid") for j in (0, 1)], 1)
+    out = _convolved(ext, k)
     out[0], out[-1] = p[0], p[-1]
     return out
 
@@ -339,10 +358,9 @@ def _gauss_closed(p: np.ndarray, sigma: float) -> np.ndarray:
     r = int(min(3 * sigma, n // 2))
     if r < 1:
         return p.copy()
-    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
-    k /= k.sum()
+    k = _kernel(r, sigma)
     ext = np.vstack([q[-r:], q, q[:r]])
-    out = np.stack([np.convolve(ext[:, j], k, mode="valid") for j in (0, 1)], 1)
+    out = _convolved(ext, k)
     return np.vstack([out, out[:1]])
 
 
@@ -362,12 +380,13 @@ def rdp(points: np.ndarray, eps: float) -> np.ndarray:
         return points
     a, b = points[0], points[-1]
     d = b - a
-    n = np.hypot(*d)
+    n = np.sqrt(d[0] * d[0] + d[1] * d[1])
     rel = points - a
     if n == 0:
-        dist = np.hypot(rel[:, 0], rel[:, 1])
+        dist = np.sqrt(rel[:, 0] * rel[:, 0] + rel[:, 1] * rel[:, 1])
     else:
         dist = np.abs(d[0] * rel[:, 1] - d[1] * rel[:, 0]) / n
+    dist = np.rint(dist * 1e6) / 1e6        # the farthest of a symmetric arc is a tie, not a matter of the last bit
     i = int(np.argmax(dist))
     if dist[i] > eps:
         return np.vstack([rdp(points[:i + 1], eps)[:-1], rdp(points[i:], eps)])

@@ -14,8 +14,8 @@
   "sheets": [
    {
     "laid_out": {
-     "mm": 303.105,
-     "points": 554,
+     "mm": 303.097,
+     "points": 552,
      "strokes": 29
     },
     "program": {
@@ -25,11 +25,11 @@
       150.94,
       95.59
      ],
-     "draw_mm": 302.637,
-     "lines": 451,
-     "seconds": 41.1,
+     "draw_mm": 302.632,
+     "lines": 449,
+     "seconds": 41.49,
      "strokes": 29,
-     "travel_mm": 385.249
+     "travel_mm": 411.07
     }
    }
   ]

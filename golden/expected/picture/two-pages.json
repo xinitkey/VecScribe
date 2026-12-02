@@ -34,8 +34,8 @@
    },
    {
     "laid_out": {
-     "mm": 1694.255,
-     "points": 5302,
+     "mm": 1694.265,
+     "points": 5306,
      "strokes": 285
     },
     "program": {
@@ -45,11 +45,11 @@
       154.96,
       176.06
      ],
-     "draw_mm": 1689.137,
-     "lines": 4073,
-     "seconds": 334.52,
+     "draw_mm": 1689.149,
+     "lines": 4077,
+     "seconds": 334.07,
      "strokes": 285,
-     "travel_mm": 1792.464
+     "travel_mm": 1762.959
     }
    }
   ]

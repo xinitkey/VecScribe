@@ -14,8 +14,8 @@
   "sheets": [
    {
     "laid_out": {
-     "mm": 976.33,
-     "points": 938,
+     "mm": 976.353,
+     "points": 943,
      "strokes": 130
     },
     "program": {
@@ -25,17 +25,17 @@
       144.27,
       61.77
      ],
-     "draw_mm": 976.402,
-     "lines": 1471,
-     "seconds": 154.04,
+     "draw_mm": 976.433,
+     "lines": 1476,
+     "seconds": 153.79,
      "strokes": 130,
-     "travel_mm": 488.519
+     "travel_mm": 471.189
     }
    },
    {
     "laid_out": {
-     "mm": 385.268,
-     "points": 902,
+     "mm": 385.19,
+     "points": 903,
      "strokes": 117
     },
     "program": {
@@ -45,11 +45,11 @@
       121.22,
       31.76
      ],
-     "draw_mm": 385.391,
-     "lines": 1383,
+     "draw_mm": 385.28,
+     "lines": 1384,
      "seconds": 122.26,
      "strokes": 117,
-     "travel_mm": 330.215
+     "travel_mm": 330.36
     }
    }
   ]

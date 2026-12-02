@@ -18,18 +18,18 @@
      107.08,
      133.24
     ],
-    "draw_mm": 5532.451,
-    "lines": 2185,
-    "seconds": 493.8,
-    "strokes": 356,
-    "travel_mm": 555.942
+    "draw_mm": 5514.994,
+    "lines": 2131,
+    "seconds": 481.63,
+    "strokes": 343,
+    "travel_mm": 553.449
    }
   ],
   "scale": null,
   "sheets": [
    {
     "laid_out": {
-     "mm": 7220.8,
+     "mm": 7223.4,
      "points": 946,
      "strokes": 473
     },
@@ -40,11 +40,11 @@
       107.08,
       133.24
      ],
-     "draw_mm": 7223.28,
-     "lines": 2743,
-     "seconds": 625.93,
-     "strokes": 446,
-     "travel_mm": 602.513
+     "draw_mm": 7226.035,
+     "lines": 2691,
+     "seconds": 614.36,
+     "strokes": 433,
+     "travel_mm": 599.947
     }
    }
   ]

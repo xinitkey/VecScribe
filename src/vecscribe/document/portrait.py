@@ -27,6 +27,13 @@ STEP, LONGEST = 0.35, 45.0      # mm
 LINK, LINK_DARK = 0.95, 0.30    # mm from one stroke to the next without a lift, where it is at least so dark
 
 
+def steady(a, bits: int):
+    """Rounded to a multiple of 2^-bits.  Powers, exp, sin, cos and arctan2 of numpy are a little different on
+    every computer, and a threshold or the greedy choice of a stroke must not depend on their last bits."""
+    k = float(1 << bits)
+    return np.rint(a * k) / k
+
+
 def is_line_art(image) -> bool:
     """A drawing, a diagram or writing on light paper, unevenly lit perhaps: nearly no tones between."""
     from PIL import Image, ImageFilter
@@ -95,7 +102,7 @@ def _darkness(v: np.ndarray, px: float, darker: float) -> np.ndarray:
     light = 0.7 * even + 0.3 * _equalised(even, 2.0)
     light = light + 1.1 * (calm - _blur(calm, px * 0.7)) + 0.7 * (calm - _blur(calm, px * 2.5))
     dark = np.clip((np.clip(1 - light, 0, 1) - PAPER) / (1 - PAPER), 0, 1)
-    return dark ** (GAMMA * 2.0 ** (-darker / 30)) * TOP
+    return steady(np.power(dark, GAMMA * 2.0 ** (-darker / 30)) * TOP, 20)
 
 
 def _blur(a: np.ndarray, sigma: float) -> np.ndarray:
@@ -155,8 +162,8 @@ def _flow(v: np.ndarray, px: float, reach: float, pull: float) -> np.ndarray:
         yy = yy + share * _blur(gy * gy * weight, px * size)
         xy = xy + share * _blur(gx * gy * weight, px * size)
     t = math.radians(ANGLE)
-    nx, ny = -math.sin(t), math.cos(t)
-    return 0.5 * np.arctan2(2 * (xy + pull * nx * ny), xx + pull * nx * nx - yy - pull * ny * ny) + math.pi / 2
+    nx, ny = -round(math.sin(t), 12), round(math.cos(t), 12)
+    return steady(0.5 * np.arctan2(2 * (xy + pull * nx * ny), xx + pull * nx * nx - yy - pull * ny * ny) + math.pi / 2, 20)
 
 
 # -- lines -------------------------------------------------------------------------------------- #
@@ -169,12 +176,13 @@ def _features(v: np.ndarray, px: float, level: float, least: float) -> List[Stro
     total, count = np.zeros_like(thin), 0
     for side in (1, -1):                # averaged along the flow, so that a line goes on
         y, x = np.mgrid[0:height, 0:width].astype(float)
-        dx, dy = side * np.cos(way), side * np.sin(way)
+        cosine, sine = steady(np.cos(way), 20), steady(np.sin(way), 20)
+        dx, dy = side * cosine, side * sine
         for _ in range(6):
             iy, ix = np.clip(y.astype(int), 0, height - 1), np.clip(x.astype(int), 0, width - 1)
             total += thin[iy, ix]
             count += 1
-            ex, ey = np.cos(way[iy, ix]), np.sin(way[iy, ix])
+            ex, ey = cosine[iy, ix], sine[iy, ix]
             turn = np.where(ex * dx + ey * dy < 0, -1, 1)
             dx, dy = ex * turn, ey * turn
             x, y = x + dx * 1.2, y + dy * 1.2
@@ -212,8 +220,8 @@ def _spots(v: np.ndarray, px: float, pen: float) -> List[Stroke]:
 def _alone(v: np.ndarray, x: int, y: int, radius: float) -> bool:
     """Lighter on nearly all sides: a spot, not a part of a line."""
     turns = np.arange(12) * math.pi / 6
-    iy = np.clip(np.round(y + radius * np.sin(turns)).astype(int), 0, v.shape[0] - 1)
-    ix = np.clip(np.round(x + radius * np.cos(turns)).astype(int), 0, v.shape[1] - 1)
+    iy = np.clip(np.round(y + radius * steady(np.sin(turns), 32)).astype(int), 0, v.shape[0] - 1)
+    ix = np.clip(np.round(x + radius * steady(np.cos(turns), 32)).astype(int), 0, v.shape[1] - 1)
     return int((v[iy, ix] > v[y, x] + 0.09).sum()) >= 10
 
 
@@ -233,7 +241,7 @@ class _Paper:
             s = n / 4
             r = int(math.ceil(2.6 * s))
             y, x = np.mgrid[-r:r + 1, -r:r + 1]
-            g = np.exp(-(x ** 2 + y ** 2) / (2 * s * s))
+            g = steady(np.exp(-(x ** 2 + y ** 2) / (2 * s * s)), 32)
             self._kernels[n] = r, (g / g.sum() * self.pen * self.px).astype(np.float32)
         return self._kernels[n]
 
@@ -258,8 +266,8 @@ class _Paper:
         px, cell, height, width, rim = self.px, 4, self.height, self.width, 0.5 * self.pen
         rows, columns = height // cell, width // cell
         left = memoryview(self.left.reshape(-1))
-        cos = memoryview(np.ascontiguousarray(np.cos(way).astype(np.float32)).reshape(-1))
-        sin = memoryview(np.ascontiguousarray(np.sin(way).astype(np.float32)).reshape(-1))
+        cos = memoryview(np.ascontiguousarray(steady(np.cos(way), 20).astype(np.float32)).reshape(-1))
+        sin = memoryview(np.ascontiguousarray(steady(np.sin(way), 20).astype(np.float32)).reshape(-1))
         free = memoryview(np.ascontiguousarray(bare.astype(np.uint8)).reshape(-1))
 
         def missing(r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
