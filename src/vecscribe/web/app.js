@@ -111,12 +111,13 @@ function layoutSoon(delay = 350) {
   layoutTimer = setTimeout(() => act(null, layout), delay);
 }
 
-async function layout() {
+// settings: only the plotter's settings changed; a sheet being written goes on with them, so it stays in sight
+async function layout({ settings = false } = {}) {
   const run = ++layoutRun;
   // the first drawing takes seconds: the fonts of the system are read for it
   const slow = setTimeout(() => { $("facts").textContent = t("layingOut"); $("download").hidden = true; $("sheetBox").classList.add("pending"); }, 300);
   try {
-    await layOut(run);
+    await layOut(run, settings);
   } finally {
     clearTimeout(slow);
     if (run === layoutRun) $("sheetBox").classList.remove("pending");
@@ -124,7 +125,7 @@ async function layout() {
   }
 }
 
-async function layOut(run) {
+async function layOut(run, settings) {
   saveDraft();
   const options = noteOptions();
   let note, text = null;
@@ -140,7 +141,9 @@ async function layOut(run) {
   if (run !== layoutRun) return;      // something newer is on its way
   Object.assign(state, { note, noteText: text });
   dropPart();
-  if (state.status.job.running && state.jobNote) state.look = "note";      // who changes something wants to see it
+  if (state.status.job.running && state.jobNote && !settings) state.look = "note";      // who changes the text wants to see it
+  // the same strokes with another pen or speed: the rest of the sheet is written with them, it is no other version
+  if (settings && state.jobNote && JSON.stringify(state.jobNote.sheets) === JSON.stringify(note.sheets)) state.jobNote = note;
   await showPage(Math.min(state.page, note.sheets.length - 1));
 }
 
@@ -625,7 +628,7 @@ async function saveProfile(patch) {
   renderProfile();
   toast(t("saved"));
   await refresh();
-  await layout();       // reach, speeds and pen are part of every program
+  await layout({ settings: true });       // reach, speeds and pen are part of every program
 }
 
 function renderProfile() {
@@ -775,17 +778,23 @@ function wirePlotter() {
     await api("POST", "outline", { width: state.note.width, height: state.note.height });
     await refresh();
   });
-  on("lookOther", "click", () => {
-    state.look = state.look === "note" ? "job" : "note";
-    drawSheet();
+  const lookAt = (look) => {
+    state.look = look;
+    if (state.note) drawSheet();
     placeNib();
     renderLook();
-  });
+  };
+  on("lookOther", "click", () => lookAt(state.look === "note" ? "job" : "note"));
   on("write", "click", async () => {
     await api("POST", "draw", { gcode: state.program.gcode, label: sheetLabel(), width: state.note.width, height: state.note.height });
     await refresh();
   });
-  on("pause", "click", async () => { await api("POST", ["paused", "held"].includes(state.status.job.state) ? "job/resume" : "job/pause"); await refresh(); });
+  on("pause", "click", async () => {
+    const resumes = ["paused", "held"].includes(state.status.job.state);
+    await api("POST", resumes ? "job/resume" : "job/pause");
+    if (resumes && state.look === "note") lookAt("job");      // who goes on wants to follow the pen
+    await refresh();
+  });
   on("cancel", "click", async () => { await api("POST", "job/cancel"); await refresh(); });
   for (const b of all("[data-do]")) {
     b.addEventListener("click", () => act(b, async () => {

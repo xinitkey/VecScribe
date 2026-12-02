@@ -378,6 +378,16 @@ def test_bad_sheets_are_refused(bad):
         make_sheet("notebook", bad)
 
 
+@pytest.mark.parametrize("sheet", list(SHEETS))
+def test_settings_of_every_sheet_keep_their_fractions(sheet):
+    """A4, A5 and the spiral notebooks are written with whole numbers; what is set on them must not be cut off."""
+    values = {"width": 150.5, "height": 199.25, "left": 12.5, "right": 7.5, "top": 11.75, "bottom": 9.5, "line_step": 8.5, "cell": 4.5}
+    spec = make_sheet(sheet, {**values, "skip": "2", "mirror": True})
+    assert {name: getattr(spec, name) for name in values} == values
+    assert type(spec.skip) is int and spec.skip == 2 and spec.mirror is True
+    assert make_sheet(sheet, {"left": "12.5"}).left == 12.5
+
+
 def test_bad_styles_are_refused():
     for bad in ({"x_height": 0}, {"slant": 80}, {"jitter": -1}):
         with pytest.raises(SheetError):

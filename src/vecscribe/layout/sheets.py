@@ -125,6 +125,9 @@ SHEETS: Dict[str, SheetSpec] = {s.name: s for s in (
 )}
 
 
+_KINDS = {"float": float, "int": int, "bool": bool, "str": str}
+
+
 def _apply(base: Any, overrides: Dict[str, Any]) -> Any:
     known = {f.name: f for f in dataclasses.fields(base)}
     values = {}
@@ -133,7 +136,8 @@ def _apply(base: Any, overrides: Dict[str, Any]) -> Any:
             raise SheetError(f"unknown setting: {k}")
         if v is None:
             continue
-        kind = type(getattr(base, k))
+        # the kind the field is declared with: a sheet written as width=148 must still take 148.5
+        kind = _KINDS[known[k].type]
         try:
             values[k] = kind(v)
         except (TypeError, ValueError):
