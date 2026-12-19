@@ -110,6 +110,11 @@ print("pdf: read, traced and drawn with", *(f.name for f in (home / "kept" / "li
 run(window, "page.pdf", "--picture", str(home / "window.png"))
 assert min(size(home / "window.png")) >= 600
 print("the window:", *size(home / "window.png"))
+if sys.platform == "win32" and env.pop("ICED_BACKEND", None):
+    # as people start it: it looks for a graphics card itself, and draws without one when there is none
+    run(window, "page.pdf", "--picture", str(home / "own.png"))
+    assert size(home / "own.png") == size(home / "window.png")
+    print("the window with a graphics card of its own choice:", *size(home / "own.png"))
 shutil.copy(home / "window.png", sys.argv[4]) if len(sys.argv) > 4 else None
 shutil.rmtree(home, ignore_errors=True)
 print("smoke test passed")

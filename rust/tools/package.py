@@ -16,6 +16,7 @@ import os
 import platform
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -46,6 +47,28 @@ def pdfium() -> Path:
     return library
 
 
+def imports(library: bytes) -> list[str]:
+    """The DLLs a program or a library of Windows asks for at its start."""
+    pe = struct.unpack_from("<I", library, 0x3C)[0]
+    assert library[:2] == b"MZ" and library[pe:pe + 4] == b"PE\0\0"
+    sections, optional = struct.unpack_from("<H", library, pe + 6)[0], struct.unpack_from("<H", library, pe + 20)[0]
+    wide = struct.unpack_from("<H", library, pe + 24)[0] == 0x20B
+
+    def place(address: int) -> int:
+        for n in range(sections):
+            size, start, raw_size, raw = struct.unpack_from("<IIII", library, pe + 24 + optional + 40 * n + 8)
+            if start <= address < start + max(size, raw_size):
+                return address - start + raw
+        raise ValueError(hex(address))
+    entry = place(struct.unpack_from("<I", library, pe + 24 + (112 if wide else 96) + 8)[0])
+    names = []
+    while (name := struct.unpack_from("<I", library, entry + 12)[0]) != 0:
+        at = place(name)
+        names.append(library[at:library.index(b"\0", at)].decode("ascii"))
+        entry += 20
+    return names
+
+
 def build() -> dict[str, Path]:
     env = {**os.environ, "VECSCRIBE_EMBED_PDFIUM": str(pdfium()), "MACOSX_DEPLOYMENT_TARGET": OLDEST_MACOS}
     stats = PACKAGING / "stats.json"
@@ -55,6 +78,8 @@ def build() -> dict[str, Path]:
     # the messages of a crash name the files of the code: without the folders of whoever builds it
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
     flags = [f"--remap-path-prefix={folder}={name}" for folder, name in ((cargo_home, "cargo"), (ROOT, "vecscribe"))]
+    if SYSTEM == "windows":         # without the runtime of Visual C++, which a computer may not have
+        flags.append("-Ctarget-feature=+crt-static")
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [env.get("CARGO_ENCODED_RUSTFLAGS"), *flags]))
     run("cargo", "build", "--locked", "--profile", "dist", "--bins", "-p", "vecscribe-app", "-p", "vecscribe-cli",
         "-p", "vecscribe-bridge", cwd=ROOT, env=env)
@@ -74,6 +99,11 @@ def build() -> dict[str, Path]:
         # pdfium inside names the folders of whoever built it, on GitHub the same as here
         ours = programs[name].read_bytes().replace(pdfium().read_bytes(), b"")
         assert str(Path.home()).encode() not in ours, f"{name} names the home folder"
+    for name, file in ({**programs, "pdfium": pdfium()} if SYSTEM == "windows" else {}).items():
+        wanted = imports(file.read_bytes())
+        print(f"{name} asks Windows for", *wanted)
+        foreign = [d for d in wanted if d.lower().startswith(("vcruntime", "msvcp", "concrt"))]
+        assert wanted and not foreign, f"{name} needs {foreign}, which Windows does not have by itself"
     return programs
 
 
