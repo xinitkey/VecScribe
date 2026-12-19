@@ -1,0 +1,114 @@
+"""The programs about to be given to people, tried the way people meet them: smoke.py WINDOW CLI BRIDGE
+
+WINDOW and CLI are one program but on Windows, where that of the window has no console. Nothing beside them may be
+needed, so they are copied to an empty folder first; only the standard library of Python is used here.
+"""
+
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+home = Path(tempfile.mkdtemp(prefix="VecScribe проба "))     # spaces and letters, as in the folders of people
+programs = home / "programs"
+programs.mkdir()
+window, cli, bridge = (Path(shutil.copy(Path(a).resolve(), programs)) for a in sys.argv[1:4])
+env = {k: v for k, v in os.environ.items() if not k.startswith("VECSCRIBE_")} | {"VECSCRIBE_HOME": str(home / "kept")}
+
+
+def run(program: Path, *args: str, fails: int = 0) -> str:
+    r = subprocess.run([program, *args], env=env, cwd=home, capture_output=True, stdin=subprocess.DEVNULL,
+                       text=True, encoding="utf-8", errors="replace", timeout=180)
+    assert r.returncode == fails, (program.name, args, r.returncode, r.stdout, r.stderr)
+    return r.stdout + r.stderr
+
+
+def png(width: int, height: int, grey) -> bytes:
+    rows = b"".join(b"\0" + bytes(grey(x, y) for x in range(width)) for y in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def size(picture: Path) -> tuple[int, int]:
+    data = picture.read_bytes()
+    assert data.startswith(b"\x89PNG"), picture
+    return struct.unpack(">II", data[16:24])
+
+
+def pdf() -> bytes:
+    page = b"BT /F1 24 Tf 72 700 Td (The current is proportional) Tj ET 72 600 m 300 600 l S"
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+               b"<</Length %d>>stream\n%s\nendstream" % (len(page), page), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    out, places = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += b"%d 0 obj%s\nendobj\n" % (number, body)
+    start = len(out)
+    out += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in places)
+    return out + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % start
+
+
+DXF = "\n".join(map(str, [0, "SECTION", 2, "ENTITIES", 0, "LINE", 8, 0, 10, 0, 20, 0, 11, 90, 21, 60, 0, "CIRCLE", 8, 0, 10, 45,
+                          20, 30, 40, 20, 0, "TEXT", 8, 0, 10, 5, 20, 50, 40, 5, 1, "M8", 0, "ENDSEC", 0, "EOF", ""]))
+NOTE = """Корень $\\sqrt{\\frac{a}{b}}$
+
+$$\\sum_{i=1}^n i$$
+
+![Тон](tones.png){width=60 mode=hatch}
+
+```qr
+https://example.org
+```
+
+```graph
+y = sin(x)
+```
+"""
+
+version = run(window, "--version").split()
+assert version == run(cli, "--version").split() and version[0] == "vecscribe", version
+print(*version)
+fonts = run(cli, "fonts")
+assert all(name in fonts for name in ("caveat", "propis", "playpen", "yomogi", "klee", "vibes")), fonts
+assert "1.3a" in run(cli, "query", "--port", "demo") and "licence" in run(cli, "licenses").lower()
+assert "--listen" in run(bridge, "--help")
+assert "usage" in run(cli, "--help")
+run(cli, "fonts", "--nonsense", fails=2)
+
+(home / "part.dxf").write_text(DXF, "ascii")
+(home / "plan.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="60mm" viewBox="0 0 90 60">'
+                               '<circle cx="45" cy="30" r="25" fill="none" stroke="black"/></svg>', "utf-8")
+(home / "tones.png").write_bytes(png(300, 200, lambda x, y: y * 255 // 199))
+(home / "Заметка.md").write_text(NOTE, "utf-8")
+(home / "page.pdf").write_bytes(pdf())
+for stem, args in {
+    "note": ["--text", "# Тема\\n\\nПривет, $x^2$ и 漢"],
+    "part": ["part.dxf", "--drawing", "scale=1"],
+    "plan": ["plan.svg", "--drawing", "scale=1"],
+    "Заметка": ["Заметка.md"],
+    "tones": ["tones.png", "--photo", "mode=shade"],
+    "page": ["page.pdf"],
+}.items():
+    said = run(cli, "write", *args, "--dry-run", "--out", "out")
+    code, picture = (home / "out" / f"{stem}-1.{kind}" for kind in ("gcode", "png"))
+    assert code.read_text("ascii").count("\n") > 20 and min(size(picture)) > 500, (stem, said)
+    print(f"{stem}: {said.splitlines()[0]}")
+run(cli, "write", "page.pdf", "--trace", "--dry-run", "--out", "traced")
+run(cli, "write", "page.pdf", "--drawing", "thick=true", "--dry-run", "--out", "drawn")
+print("pdf: read, traced and drawn with", *(f.name for f in (home / "kept" / "lib").glob("*pdfium*")))
+
+# the window, with a file in it; it takes its own picture and closes
+run(window, "page.pdf", "--picture", str(home / "window.png"))
+assert min(size(home / "window.png")) >= 600
+print("the window:", *size(home / "window.png"))
+shutil.copy(home / "window.png", sys.argv[4]) if len(sys.argv) > 4 else None
+shutil.rmtree(home, ignore_errors=True)
+print("smoke test passed")

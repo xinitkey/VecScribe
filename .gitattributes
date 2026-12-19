@@ -1,3 +1,6 @@
 # compared byte for byte
 golden/inputs/** -text
 golden/expected/** -text linguist-generated
+
+# the port to Rust: its files are put into the programs as they are
+rust/** text=auto eol=lf

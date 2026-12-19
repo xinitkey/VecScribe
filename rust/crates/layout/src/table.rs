@@ -1,0 +1,515 @@
+//! Tables on a sheet: columns as wide as they need, rows on the printed grid.
+//!
+//! A table that is too wide gets smaller letters first, then broken words. Rows go on to the next sheet with the header
+//! above them; a row higher than a sheet is continued on the next one.
+
+use std::collections::HashMap;
+
+use vecscribe_geometry::Point;
+use vecscribe_text::model::{Align, Cell, Span, Table};
+
+use crate::notebook::{ElementKind, Frame, NotebookLayout, Word, aligned};
+use crate::python::{ceil, largest, max, min, sum, whole};
+
+const SCALES: [f64; 7] = [1.0, 0.92, 0.85, 0.78, 0.72, 0.66, 0.6];
+/// Heights of small letters on both sides of a cell.
+const PAD: f64 = 0.6;
+/// Of a line's height.
+const BASELINE: f64 = 0.72;
+/// Mm, the narrowest a table is stretched to.
+const LEAST_COLUMN: f64 = 8.0;
+/// Heights of small letters a line needs, from "Й" to "р".
+const TALL: f64 = 2.8;
+
+type Line = Vec<Word>;
+
+/// A width the author asked for; none, or nought, is as wide as the column needs.
+fn asked(width: Option<f64>) -> Option<f64> {
+    width.filter(|&w| w != 0.0)
+}
+
+pub(crate) struct TableLayout {
+    rows: Vec<Vec<Option<Cell>>>,
+    header: usize,
+    align: Align,
+    count: usize,
+    scale: f64,
+    widths: Vec<f64>,
+    pad: f64,
+    step: f64,
+    lines: HashMap<(usize, usize), Vec<Line>>,
+    /// In lines.
+    heights: Vec<usize>,
+    top: f64,
+    /// Rows of this sheet: number, top, bottom.
+    done: Vec<(usize, f64, f64)>,
+}
+
+impl TableLayout {
+    pub(crate) fn new(note: &mut NotebookLayout<'_>, table: &Table, align: Align) -> Self {
+        let count = table.rows.first().map_or(0, Vec::len);
+        let mut widths = table.widths.clone();
+        widths.resize(count, None);
+        let mut layout = Self {
+            rows: table.rows.clone(),
+            header: table.header,
+            align,
+            count,
+            scale: 1.0,
+            widths: Vec::new(),
+            pad: 0.0,
+            step: 0.0,
+            lines: HashMap::new(),
+            heights: Vec::new(),
+            top: 0.0,
+            done: Vec::new(),
+        };
+        (layout.scale, layout.widths) = layout.fit(note, &widths);
+        layout.pad = PAD * note.xh() * layout.scale;
+        layout.step = layout.step_of(note);
+        layout.measure(note);
+        layout.undo_tall_merges(note);
+        // merged cells may reach out of the header
+        let header = layout.header;
+        layout.header = layout.bands().into_iter().find(|&(a, b)| a < header && header <= b).map_or(header, |(_, b)| b);
+        layout
+    }
+
+    // -- columns ----------------------------------------------------------------- //
+    /// The words of every line the author wrote.
+    fn words(note: &mut NotebookLayout<'_>, cell: &Cell, scale: f64) -> Vec<Vec<Word>> {
+        let mut parts: Vec<Vec<Span>> = vec![Vec::new()];
+        for span in &cell.spans {
+            let texts: Vec<&str> = if span.math.is_some() { vec![span.text.as_str()] } else { span.text.split('\n').collect() };
+            for (n, text) in texts.into_iter().enumerate() {
+                if n > 0 {
+                    parts.push(Vec::new());
+                }
+                if !text.is_empty() {
+                    let part = if span.math.is_some() { span.clone() } else { Span { text: text.to_owned(), ..span.clone() } };
+                    parts.last_mut().expect("there is always a part").push(part);
+                }
+            }
+        }
+        parts.iter().map(|p| note.words_of(p, scale)).collect()
+    }
+
+    fn fit(&self, note: &mut NotebookLayout<'_>, asked_widths: &[Option<f64>]) -> (f64, Vec<f64>) {
+        let room = note.right() - note.left();
+        let mut fixed: Vec<Option<f64>> = asked_widths.iter().map(|&w| asked(w)).collect();
+        let total = sum(fixed.iter().filter_map(|&w| asked(w)));
+        let free = (fixed.iter().filter(|w| w.is_none()).count() * 4) as f64 * note.xh();
+        if total != 0.0 && total + free > room {
+            // more than there is: in proportion
+            let share = max(room - free, 0.3 * room);
+            fixed = fixed.iter().map(|&w| w.map(|w| if w != 0.0 { w * share / total } else { w })).collect();
+        }
+        for scale in SCALES {
+            let (natural, least) = self.needs(note, scale);
+            let kept = sum(fixed.iter().zip(&least).map(|(&f, &n)| asked(f).unwrap_or(n)));
+            let wide_enough = fixed.iter().zip(&least).all(|(&f, &n)| asked(f).is_none_or(|f| f >= n - 1e-6));
+            let fits = kept <= room + 1e-6 && wide_enough;
+            if fits || scale == SCALES[SCALES.len() - 1] {
+                return (scale, self.share(note, &fixed, &natural, &least, room));
+            }
+        }
+        unreachable!("the last scale always fits")
+    }
+
+    /// For every column: the width of its longest line, of its longest word.
+    fn needs(&self, note: &mut NotebookLayout<'_>, scale: f64) -> (Vec<f64>, Vec<f64>) {
+        let pad = 2.0 * PAD * note.xh() * scale;
+        let mut natural = vec![3.0 * note.xh() * scale; self.count];
+        let mut least = vec![pad + note.xh() * scale; self.count];
+        let mut wide = Vec::new();
+        for row in &self.rows {
+            for (c, cell) in row.iter().enumerate() {
+                let Some(cell) = cell else { continue };
+                let lines = Self::words(note, cell, scale);
+                let line = largest(lines.iter().map(|ln| note.line_width(ln))).unwrap_or(0.0) + pad;
+                let word = largest(lines.iter().flatten().map(|w| note.width(w))).unwrap_or(0.0) + pad;
+                if cell.across > 1 {
+                    wide.push((c, cell.across, line, word));
+                } else if c < self.count {
+                    (natural[c], least[c]) = (max(natural[c], line), max(least[c], word));
+                }
+            }
+        }
+        // what a merged cell needs beyond its columns
+        for (c, n, line, word) in wide {
+            for (needs, need) in [(&mut natural, line), (&mut least, word)] {
+                let end = (c + n).min(needs.len());
+                let start = c.min(end);
+                let lack = need - sum(needs[start..end].iter().copied());
+                if lack > 0.0 {
+                    for w in &mut needs[start..end] {
+                        *w += lack / n as f64;
+                    }
+                }
+            }
+        }
+        (natural.iter().zip(&least).map(|(&n, &m)| max(n, m)).collect(), least)
+    }
+
+    fn share(&self, note: &NotebookLayout<'_>, fixed: &[Option<f64>], natural: &[f64], least: &[f64], mut room: f64) -> Vec<f64> {
+        let free: Vec<usize> = (0..self.count).filter(|&i| asked(fixed[i]).is_none()).collect();
+        room -= sum(fixed.iter().filter_map(|&w| asked(w)));
+        let mut out: Vec<f64> = fixed.iter().map(|&f| asked(f).unwrap_or(0.0)).collect();
+        let want = sum(free.iter().map(|&i| natural[i]));
+        let need = sum(free.iter().map(|&i| least[i]));
+        for &i in &free {
+            out[i] = if want <= room {
+                natural[i]
+            } else if need >= room {
+                room * natural[i] / want
+            } else {
+                least[i] + (natural[i] - least[i]) * (room - need) / max(want - need, 1e-9)
+            };
+        }
+        let unit = note.sheet.cell;
+        if unit != 0.0 && want <= room {
+            // on the squares, if there is room
+            let rounded: Vec<f64> = free.iter().map(|&i| ceil(out[i] / unit - 1e-6) * unit).collect();
+            if sum(rounded.iter().copied()) <= room {
+                for (&i, w) in free.iter().zip(rounded) {
+                    out[i] = w;
+                }
+            }
+        }
+        out
+    }
+
+    // -- rows -------------------------------------------------------------------- //
+    fn step_of(&self, note: &NotebookLayout<'_>) -> f64 {
+        let sheet = &note.sheet;
+        let need = TALL * note.xh() * self.scale;
+        if self.scale == 1.0 {
+            return sheet.line_step;
+        }
+        if sheet.cell != 0.0 {
+            return min(sheet.line_step, ceil(need / sheet.cell - 1e-6) * sheet.cell);
+        }
+        min(sheet.line_step, max(need, sheet.line_step * self.scale))
+    }
+
+    fn across(&self, c: usize, cell: &Cell) -> f64 {
+        sum(self.widths[c.min(self.count)..(c + cell.across).min(self.count)].iter().copied())
+    }
+
+    fn measure(&mut self, note: &mut NotebookLayout<'_>) {
+        self.lines = HashMap::new();
+        self.heights = vec![1; self.rows.len()];
+        let mut tall = Vec::new();
+        for r in 0..self.rows.len() {
+            for c in 0..self.rows[r].len() {
+                let Some(cell) = self.rows[r][c].clone() else { continue };
+                let width = self.across(c, &cell) - 2.0 * self.pad;
+                let mut lines: Vec<Line> = Vec::new();
+                for words in Self::words(note, &cell, self.scale) {
+                    lines.extend(note.wrap(words, width));
+                }
+                while lines.last().is_some_and(Vec::is_empty) {
+                    lines.pop();
+                }
+                let lines = self.spread(note, lines);
+                let count = lines.len();
+                self.lines.insert((r, c), lines);
+                if cell.down > 1 {
+                    tall.push((r, cell.down, count));
+                } else {
+                    self.heights[r] = self.heights[r].max(count);
+                }
+            }
+        }
+        for (r, n, need) in tall {
+            let end = (r + n).min(self.heights.len());
+            let lack = need as i64 - self.heights[r..end].iter().sum::<usize>() as i64;
+            if lack > 0 && end > 0 {
+                self.heights[end - 1] += lack as usize;
+            }
+        }
+    }
+
+    /// Empty lines around those that hold a high formula.
+    fn spread(&self, note: &NotebookLayout<'_>, lines: Vec<Line>) -> Vec<Line> {
+        let mut out = Vec::new();
+        for line in lines {
+            let (above, below) = note.overhang(&line, self.step);
+            if above + below != 0.0 && above + below - self.slack(note, &line) > 1e-6 {
+                let before = ceil(above / self.step - 1e-6).max(0.0) as usize;
+                let after = ceil(below / self.step - 1e-6).max(0.0) as usize;
+                out.extend(std::iter::repeat_with(Vec::new).take(before));
+                out.push(line);
+                out.extend(std::iter::repeat_with(Vec::new).take(after));
+            } else {
+                out.push(line);
+            }
+        }
+        out
+    }
+
+    /// How far a line with a formula may be moved up or down within its height, mm.
+    fn slack(&self, note: &NotebookLayout<'_>, line: &[Word]) -> f64 {
+        let (up, down) = note.reach(line);
+        max(0.0, self.step - up - down)
+    }
+
+    /// A fraction that hangs a little too low stands higher instead of taking another line.
+    fn lift(&self, note: &NotebookLayout<'_>, line: &[Word]) -> f64 {
+        let (above, below) = note.overhang(line, self.step);
+        if below != 0.0 && above == 0.0 && below <= self.slack(note, line) { below } else { 0.0 }
+    }
+
+    /// Rows that merged cells tie together.
+    fn bands(&self) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut r = 0;
+        while r < self.rows.len() {
+            let mut end = r + 1;
+            let mut k = r;
+            while k < end {
+                let reach = self.rows.get(k).into_iter().flatten().flatten().map(|cell| k + cell.down);
+                end = reach.fold(end, usize::max);
+                k += 1;
+            }
+            let end = end.min(self.rows.len()).max(r + 1);
+            out.push((r, end));
+            r = end;
+        }
+        out
+    }
+
+    /// Rows tied together that are higher than a sheet cannot stay together.
+    fn undo_tall_merges(&mut self, note: &mut NotebookLayout<'_>) {
+        for (a, b) in self.bands() {
+            let height: usize = self.heights[a..b.min(self.heights.len())].iter().sum();
+            if b - a > 1 && height as i64 > self.page_lines(note) {
+                for r in a..b.min(self.rows.len()) {
+                    let tall: Vec<(usize, Cell)> = self.rows[r]
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(c, cell)| cell.clone().filter(|cell| cell.down > 1).map(|cell| (c, cell)))
+                        .collect();
+                    for (c, cell) in tall {
+                        for i in 0..cell.down {
+                            for j in 0..cell.across {
+                                let Some(place) = self.rows.get_mut(r + i).and_then(|row| row.get_mut(c + j)) else {
+                                    continue;
+                                };
+                                *place = if i > 0 {
+                                    Some(Cell::default())
+                                } else if j > 0 {
+                                    None
+                                } else {
+                                    Some(Cell { down: 1, ..cell.clone() })
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.measure(note);
+    }
+
+    fn page_lines(&self, note: &NotebookLayout<'_>) -> i64 {
+        whole((note.bottom() - note.snap(note.sheet.top_edge()) + 1e-6) / self.step).max(1)
+    }
+
+    // -- drawing --------------------------------------------------------------------- //
+    pub(crate) fn draw(mut self, note: &mut NotebookLayout<'_>) {
+        self.top = self.start(note);
+        self.done = Vec::new();
+        let header = self.header_height(note);
+        for (a, b) in self.bands() {
+            let height: usize = self.heights[a..b].iter().sum();
+            let fits = height as i64 <= self.page_lines(note) - if a >= self.header { header as i64 } else { 0 };
+            if b - a == 1 && !fits {
+                self.draw_in_pieces(note, a);
+                continue;
+            }
+            if height as i64 > self.room(note) && self.started(note) {
+                self.turn(note, a >= self.header && fits);
+            }
+            for r in a..b {
+                self.draw_row(note, r, 0, self.heights[r]);
+            }
+            // cells that reach over several rows, once all of them have a place
+            self.draw_tall(note, a, b);
+        }
+        self.rules(note);
+        note.y = note.snap(self.top + 0.7 * note.sheet.line_step) - note.sheet.line_step;
+        note.hang = 0.0;
+    }
+
+    fn started(&self, note: &NotebookLayout<'_>) -> bool {
+        !self.done.is_empty() || !note.page_is_fresh() || note.top_edge() > note.sheet.top_edge()
+    }
+
+    fn start(&self, note: &NotebookLayout<'_>) -> f64 {
+        let fresh = note.page_is_fresh();
+        note.snap(if fresh { note.top_edge() } else { note.y + 0.45 * note.sheet.line_step })
+    }
+
+    /// Lines left on this sheet.
+    fn room(&self, note: &NotebookLayout<'_>) -> i64 {
+        whole((note.bottom() - self.top + 1e-6) / self.step).max(0)
+    }
+
+    /// Repeated on the next sheets unless it takes too much of them.
+    fn header_height(&self, note: &NotebookLayout<'_>) -> usize {
+        let height: usize = self.heights[..self.header.min(self.heights.len())].iter().sum();
+        if height as f64 <= self.page_lines(note) as f64 / 3.0 { height } else { 0 }
+    }
+
+    fn turn(&mut self, note: &mut NotebookLayout<'_>, header: bool) {
+        self.rules(note);
+        note.new_page();
+        self.top = self.start(note);
+        if header && self.header_height(note) != 0 {
+            for r in 0..self.header {
+                self.draw_row(note, r, 0, self.heights[r]);
+            }
+            self.draw_tall(note, 0, self.header);
+        }
+    }
+
+    /// One row higher than a sheet.
+    fn draw_in_pieces(&mut self, note: &mut NotebookLayout<'_>, r: usize) {
+        let mut begun = 0;
+        while begun < self.heights[r] {
+            if self.room(note) < 2.min(self.heights[r] - begun) as i64 && self.started(note) {
+                self.turn(note, r >= self.header);
+            }
+            let n = (self.room(note).min((self.heights[r] - begun) as i64)).max(1) as usize;
+            self.draw_row(note, r, begun, n);
+            begun += n;
+            if begun < self.heights[r] {
+                self.turn(note, r >= self.header);
+            }
+        }
+    }
+
+    /// n lines of row r, from line `begun` on.
+    fn draw_row(&mut self, note: &mut NotebookLayout<'_>, r: usize, begun: usize, n: usize) {
+        for c in 0..self.rows[r].len() {
+            if let Some(cell) = &self.rows[r][c]
+                && cell.down == 1
+            {
+                let lines = self.lines.get(&(r, c)).map_or(&[][..], Vec::as_slice);
+                let part = &lines[begun.min(lines.len())..(begun + n).min(lines.len())];
+                self.write(note, part, c, cell, self.top);
+            }
+        }
+        let bottom = self.top + n as f64 * self.step;
+        self.done.push((r, self.top, bottom));
+        self.top = bottom;
+    }
+
+    fn draw_tall(&self, note: &mut NotebookLayout<'_>, a: usize, b: usize) {
+        let places: HashMap<usize, (f64, f64)> = self.done.iter().map(|&(r, top, bottom)| (r, (top, bottom))).collect();
+        for r in a..b {
+            for (c, cell) in self.rows[r].iter().enumerate() {
+                let Some(cell) = cell.as_ref().filter(|cell| cell.down > 1) else { continue };
+                let (Some(first), Some(last)) = (places.get(&r), places.get(&(r + cell.down - 1))) else { continue };
+                let lines = self.lines.get(&(r, c)).map_or(&[][..], Vec::as_slice);
+                let height = last.1 - first.0;
+                let mut above = (height - lines.len() as f64 * self.step) / 2.0;
+                let unit = note.sheet.cell;
+                if unit != 0.0 {
+                    // still on a printed line
+                    above = (above / unit + 1e-6).floor() * unit;
+                }
+                self.write(note, lines, c, cell, first.0 + max(0.0, above));
+            }
+        }
+    }
+
+    /// The left edge; the margins may be others on the next sheet.
+    fn x(&self, note: &NotebookLayout<'_>) -> f64 {
+        let slack = max(0.0, note.right() - note.left() - sum(self.widths.iter().copied()));
+        note.left() + aligned(self.align, slack)
+    }
+
+    fn write(&self, note: &mut NotebookLayout<'_>, lines: &[Line], c: usize, cell: &Cell, top: f64) {
+        let x0 = self.x(note) + sum(self.widths[..c.min(self.count)].iter().copied()) + self.pad;
+        let room = self.across(c, cell) - 2.0 * self.pad;
+        for (n, line) in lines.iter().enumerate() {
+            let slack = max(0.0, room - note.line_width(line));
+            let x = x0 + aligned(cell.align, slack);
+            note.y = top + (n as f64 + BASELINE) * self.step - self.lift(note, line);
+            note.write_line(line, x);
+        }
+    }
+
+    // -- ruled lines ---------------------------------------------------------------------- //
+    /// Every line once, as long as it goes.
+    fn rules(&mut self, note: &mut NotebookLayout<'_>) {
+        if self.done.is_empty() {
+            return;
+        }
+        let owner = self.owners();
+        let mut xs = vec![self.x(note)];
+        for w in &self.widths {
+            xs.push(xs[xs.len() - 1] + w);
+        }
+        let ys: Vec<f64> = std::iter::once(self.done[0].1).chain(self.done.iter().map(|d| d.2)).collect();
+        let numbers: Vec<usize> = self.done.iter().map(|d| d.0).collect();
+        for (k, &y) in ys.iter().enumerate() {
+            let above = k.checked_sub(1).map(|i| numbers[i]);
+            let below = numbers.get(k).copied();
+            let drawn: Vec<bool> = match (above, below) {
+                (Some(above), Some(below)) if above == below => vec![false; self.count],
+                (Some(above), Some(below)) => (0..self.count).map(|c| owner.get(&(above, c)) != owner.get(&(below, c))).collect(),
+                _ => vec![true; self.count],
+            };
+            for (i, j) in runs(&drawn) {
+                note.line(&[Point::new(xs[i], y), Point::new(xs[j], y)]);
+            }
+        }
+        let (width, height) = (xs[xs.len() - 1] - xs[0], ys[ys.len() - 1] - ys[0]);
+        let frame = Frame { x: xs[0], y: ys[0], width, height };
+        let least = min(LEAST_COLUMN * self.count as f64, width);
+        note.element(ElementKind::Table, frame, self.align, least, height, self.widths.clone(), None, 1.0);
+        for (c, &x) in xs.iter().enumerate() {
+            let drawn: Vec<bool> =
+                numbers.iter().map(|&r| c == 0 || c == self.count || owner.get(&(r, c - 1)) != owner.get(&(r, c))).collect();
+            for (i, j) in runs(&drawn) {
+                note.line(&[Point::new(x, ys[i]), Point::new(x, ys[j])]);
+            }
+        }
+        self.done = Vec::new();
+    }
+
+    fn owners(&self) -> HashMap<(usize, usize), (usize, usize)> {
+        let mut out = HashMap::new();
+        for (r, row) in self.rows.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                if let Some(cell) = cell {
+                    for i in 0..cell.down {
+                        for j in 0..cell.across {
+                            out.insert((r + i, c + j), (r, c));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+fn runs(flags: &[bool]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, &flag) in flags.iter().chain(std::iter::once(&false)).enumerate() {
+        match (flag, start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                out.push((s, i));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}

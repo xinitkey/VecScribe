@@ -1,0 +1,21 @@
+[package]
+name = "vecscribe-bridge"
+description = "The buffering serial-to-TCP bridge of VecScribe for a plotter reached over a network: bridge.py as one program, without Python or pyserial."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vecscribe-bridge"
+path = "src/main.rs"
+
+[dependencies]
+vecscribe-device = { path = "../device" }
+
+[build-dependencies]
+vecscribe-resources = { path = "../resources" }
+
+[lints]
+workspace = true

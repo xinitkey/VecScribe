@@ -1,0 +1,11 @@
+[package]
+name = "vecscribe-resources"
+description = "For build scripts: the icon, the version and the manifest of the Windows programs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

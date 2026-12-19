@@ -1,0 +1,18 @@
+[package]
+name = "vecscribe-fonts"
+description = "Letters as pen strokes: font files, the fonts there are, and shapes ready to be laid out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ab_glyph_rasterizer = "0.1"
+serde_json.workspace = true
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-imaging = { path = "../imaging" }
+
+[lints]
+workspace = true

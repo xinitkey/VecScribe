@@ -1,0 +1,23 @@
+[package]
+name = "vecscribe-notes"
+description = "Note sources made into laid-out sheets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+vecscribe-drawings = { path = "../drawings" }
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-layout = { path = "../layout" }
+vecscribe-machine = { path = "../machine" }
+vecscribe-parts = { path = "../parts" }
+vecscribe-photos = { path = "../photos" }
+vecscribe-pictures = { path = "../pictures" }
+vecscribe-text = { path = "../text" }
+
+[lints]
+workspace = true

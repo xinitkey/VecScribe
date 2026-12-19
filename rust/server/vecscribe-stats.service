@@ -1,0 +1,45 @@
+[Unit]
+Description=Counters of the voluntary statistics of VecScribe
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /opt/vecscribe-stats/vecscribe_stats.py serve --data ${STATE_DIRECTORY}/stats.sqlite3 --port 8787
+Restart=on-failure
+RestartSec=5
+
+# a user of its own that exists only while this runs, and a folder only it and root can read
+DynamicUser=yes
+StateDirectory=vecscribe-stats
+StateDirectoryMode=0700
+UMask=0077
+
+# it talks to this computer alone and needs nothing else of it
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+MemoryMax=128M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

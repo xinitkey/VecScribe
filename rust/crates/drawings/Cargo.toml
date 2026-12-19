@@ -1,0 +1,23 @@
+[package]
+name = "vecscribe-drawings"
+description = "Engineering drawings (DXF, vector PDF, SVG) as pen strokes true to scale, as VecScribe for Python draws them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+png = "0.18"
+roxmltree = { version = "0.20", default-features = false, features = ["std"] }
+serde_json.workspace = true
+vecscribe-dxf = { path = "../dxf" }
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-imaging = { path = "../imaging" }
+vecscribe-pdfium = { path = "../pdfium" }
+vecscribe-pictures = { path = "../pictures" }
+vecscribe-text = { path = "../text" }
+
+[lints]
+workspace = true

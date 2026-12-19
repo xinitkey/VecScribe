@@ -1,0 +1,17 @@
+[package]
+name = "vecscribe-imaging"
+description = "Grey pictures of 8 bits and what Pillow does to them, to the last bit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vecscribe-geometry = { path = "../geometry" }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
