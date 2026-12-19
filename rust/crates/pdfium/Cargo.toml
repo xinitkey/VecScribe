@@ -1,0 +1,18 @@
+[package]
+name = "vecscribe-pdfium"
+description = "The few calls of the pdfium library VecScribe makes, through the library pypdfium2 ships."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libloading = "0.8"
+
+# the calls into the library are unsafe: only here, and only in `ffi`
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -1,0 +1,19 @@
+[package]
+name = "vecscribe-pictures"
+description = "Pictures written in a note: graphs of functions, and the lettering of drawings."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-machine = { path = "../machine" }
+vecscribe-parts = { path = "../parts" }
+vecscribe-text = { path = "../text" }
+
+[lints]
+workspace = true

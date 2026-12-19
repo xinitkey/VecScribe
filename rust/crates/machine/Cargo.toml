@@ -1,0 +1,18 @@
+[package]
+name = "vecscribe-machine"
+description = "From strokes on a sheet to a checked program for the plotter."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+vecscribe-geometry = { path = "../geometry" }
+
+[dev-dependencies]
+vecscribe-parts = { path = "../parts" }
+
+[lints]
+workspace = true

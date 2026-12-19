@@ -1,0 +1,24 @@
+[package]
+name = "vecscribe-photos"
+description = "Photos drawn with a pen: traced, waved, hatched and shaded, as VecScribe for Python draws them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gif = { version = "0.14.2", default-features = false, features = ["std"] }
+image-webp = { version = "0.2.5", default-features = false }
+png = "0.18"
+serde_json.workspace = true
+tiff = { version = "0.11.3", default-features = false, features = ["deflate", "lzw"] }
+turbojpeg = { version = "1.5.1", default-features = false, features = ["cmake"] }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-imaging = { path = "../imaging" }
+vecscribe-parts = { path = "../parts" }
+
+[dev-dependencies]
+
+[lints]
+workspace = true

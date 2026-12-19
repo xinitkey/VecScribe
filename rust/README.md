@@ -1,0 +1,17 @@
+# VecScribe in Rust
+
+The same program as in the folder above, written anew: one file, no Python, a window of its own instead of a page in the browser. It is being tried out and is not released yet.
+
+```sh
+cargo run --release -p vecscribe-app                 # the window
+cargo run --release -p vecscribe-cli -- write --help # the command line
+python tools/dump_strokes.py .. target/strokes       # once, for the tests: needs the Python version, `pip install ..`
+cargo test --workspace --release                     # checks itself against ../golden
+```
+
+- `crates/app` is the window, `crates/cli` the command line, `crates/bridge` the program beside a plotter on another computer; the other crates are the parts they share.
+- What is laid out must be the same as in the Python version, stroke for stroke: the tests read `../golden`. For PDF files they need pdfium, whose path goes into `VECSCRIBE_PDFIUM`; the library in the Python package `pypdfium2` will do.
+- `tools/package.py` builds the programs as they are given to people. Only these ask about voluntary statistics, see `packaging/legal` and `server`. If you build your own, remove `packaging/stats.json` or write your own server and name there.
+- The folder `tools` also has the scripts that compared both versions on random input.
+
+MIT licence, as the Python version; the licences of everything inside are in `packaging/THIRD-PARTY-LICENSES.txt`.

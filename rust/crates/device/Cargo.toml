@@ -1,0 +1,19 @@
+[package]
+name = "vecscribe-device"
+description = "The plotter's side of VecScribe: Grbl as a simulated board, its protocol, the rules of safety and the job."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+parking_lot = "0.12"
+serde_json.workspace = true
+serial2 = "0.2.39"
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-machine = { path = "../machine" }
+vecscribe-text = { path = "../text" }
+
+[lints]
+workspace = true

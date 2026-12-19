@@ -1,0 +1,74 @@
+# Builds and tries the programs of the port to Rust for every system and keeps them with the run; nothing is released.
+name: rust
+on:
+  push:
+    branches: [rust]
+    paths: ["rust/**", "golden/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  # with the version the golden files come from
+  PYPDFIUM2: "5.15.2"
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-15, name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install "pypdfium2==$PYPDFIUM2" ..
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      # libjpeg-turbo is built with cmake; nasm makes it fast on x86
+      - if: runner.os == 'Windows'
+        run: choco install nasm --no-progress && echo "C:\Program Files\NASM" >> "$GITHUB_PATH"
+      - if: matrix.name == 'macos-x64'
+        run: brew install nasm
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm cmake pkg-config xvfb xauth libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+      - name: Lint
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # the tests hold the strokes against those the Python version lays out on the same system
+      - name: Strokes of the Python version
+        env:
+          PYTHONUTF8: "1"
+        run: python tools/dump_strokes.py .. target/strokes
+      - name: Test
+        run: |
+          export VECSCRIBE_PDFIUM=$(python -c "import pathlib, pypdfium2_raw as r; print(next(p for p in pathlib.Path(r.__file__).parent.iterdir() if p.suffix in ('.dll', '.dylib', '.so')))")
+          cargo test --locked --workspace --release
+      - name: The server of the statistics
+        run: python -m unittest
+        working-directory: rust/server
+      # the window is drawn by the processor: the machines have no graphics card
+      - name: Build, try and pack
+        env:
+          ICED_BACKEND: tiny-skia
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/package.py out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: rust/out/*
+          if-no-files-found: error
+          retention-days: 14

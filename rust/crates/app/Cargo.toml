@@ -1,0 +1,36 @@
+[package]
+name = "vecscribe-app"
+description = "The window of VecScribe: a note written in and laid out on its sheet, as the page of the Python version shows it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vecscribe"
+path = "src/main.rs"
+
+[dependencies]
+iced = { version = "0.14", features = ["canvas", "advanced", "smol"] }
+png = "0.18"
+serde_json.workspace = true
+smol = "2"
+vecscribe-cli = { path = "../cli" }
+vecscribe-device = { path = "../device" }
+vecscribe-drawings = { path = "../drawings" }
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-layout = { path = "../layout" }
+vecscribe-machine = { path = "../machine" }
+vecscribe-notes = { path = "../notes" }
+vecscribe-pdfium = { path = "../pdfium" }
+vecscribe-photos = { path = "../photos" }
+vecscribe-store = { path = "../store" }
+vecscribe-text = { path = "../text" }
+
+[build-dependencies]
+vecscribe-resources = { path = "../resources" }
+
+[lints]
+workspace = true

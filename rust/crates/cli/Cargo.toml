@@ -1,0 +1,38 @@
+[package]
+name = "vecscribe-cli"
+description = "The command line of VecScribe (`cli.py`): write a note, or its G-code and a picture, ask the plotter, change the profile, add a font."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "vecscribe-cli"
+path = "src/main.rs"
+
+[dependencies]
+# Ctrl+C lifts the pen instead of leaving it on the paper; both are in the cache already (smol needs them)
+async-signal = "0.2"
+png = "0.18"
+serde_json.workspace = true
+smol = "2"
+vecscribe-device = { path = "../device" }
+vecscribe-drawings = { path = "../drawings" }
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-layout = { path = "../layout" }
+vecscribe-machine = { path = "../machine" }
+vecscribe-notes = { path = "../notes" }
+vecscribe-pdfium = { path = "../pdfium" }
+vecscribe-photos = { path = "../photos" }
+vecscribe-text = { path = "../text" }
+
+[build-dependencies]
+vecscribe-resources = { path = "../resources" }
+
+[lints]
+workspace = true
