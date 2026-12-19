@@ -276,7 +276,11 @@ mod tests {
         assert_eq!(sum([f64::INFINITY, 1.0]), f64::INFINITY);
         // an angle whose sine __sincos_stret gives one unit too large
         let angle = f64::from_bits(0xbf97_fea4_c65a_c22c);
-        assert_eq!(cos_sin(angle), (f64::from_bits(0x3fef_fdc0_47d7_6970), f64::from_bits(0xbf97_fe14_dfc6_57b9)));
+        assert_eq!(cos_sin(angle), (std::hint::black_box(angle).cos(), std::hint::black_box(angle).sin()));
+        if cfg!(target_os = "macos") {
+            // other systems have libraries of their own, and Python there answers as they do
+            assert_eq!(cos_sin(angle), (f64::from_bits(0x3fef_fdc0_47d7_6970), f64::from_bits(0xbf97_fe14_dfc6_57b9)));
+        }
         assert_eq!(whole(-0.5), 0);
         assert_eq!(whole(2.9), 2);
         assert_eq!((modulo(7.5, 2.0), modulo(-7.5, 2.0), modulo(7.5, -2.0)), (1.5, 0.5, -0.5));

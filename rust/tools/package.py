@@ -71,7 +71,9 @@ def build() -> dict[str, Path]:
             run("strip", programs[name])
         if SYSTEM == "macos":
             run("codesign", "--force", "--sign", "-", programs[name])
-        assert str(Path.home()).encode() not in programs[name].read_bytes(), f"{name} names the home folder"
+        # pdfium inside names the folders of whoever built it, on GitHub the same as here
+        ours = programs[name].read_bytes().replace(pdfium().read_bytes(), b"")
+        assert str(Path.home()).encode() not in ours, f"{name} names the home folder"
     return programs
 
 

@@ -57,12 +57,13 @@ jobs:
       - name: Test
         run: |
           export VECSCRIBE_PDFIUM=$(python -c "import pathlib, pypdfium2_raw as r; print(next(p for p in pathlib.Path(r.__file__).parent.iterdir() if p.suffix in ('.dll', '.dylib', '.so')))")
-          cargo test --locked --workspace --release
+          cargo test --locked --workspace --release --no-fail-fast
       - name: The server of the statistics
         run: python -m unittest
         working-directory: rust/server
       # the window is drawn by the processor: the machines have no graphics card
       - name: Build, try and pack
+        if: ${{ !cancelled() }}   # also after a failed test, to learn of everything at once; kept only if all went well
         env:
           ICED_BACKEND: tiny-skia
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/package.py out
