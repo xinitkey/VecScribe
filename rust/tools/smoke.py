@@ -13,6 +13,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")     # the console of Windows may know no Russian
 home = Path(tempfile.mkdtemp(prefix="VecScribe проба "))     # spaces and letters, as in the folders of people
 programs = home / "programs"
 programs.mkdir()

@@ -158,6 +158,13 @@ fn laid_out(case: &Case, library: &FontLibrary, profile: &MachineProfile) -> Res
 }
 
 /// Where two sets of sheets first differ.
+/// To the last bit where the golden files were made. Elsewhere Python and its numpy take sines and products from other
+/// libraries than Rust does, and the last digit of a double may differ: a millionth of a micrometre is let pass.
+fn same(a: f64, b: f64) -> bool {
+    let exact = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    a.to_bits() == b.to_bits() || (!exact && (a - b).abs() < 1e-9)
+}
+
 fn difference(ours: &[Vec<Stroke>], theirs: &[Vec<Stroke>]) -> Option<String> {
     if ours.len() != theirs.len() {
         return Some(format!("{} sheets, Python {}", ours.len(), theirs.len()));
@@ -168,7 +175,7 @@ fn difference(ours: &[Vec<Stroke>], theirs: &[Vec<Stroke>]) -> Option<String> {
                 return Some(format!("sheet {n} stroke {k}: {} points, Python {}", s.len(), t.len()));
             }
             for (i, (p, q)) in s.iter().zip(t).enumerate() {
-                if p.x.to_bits() != q.x.to_bits() || p.y.to_bits() != q.y.to_bits() {
+                if !same(p.x, q.x) || !same(p.y, q.y) {
                     return Some(format!("sheet {n} stroke {k} point {i}: ({}, {}), Python ({}, {})", p.x, p.y, q.x, q.y));
                 }
             }

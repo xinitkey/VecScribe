@@ -42,6 +42,7 @@ pub fn cases() -> Vec<Case> {
             let blocks =
                 blocks.map(|text| text.lines().map(|line| serde_json::from_str(line).expect("JSON of a block")).collect());
             let name = path.strip_prefix(&folder).expect("a path in the folder").with_extension("").display().to_string();
+            let name = name.replace('\\', "/"); // as it is called everywhere, also on Windows
             cases.push(Case { name, json, blocks });
         }
     }
