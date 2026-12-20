@@ -3,14 +3,13 @@
 //! Baselines sit on the printed grid, words wrap (with hyphenation), and every letter or line becomes one mark: a list
 //! of strokes in page millimetres.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::f64::consts::PI;
 use std::fmt;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use serde_json::{Map, Value};
-use vecscribe_fonts::{GlyphShape, Typeface, kern, subscript, superscript, written_out};
+use vecscribe_fonts::{Typeface, kern, subscript, superscript, written_out};
 use vecscribe_geometry::{Point, Stroke};
 use vecscribe_parts::hyphenation::break_points;
 use vecscribe_parts::random::PythonRandom;
@@ -18,7 +17,7 @@ use vecscribe_text::formula::{Formula, Place};
 use vecscribe_text::model::{Align, Block, Figure, Kind, Picture, Shift, Span, Task};
 use vecscribe_text::{is_alnum, is_alpha, is_space};
 
-use crate::face::Face;
+use crate::face::{Face, Shape};
 use crate::formula::{FormulaBox, FormulaStyle, FormulaWriter};
 use crate::hand::{Bend, join};
 use crate::python::{ceil, cos_sin, expand_tabs, largest, max, min, smallest, sum, whole};
@@ -58,6 +57,12 @@ impl NotePage {
     #[must_use]
     pub fn strokes(&self) -> Vec<Stroke> {
         self.marks.iter().flatten().cloned().collect()
+    }
+
+    /// The same of a sheet nobody needs any more.
+    #[must_use]
+    pub fn into_strokes(self) -> Vec<Stroke> {
+        self.marks.into_iter().flatten().collect()
     }
 }
 
@@ -243,7 +248,7 @@ const DECORATIONS: [Decoration; 3] = [Decoration::Underline, Decoration::Wavy, D
 pub(crate) enum Look {
     /// A space inside a word that is never broken.
     Space,
-    Glyph(Arc<GlyphShape>),
+    Glyph(Rc<Shape>),
     /// Part of a formula: drawn as it is.
     Piece(Rc<FormulaBox>),
 }
@@ -285,6 +290,33 @@ impl Letter {
 }
 
 pub(crate) type Word = Vec<Letter>;
+
+/// How many of the words that are still to be written fit into a line; nothing is taken from them yet.
+struct Fitting {
+    whole: usize,
+    /// The part of the next word that fits, too, and what is left of it.
+    cut: Option<(Word, Word)>,
+}
+
+impl Fitting {
+    /// What the line will hold.
+    fn line<'w>(&'w self, words: &'w VecDeque<Word>) -> impl Iterator<Item = &'w Word> {
+        words.iter().take(self.whole).chain(self.cut.iter().map(|(head, _)| head))
+    }
+
+    fn take(self, words: &mut VecDeque<Word>) -> Vec<Word> {
+        let mut line: Vec<Word> = words.drain(..self.whole).collect();
+        if let Some((head, tail)) = self.cut {
+            line.push(head);
+            words.pop_front();
+            // a letter or a formula wider than the line is all of its word: nothing of it is left
+            if !tail.is_empty() {
+                words.push_front(tail);
+            }
+        }
+        line
+    }
+}
 
 /// Lays blocks out on sheets.
 pub(crate) struct NotebookLayout<'d> {
@@ -360,6 +392,7 @@ impl<'d> NotebookLayout<'d> {
     fn layout(mut self, blocks: &[Block]) -> Result<NoteResult, LayoutError> {
         // starting from zero, the first line starts at zero too
         let unindented = if self.sheet.from_zero { blocks.iter().position(|b| b.kind != Kind::Blank) } else { None };
+        let last = blocks.iter().rposition(|b| b.kind != Kind::Blank);
         for (i, block) in blocks.iter().enumerate() {
             if self.too_long {
                 break;
@@ -368,8 +401,7 @@ impl<'d> NotebookLayout<'d> {
             if block.kind == Kind::Blank && i > 0 && matches!(blocks[i - 1].kind, Kind::Heading { level } if level > 1) {
                 continue; // a sub-heading stays with its text
             }
-            let following = blocks[i + 1..].iter().any(|b| b.kind != Kind::Blank);
-            self.block(block, following, unindented == Some(i));
+            self.block(block, last > Some(i), unindented == Some(i));
         }
         if self.too_long {
             return Err(LayoutError::TooLong);
@@ -447,7 +479,7 @@ impl<'d> NotebookLayout<'d> {
     }
 
     /// To the baseline of the next line, which may hold something high.
-    fn advance(&mut self, line: &[Word]) {
+    fn advance<'w>(&mut self, line: impl IntoIterator<Item = &'w Word>) {
         let (above, below) = self.overhang(line, self.sheet.line_step);
         self.y = self.snap(self.y + self.sheet.line_step + self.hang + above);
         if self.y + below > self.bottom() + 1e-6 && !(self.page_is_fresh() && self.y <= self.bottom()) {
@@ -458,14 +490,14 @@ impl<'d> NotebookLayout<'d> {
     }
 
     /// How much more than a line of letters its formulas need above and below, mm.
-    pub(crate) fn overhang(&self, line: &[Word], step: f64) -> (f64, f64) {
+    pub(crate) fn overhang<'w>(&self, line: impl IntoIterator<Item = &'w Word>, step: f64) -> (f64, f64) {
         let (up, down) = self.reach(line);
         (max(0.0, up - ABOVE * step), max(0.0, down - BELOW * step))
     }
 
     /// What the formulas of a line take above and below the baseline, with some air, mm.
-    pub(crate) fn reach(&self, line: &[Word]) -> (f64, f64) {
-        let boxes: Vec<(&FormulaBox, f64)> = line.iter().flatten().filter_map(|c| c.piece().map(|b| (b, c.scale))).collect();
+    pub(crate) fn reach<'w>(&self, line: impl IntoIterator<Item = &'w Word>) -> (f64, f64) {
+        let boxes: Vec<(&FormulaBox, f64)> = line.into_iter().flatten().filter_map(|c| c.piece().map(|b| (b, c.scale))).collect();
         if boxes.is_empty() {
             return (0.0, 0.0);
         }
@@ -736,20 +768,20 @@ impl<'d> NotebookLayout<'d> {
         scale: f64,
         marker: Option<(Word, f64)>,
     ) {
-        let mut words = self.words_of(spans, scale);
+        let mut words = VecDeque::from(self.words_of(spans, scale));
         let mut first = true;
         while !self.too_long && (!words.is_empty() || (first && marker.is_some())) {
             let begin = |me: &Self, first: bool| me.left() + left + if first { indent } else { 0.0 };
             let mut x0 = begin(self, first);
-            let (mut line, mut rest) = self.fill(&words, self.right() - x0);
+            let mut fitting = self.fill(&words, self.right() - x0);
             let page = self.pages.len();
-            self.advance(&line);
+            self.advance(fitting.line(&words));
             if self.pages.len() != page {
                 // other margins there
                 x0 = begin(self, first);
-                (line, rest) = self.fill(&words, self.right() - x0);
+                fitting = self.fill(&words, self.right() - x0);
             }
-            words = rest;
+            let line = fitting.take(&mut words);
             let drop = self.first_line_drop(&line);
             self.y += drop;
             if first && let Some((sign, offset)) = &marker {
@@ -791,8 +823,7 @@ impl<'d> NotebookLayout<'d> {
                     // never breaks a line; the narrow one parts digits
                     current.push(Letter::space(if ch == '\u{a0}' { ' ' } else { ch }, style, scale));
                 } else {
-                    let letters = self.letters(&ch.to_string(), style, scale);
-                    current.extend(letters);
+                    self.spell(&mut current, ch, style, scale);
                 }
             }
         }
@@ -826,32 +857,38 @@ impl<'d> NotebookLayout<'d> {
 
     fn letters(&mut self, text: &str, style: Style, scale: f64) -> Word {
         let mut out = Vec::new();
-        let expanded = text.chars().flat_map(|c| match written_out(c) {
-            Some(text) => text.chars().collect::<Vec<_>>(),
-            None => vec![c],
-        });
-        for ch in expanded {
-            let (ch, shift) = if let Some(up) = superscript(ch) {
-                (up, Shift::Up)
-            } else if let Some(down) = subscript(ch) {
-                (down, Shift::Down)
-            } else {
-                (ch, style.shift)
-            };
-            if ch == ' ' {
-                out.push(Letter::space(' ', style, scale));
-                continue;
-            }
-            if let Some(shape) = self.face.glyph(ch) {
-                let (k, raise_by) = match shift {
-                    Shift::None => (1.0, 0.0),
-                    Shift::Up => (SCRIPT_SCALE, 0.75),
-                    Shift::Down => (SCRIPT_SCALE, -0.35),
-                };
-                out.push(Letter { ch, style, look: Look::Glyph(shape), scale: scale * k, raise_by });
-            }
+        for ch in text.chars() {
+            self.spell(&mut out, ch, style, scale);
         }
         out
+    }
+
+    /// Adds what a character is written with, if there is anything.
+    fn spell(&mut self, out: &mut Word, ch: char, style: Style, scale: f64) {
+        match written_out(ch) {
+            Some(text) => text.chars().for_each(|ch| self.letter(out, ch, style, scale)),
+            None => self.letter(out, ch, style, scale),
+        }
+    }
+
+    fn letter(&mut self, out: &mut Word, ch: char, style: Style, scale: f64) {
+        let (ch, shift) = if let Some(up) = superscript(ch) {
+            (up, Shift::Up)
+        } else if let Some(down) = subscript(ch) {
+            (down, Shift::Down)
+        } else {
+            (ch, style.shift)
+        };
+        if ch == ' ' {
+            out.push(Letter::space(' ', style, scale));
+        } else if let Some(shape) = self.face.glyph(ch) {
+            let (k, raise_by) = match shift {
+                Shift::None => (1.0, 0.0),
+                Shift::Up => (SCRIPT_SCALE, 0.75),
+                Shift::Down => (SCRIPT_SCALE, -0.35),
+            };
+            out.push(Letter { ch, style, look: Look::Glyph(shape), scale: scale * k, raise_by });
+        }
     }
 
     // -- measuring ---------------------------------------------------------------- //
@@ -897,36 +934,27 @@ impl<'d> NotebookLayout<'d> {
     }
 
     // -- breaking ------------------------------------------------------------------ //
-    /// Takes as many words as fit; returns the line and the rest.
-    fn fill(&mut self, words: &[Word], room: f64) -> (Vec<Word>, Vec<Word>) {
-        let mut line: Vec<Word> = Vec::new();
+    /// Finds how many words fit.
+    fn fill(&mut self, words: &VecDeque<Word>, room: f64) -> Fitting {
         let mut used = 0.0;
         for (i, word) in words.iter().enumerate() {
-            let gap = if line.is_empty() { 0.0 } else { self.word_gap(word) };
+            let gap = if i == 0 { 0.0 } else { self.word_gap(word) };
             let width = self.width(word);
             if used + gap + width <= room + 1e-6 {
-                line.push(word.clone());
                 used += gap + width;
                 continue;
             }
-            let (head, tail) = self.split(word, room - used - gap, line.is_empty());
-            if !head.is_empty() {
-                line.push(head);
-                // a letter or a formula wider than the line is all of its word: nothing of it is left
-                let tail = Some(tail).filter(|t| !t.is_empty());
-                let rest = tail.into_iter().chain(words[i + 1..].iter().cloned()).collect();
-                return (line, rest);
-            }
-            return (line, words[i..].to_vec());
+            let cut = self.split(word, width, room - used - gap, i == 0);
+            return Fitting { whole: i, cut };
         }
-        (line, Vec::new())
+        Fitting { whole: words.len(), cut: None }
     }
 
-    /// Longest part of the word that fits; force: split anywhere if needed.
-    fn split(&mut self, word: &[Letter], room: f64, force: bool) -> (Word, Word) {
+    /// Longest part of the word that fits, and the rest of it; force: split anywhere if needed.
+    fn split(&mut self, word: &[Letter], width: f64, room: f64, force: bool) -> Option<(Word, Word)> {
         let text: String = word.iter().map(|c| c.ch).collect();
         // a formula is broken when it would not fit into half a line
-        let long = force || self.width(word) > 0.5 * (self.right() - self.left());
+        let long = force || width > 0.5 * (self.right() - self.left());
         let mut points: Vec<(usize, bool)> = word
             .iter()
             .enumerate()
@@ -944,7 +972,7 @@ impl<'d> NotebookLayout<'d> {
             }
             let head = if hyphen { self.with_hyphen(&word[..i]) } else { word[..i].to_vec() };
             if !head.is_empty() && self.width(&head) <= room + 1e-6 {
-                return (head, word[i..].to_vec());
+                return Some((head, word[i..].to_vec()));
             }
         }
         if force {
@@ -955,17 +983,17 @@ impl<'d> NotebookLayout<'d> {
                     // a formula in a list or a narrow column
                     let piece = piece.scaled(room / alone);
                     let letter = Letter { look: Look::Piece(Rc::new(piece)), ..first.clone() };
-                    return (vec![letter], word[1..].to_vec());
+                    return Some((vec![letter], word[1..].to_vec()));
                 }
             }
             for i in (1..word.len()).rev() {
                 if self.width(&word[..i]) <= room {
-                    return (word[..i].to_vec(), word[i..].to_vec());
+                    return Some((word[..i].to_vec(), word[i..].to_vec()));
                 }
             }
-            return (word[..1].to_vec(), word[1..].to_vec()); // a letter wider than the sheet: overflow once
+            return Some((word[..1].to_vec(), word[1..].to_vec())); // a letter wider than the sheet: overflow once
         }
-        (Vec::new(), word.to_vec())
+        None
     }
 
     fn with_hyphen(&mut self, head: &[Letter]) -> Word {
@@ -1092,14 +1120,16 @@ impl<'d> NotebookLayout<'d> {
         let dy = self.random.uniform(-0.04, 0.04) * j * self.xh() - letter.raise_by * self.xh();
         let small = shape.width < 0.35 || !is_alnum(letter.ch);
         let bent = Bend::new(&mut self.random, shape.width, self.style.bending() * if small { 0.3 } else { 1.0 });
+        let mut waves = shape.waves().iter();
         let mark: Mark = shape
             .strokes
             .iter()
             .map(|stroke| {
                 stroke
                     .iter()
-                    .map(|&p| {
-                        let p = bent.at(p);
+                    .zip(&mut waves)
+                    .map(|(&p, &wave)| {
+                        let p = bent.at_wave(p, wave);
                         let (sx, sy) = ((p.x - p.y * self.tan) * size, p.y * size);
                         self.on_sheet(Point::new(x + sx * cos_a - sy * sin_a, y + dy + sx * sin_a + sy * cos_a))
                     })
@@ -1124,12 +1154,12 @@ impl<'d> NotebookLayout<'d> {
         }
     }
 
-    pub(crate) fn wrap(&mut self, mut words: Vec<Word>, room: f64) -> Vec<Vec<Word>> {
+    pub(crate) fn wrap(&mut self, words: Vec<Word>, room: f64) -> Vec<Vec<Word>> {
+        let mut words = VecDeque::from(words);
         let mut out = Vec::new();
         while !words.is_empty() {
-            let (line, rest) = self.fill(&words, max(room, self.xh()));
-            out.push(line);
-            words = rest;
+            let fitting = self.fill(&words, max(room, self.xh()));
+            out.push(fitting.take(&mut words));
         }
         if out.is_empty() {
             out.push(Vec::new());

@@ -131,7 +131,8 @@ pub(crate) const MODES: [(&str, &str); 7] = [
     ("hatch", "photoHatch"),
     ("shade", "photoShade"),
 ];
-pub(crate) const DETAILS: [(&str, &str); 3] = [("coarse", "detailCoarse"), ("normal", "detailNormal"), ("fine", "detailFine")];
+pub(crate) const DETAILS: [(&str, &str); 4] =
+    [("coarse", "detailCoarse"), ("normal", "detailNormal"), ("fine", "detailFine"), ("finest", "detailFinest")];
 
 /// The settings of one picture of the text.
 pub struct Dialog {
@@ -247,7 +248,7 @@ impl Dialog {
         };
         let pick = |list: Vec<Choice>, key: &str, on: fn(Choice) -> Msg| {
             let chosen = list.iter().find(|c| c.key == key).cloned();
-            pick_list(list, chosen, on).text_size(13).padding([5, 8])
+            pick_list(list, chosen, on).text_size(13).padding([7, 10]).style(look::pick(look))
         };
         let wrong = !self.width.trim().is_empty() && width_of(&self.width).is_none();
         let width = text_input(&lang.t("pictureAuto"), &self.width)
@@ -255,13 +256,17 @@ impl Dialog {
             .size(13)
             .padding(6)
             .width(110)
-            .style(move |theme, status| look::field(theme, status, wrong));
+            .style(look::number(look, wrong));
         let turns = TURNS.iter().map(|t| Choice::new((*t).to_owned(), format!("{t}°"))).collect();
         let mut body = column![
             row![text(lang.t("pictureTitle")).size(19), text(self.figure.name.as_str()).size(12).color(soft).width(Fill),]
                 .spacing(12)
                 .align_y(Center),
-            column![label("pictureCaption"), text_input("", &self.caption).on_input(Msg::Caption).size(14).padding(7)].spacing(4),
+            column![
+                label("pictureCaption"),
+                text_input("", &self.caption).style(look::input(look)).on_input(Msg::Caption).size(14).padding(7)
+            ]
+            .spacing(4),
             row![
                 column![label("pictureWidth"), width].spacing(4),
                 column![label("pictureAlign"), pick(choices(&ALIGNS), &self.align, Msg::Align)].spacing(4),

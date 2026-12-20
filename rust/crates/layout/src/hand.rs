@@ -14,6 +14,9 @@ const OUT: f64 = 0.45;
 /// From the side of a letter, where a joining line may end.
 const IN: f64 = 0.35;
 
+/// Heights of small letters; a narrower letter ("i") is bent as if it were so wide.
+const LEAST_WIDTH: f64 = 0.4;
+
 /// A soft change of a letter's shape: its waist, its width, its arms and tails.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bend(Option<Bent>);
@@ -28,6 +31,21 @@ struct Bent {
     tails: f64,
 }
 
+/// What the bending of a point takes from its place in the letter alone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Wave {
+    across: f64,
+    along: f64,
+}
+
+impl Wave {
+    /// Of a point of a letter of this width.
+    pub(crate) fn new(p: Point, width: f64) -> Self {
+        let (u, v) = (p.x / width.max(LEAST_WIDTH), -p.y); // v: 0 on the line, 1 the height of a small letter
+        Self { across: (2.0 * PI * u).sin(), along: (PI * v).sin() }
+    }
+}
+
 impl Bend {
     /// Nine numbers of chance are used up, also when nothing is bent.
     pub fn new(random: &mut PythonRandom, width: f64, amount: f64) -> Self {
@@ -35,7 +53,7 @@ impl Bend {
         Self((amount > 0.0).then(|| Bent {
             by_chance: r,
             most: BEND * amount,
-            width: width.max(0.4),
+            width: width.max(LEAST_WIDTH),
             broad: 1.0 + 0.08 * amount * r[0],
             arms: 0.16 * amount * r[1],
             tails: 0.22 * amount * r[2],
@@ -45,11 +63,19 @@ impl Bend {
     /// Where a point of the letter goes.
     #[must_use]
     pub fn at(&self, p: Point) -> Point {
+        match &self.0 {
+            Some(b) => self.at_wave(p, Wave::new(p, b.width)),
+            None => p,
+        }
+    }
+
+    /// [`Bend::at`] of a point whose wave is known already: a sine takes longer than all the rest.
+    pub(crate) fn at_wave(&self, p: Point, wave: Wave) -> Point {
         let Some(b) = &self.0 else { return p };
         let r = &b.by_chance;
-        let (u, v) = (p.x / b.width, -p.y); // v: 0 on the line, 1 the height of a small letter
-        let dx = b.most * (r[3] * (PI * (v + r[4])).sin() + 0.5 * r[5] * (2.0 * PI * u).sin());
-        let mut dy = b.most * (r[6] * (PI * (u + r[7])).sin() + 0.5 * r[8] * (PI * v).sin());
+        let (u, v) = (p.x / b.width, -p.y);
+        let dx = b.most * (r[3] * (PI * (v + r[4])).sin() + 0.5 * r[5] * wave.across);
+        let mut dy = b.most * (r[6] * (PI * (u + r[7])).sin() + 0.5 * r[8] * wave.along);
         if v > 1.0 {
             dy -= b.arms * (v - 1.0);
         } else if v < 0.0 {

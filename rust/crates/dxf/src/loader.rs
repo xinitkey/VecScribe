@@ -1,6 +1,8 @@
 //! Tags of a DXF file as `ezdxf.recover` reads them: the lines in pairs, the text encoding the header names, the
 //! small repairs it makes on the way, and its sections.
 
+use std::borrow::Cow;
+
 use vecscribe_geometry::python::{python_float, python_int, repr};
 
 use crate::codepages::{PAGES, east_asian};
@@ -151,9 +153,10 @@ fn kind(code: i32) -> Kind {
     }
 }
 
-struct RawTag {
+/// A tag as it stands in the file.
+struct RawTag<'d> {
     code: i32,
-    value: Vec<u8>,
+    value: Cow<'d, [u8]>,
 }
 
 /// `_search_int`: the first whole number in the text, `int(text)` when there is none.
@@ -202,7 +205,7 @@ fn search_float(s: &str) -> Option<f64> {
 }
 
 /// `bytes_loader`: the lines in pairs, comments (999) left out; stops after `(0, EOF)`.
-fn load_raw(data: &[u8]) -> (Vec<RawTag>, Option<StructureError>) {
+fn load_raw(data: &[u8]) -> (Vec<RawTag<'_>>, Option<StructureError>) {
     let mut lines = data.split_inclusive(|&b| b == b'\n');
     let mut tags = Vec::new();
     let mut line = 1;
@@ -223,10 +226,10 @@ fn load_raw(data: &[u8]) -> (Vec<RawTag>, Option<StructureError>) {
         while end > 0 && matches!(value[end - 1], b'\r' | b'\n') {
             end -= 1;
         }
-        let value = value[..end].to_vec();
+        let value = &value[..end];
         let eof = code == 0 && value == b"EOF";
         if code != 999 {
-            tags.push(RawTag { code, value });
+            tags.push(RawTag { code, value: Cow::Borrowed(value) });
         }
         line += 2;
         if eof {
@@ -237,15 +240,15 @@ fn load_raw(data: &[u8]) -> (Vec<RawTag>, Option<StructureError>) {
 
 /// `detect_encoding`: UTF-8 from R2007 on, else the code page of `$DWGCODEPAGE`, else cp1252. `None` when the file
 /// names no version and no code page together, which is when ezdxf reads it all.
-fn detect_encoding(tags: &[RawTag]) -> (String, bool) {
+fn detect_encoding(tags: &[RawTag<'_>]) -> (String, bool) {
     let mut encoding: Option<String> = None;
     let mut version: Option<String> = None;
     let mut next = 0;
     for t in tags {
         if t.code == 9 {
-            if t.value == b"$DWGCODEPAGE" {
+            if *t.value == *b"$DWGCODEPAGE" {
                 next = 1;
-            } else if t.value == b"$ACADVER" {
+            } else if *t.value == *b"$ACADVER" {
                 next = 2;
             }
         } else if t.code == 3 && next == 1 {
@@ -292,9 +295,12 @@ fn decode(bytes: &[u8], encoding: &str) -> String {
 }
 
 /// `decode_mif_to_unicode`: `\M+cxxxx`, a character in the code page of East Asia `c` stands for.
-fn decode_mif(s: &str) -> String {
+fn decode_mif(s: String) -> String {
+    if !s.contains("\\M+") {
+        return s;
+    }
     let mut out = String::with_capacity(s.len());
-    let mut rest = s;
+    let mut rest = s.as_str();
     while let Some(at) = rest.find("\\M+") {
         let (before, code) = rest.split_at(at);
         out.push_str(before);
@@ -323,15 +329,15 @@ fn decode_mif(s: &str) -> String {
 }
 
 /// `tag_reorder_layer`: the coordinates of a LINE in x, y, z order of the start, then of the end.
-fn reorder_lines(tags: Vec<RawTag>) -> Vec<RawTag> {
+fn reorder_lines(tags: Vec<RawTag<'_>>) -> Vec<RawTag<'_>> {
     let mut out = Vec::with_capacity(tags.len());
-    let mut line: Option<Vec<RawTag>> = None;
+    let mut line: Option<Vec<RawTag<'_>>> = None;
     for tag in tags {
         if tag.code == 0 {
             if let Some(collected) = line.take() {
                 out.extend(fix_coordinate_order(collected));
             }
-            if ascii(&tag.value) == "LINE" {
+            if is_ascii(&tag.value, b"LINE") {
                 line = Some(vec![tag]);
                 continue;
             }
@@ -348,13 +354,18 @@ fn reorder_lines(tags: Vec<RawTag>) -> Vec<RawTag> {
     out
 }
 
+/// Whether the bytes are `name`, those that are not ASCII left out.
+fn is_ascii(bytes: &[u8], name: &[u8]) -> bool {
+    bytes.iter().filter(|b| b.is_ascii()).eq(name)
+}
+
 fn ascii(bytes: &[u8]) -> String {
     bytes.iter().filter(|b| b.is_ascii()).map(|&b| char::from(b)).collect()
 }
 
-fn fix_coordinate_order(tags: Vec<RawTag>) -> Vec<RawTag> {
+fn fix_coordinate_order(tags: Vec<RawTag<'_>>) -> Vec<RawTag<'_>> {
     const CODES: [i32; 6] = [10, 20, 30, 11, 21, 31];
-    let mut coordinates: Vec<(i32, RawTag)> = Vec::new();
+    let mut coordinates: Vec<(i32, RawTag<'_>)> = Vec::new();
     let mut remaining = Vec::new();
     let mut insert_pos = None;
     for (i, tag) in tags.into_iter().enumerate() {
@@ -381,10 +392,10 @@ fn fix_coordinate_order(tags: Vec<RawTag>) -> Vec<RawTag> {
 }
 
 /// `filter_invalid_point_codes`: an x without its y is left out, and a y or z without its x.
-fn filter_points(tags: Vec<RawTag>) -> Vec<RawTag> {
+fn filter_points(tags: Vec<RawTag<'_>>) -> Vec<RawTag<'_>> {
     let invalid = |code: i32| POINT_CODES.iter().any(|&p| code == p + 10 || (code == p + 20 && code != 38));
     let mut out = Vec::with_capacity(tags.len());
-    let mut point: Vec<RawTag> = Vec::new();
+    let mut point: Vec<RawTag<'_>> = Vec::new();
     let (mut expected, mut z_code) = (-1, 0);
     for tag in tags {
         let code = tag.code;
@@ -415,12 +426,12 @@ fn filter_points(tags: Vec<RawTag>) -> Vec<RawTag> {
 }
 
 /// `filter_invalid_handles`: a handle that is not hexadecimal is left out.
-fn filter_handles(tags: Vec<RawTag>) -> Vec<RawTag> {
+fn filter_handles(tags: Vec<RawTag<'_>>) -> Vec<RawTag<'_>> {
     let mut handle_code = 5;
     tags.into_iter()
         .filter(|tag| {
             if tag.code == 0 {
-                handle_code = if ascii(&tag.value) == "DIMSTYLE" { 105 } else { 5 };
+                handle_code = if is_ascii(&tag.value, b"DIMSTYLE") { 105 } else { 5 };
                 true
             } else if tag.code == handle_code {
                 let text = String::from_utf8_lossy(&tag.value);
@@ -436,7 +447,7 @@ fn filter_handles(tags: Vec<RawTag>) -> Vec<RawTag> {
 }
 
 /// `_join_mtext_chunks`: the pieces (3) of the text of an MTEXT joined into its last tag (1).
-fn join_mtext(tags: Vec<RawTag>) -> Vec<RawTag> {
+fn join_mtext(tags: Vec<RawTag<'_>>) -> Vec<RawTag<'_>> {
     let mut out = Vec::with_capacity(tags.len());
     let (mut in_mtext, mut in_content) = (false, false);
     let mut chunks: Vec<u8> = Vec::new();
@@ -444,36 +455,36 @@ fn join_mtext(tags: Vec<RawTag>) -> Vec<RawTag> {
     for tag in tags {
         if matches!(tag.code, 0 | 100 | 101 | 1001) {
             if started {
-                out.push(RawTag { code: 3, value: std::mem::take(&mut chunks) });
+                out.push(RawTag { code: 3, value: Cow::Owned(std::mem::take(&mut chunks)) });
                 started = false;
             }
             if tag.code == 0 {
                 in_mtext = ascii(&tag.value).trim().eq_ignore_ascii_case("MTEXT");
             }
-            in_content = in_mtext && tag.code == 100 && tag.value == b"AcDbMText";
+            in_content = in_mtext && tag.code == 100 && *tag.value == *b"AcDbMText";
         }
         if in_content && tag.code == 3 {
             chunks.extend_from_slice(&tag.value);
             started = true;
-            out.push(RawTag { code: 3, value: Vec::new() });
+            out.push(RawTag { code: 3, value: Cow::default() });
         } else if in_content && tag.code == 1 {
             chunks.extend_from_slice(&tag.value);
-            out.push(RawTag { code: 1, value: std::mem::take(&mut chunks) });
+            out.push(RawTag { code: 1, value: Cow::Owned(std::mem::take(&mut chunks)) });
             started = false;
         } else {
             out.push(tag);
         }
     }
     if started {
-        out.push(RawTag { code: 3, value: chunks });
+        out.push(RawTag { code: 3, value: Cow::Owned(chunks) });
     }
     out
 }
 
 /// `\U+xxxx` in a text as the letter it stands for.
-fn decode_dxf_unicode(s: &str) -> String {
+fn decode_dxf_unicode(s: String) -> String {
     if !s.contains("\\U+") && !s.contains("\\u+") {
-        return s.to_owned();
+        return s;
     }
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len());
@@ -498,13 +509,13 @@ fn decode_dxf_unicode(s: &str) -> String {
 }
 
 /// `byte_tag_compiler`: values typed by their group codes, coordinates joined into points.
-fn compile(tags: Vec<RawTag>, encoding: &str) -> Result<Tags, StructureError> {
+fn compile(tags: Vec<RawTag<'_>>, encoding: &str) -> Result<Tags, StructureError> {
     let mut out = Vec::with_capacity(tags.len());
     let mut it = tags.into_iter().peekable();
     let mut line = 0;
     // a tag after a point of two coordinates is looked at twice, and its lines counted once
     let mut seen = false;
-    let lossy = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
+    let lossy = String::from_utf8_lossy;
     let recover_float = |v: &[u8]| -> Option<f64> {
         let s: String = lossy(v).chars().filter(|c| !" \t\n\r\x0b\x0c".contains(*c)).collect();
         search_float(&s)
@@ -556,11 +567,11 @@ fn compile(tags: Vec<RawTag>, encoding: &str) -> Result<Tags, StructureError> {
             let invalid =
                 || StructureError(format!("Invalid tag ({code}, \"{}\") near line: {line}.", decode(&x.value, encoding)));
             let value = match kind(code) {
-                Kind::Text => {
-                    let bytes = if code == 0 { x.value.trim_ascii().to_ascii_uppercase() } else { x.value.clone() };
-                    let text = decode(&bytes, encoding);
-                    Value::Text(if code == 0 { text } else { decode_mif(&decode_dxf_unicode(&text)) })
-                }
+                Kind::Text => Value::Text(if code == 0 {
+                    decode(&x.value.trim_ascii().to_ascii_uppercase(), encoding)
+                } else {
+                    decode_mif(decode_dxf_unicode(decode(&x.value, encoding)))
+                }),
                 Kind::Int => match python_int(&lossy(&x.value)).or_else(|| search_int(&lossy(&x.value))) {
                     Some(i) => Value::Int(i),
                     None => return Err(invalid()),
@@ -664,13 +675,13 @@ fn validate(tags: &Tags) -> Result<(), StructureError> {
 }
 
 /// `group_tags(tags, 0)`: from each `(0, …)` tag to the next; what comes before the first is left out.
-fn group(tags: &[Tag]) -> Vec<Tags> {
+fn group(tags: Tags) -> Vec<Tags> {
     let mut out: Vec<Tags> = Vec::new();
     for tag in tags {
         if tag.code == 0 {
-            out.push(vec![tag.clone()]);
+            out.push(vec![tag]);
         } else if let Some(last) = out.last_mut() {
-            last.push(tag.clone());
+            last.push(tag);
         }
     }
     out
@@ -766,9 +777,10 @@ pub fn load(data: &[u8]) -> Result<Sections, StructureError> {
     }
     let version = version_of(&header);
     let r12 = version.as_str() <= "AC1009";
-    let section = |name: &str| -> Vec<Tags> {
+    let mut section = |name: &str| -> Vec<Tags> {
         // without the head of the section, `(0, SECTION), (2, NAME)`
-        named.iter().find(|(n, _)| n == name).map(|(_, t)| group(t).into_iter().skip(1).collect()).unwrap_or_default()
+        let found = named.iter_mut().find(|(n, _)| n == name).map(|(_, tags)| std::mem::take(tags));
+        found.map(|tags| group(tags).into_iter().skip(1).collect()).unwrap_or_default()
     };
     let mut tables = section("TABLES");
     if !tables.is_empty() {

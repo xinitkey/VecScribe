@@ -29,8 +29,8 @@ pub struct Choices {
     pub style: Map<String, Value>,
     pub from_zero: bool,
     pub lang: Lang,
-    /// Light or dark: the window's own, the page follows the system.
-    pub look: Look,
+    /// Light or dark; none: as the system, which is what the page does.
+    pub look: Option<Look>,
     /// Millimetres or inches: the window's own too.
     pub units: Units,
     /// A chime and a notice of the system when a sheet is done, as the page's «notify».
@@ -71,7 +71,11 @@ pub fn choices(home: &Path) -> Choices {
         // as the page: on unless it was turned off
         from_zero: kept.get("fromZero") != Some(&Value::Bool(false)),
         lang: Lang::named(kept.get("lang").and_then(Value::as_str)),
-        look: if kept.get("look").and_then(Value::as_str) == Some("dark") { Look::Dark } else { Look::Light },
+        look: match kept.get("look").and_then(Value::as_str) {
+            Some("dark") => Some(Look::Dark),
+            Some("light") => Some(Look::Light),
+            _ => None,
+        },
         units: Units::named(kept.get("units").and_then(Value::as_str)),
         notify: kept.get("notify") == Some(&Value::Bool(true)),
         // as the page: on unless it was turned off
@@ -150,7 +154,12 @@ pub fn keep_choices(home: &Path, c: &Choices) -> Result<(), String> {
     patch.insert("style".to_owned(), Value::Object(c.style.clone()));
     patch.insert("fromZero".to_owned(), c.from_zero.into());
     patch.insert("lang".to_owned(), c.lang.code().into());
-    patch.insert("look".to_owned(), if c.look == Look::Dark { "dark" } else { "light" }.into());
+    let look = match c.look {
+        Some(Look::Dark) => "dark",
+        Some(Look::Light) => "light",
+        None => "system",
+    };
+    patch.insert("look".to_owned(), look.into());
     patch.insert("units".to_owned(), c.units.code().into());
     patch.insert("notify".to_owned(), c.notify.into());
     patch.insert("checkUpdates".to_owned(), c.check_updates.into());
@@ -172,7 +181,7 @@ mod tests {
         assert_eq!((c.sheet.as_str(), c.from_zero, c.lang), ("notebook", true, Lang::Ru));
         c.sheet = "a5".to_owned();
         c.from_zero = false;
-        c.look = Look::Dark;
+        c.look = Some(Look::Dark);
         c.units = Units::Inches;
         c.notify = true;
         keep_choices(&home, &c).expect("kept");

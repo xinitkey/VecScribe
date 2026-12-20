@@ -15,13 +15,13 @@ use crate::grid::Grid;
 use crate::lines::length;
 use crate::{Detail, Stroke, py_max, py_min, steady};
 
-type Plane = Grid<f64>;
+pub(crate) type Plane = Grid<f64>;
 
 const PX_PER_PEN: f64 = 3.15;
 const MOST_PX: f64 = 2_000_000.0;
 /// Degrees, of the strokes and of the layer over them.
-const ANGLE: f64 = -52.0;
-const ACROSS: f64 = 68.0;
+pub(crate) const ANGLE: f64 = -52.0;
+pub(crate) const ACROSS: f64 = 68.0;
 /// Towards that angle, against the flow of the picture.
 const PULL: f64 = 1.0;
 /// Darker than this the second layer joins in.
@@ -38,7 +38,7 @@ const LONGEST: f64 = 45.0;
 const LINK: f64 = 0.95;
 const LINK_DARK: f64 = 0.30;
 
-fn radians(degrees: f64) -> f64 {
+pub(crate) fn radians(degrees: f64) -> f64 {
     degrees * (std::f64::consts::PI / 180.0)
 }
 
@@ -48,16 +48,16 @@ impl Detail {
         match self {
             Self::Coarse => 0.6,
             Self::Normal => 0.45,
-            Self::Fine => 0.35,
+            Self::Fine | Self::Finest => 0.35,
         }
     }
 }
 
-fn map(a: &Plane, f: impl Fn(f64) -> f64) -> Plane {
+pub(crate) fn map(a: &Plane, f: impl Fn(f64) -> f64) -> Plane {
     a.with(a.v.iter().map(|&x| f(x)).collect())
 }
 
-fn zip(a: &Plane, b: &Plane, f: impl Fn(f64, f64) -> f64) -> Plane {
+pub(crate) fn zip(a: &Plane, b: &Plane, f: impl Fn(f64, f64) -> f64) -> Plane {
     a.with(a.v.iter().zip(&b.v).map(|(&x, &y)| f(x, y)).collect())
 }
 
@@ -66,7 +66,7 @@ fn resolution(pen: f64, w: f64, h: f64) -> f64 {
     py_min(PX_PER_PEN / pen, (MOST_PX / py_max(w * h, 1.0)).sqrt())
 }
 
-fn loaded(image: &Grey, w: f64, h: f64, px: f64) -> Plane {
+pub(crate) fn loaded(image: &Grey, w: f64, h: f64, px: f64) -> Plane {
     let width = ((w * px).round_ties_even() as usize).max(16);
     let height = ((h * px).round_ties_even() as usize).max(16);
     let g = image.resized(width, height, Filter::Lanczos);
@@ -103,7 +103,7 @@ fn stretched(v: Plane) -> Plane {
 /// Each box is a running sum: a column's sums are added from its top, a row's from its left, in the order numpy adds
 /// them, so the result is the same to the last bit. Columns are summed all at once, row by row, so that memory is read
 /// in its order.
-fn blur(a: &Plane, sigma: f64) -> Plane {
+pub(crate) fn blur(a: &Plane, sigma: f64) -> Plane {
     let n = (((4.0 * sigma * sigma + 1.0).sqrt().round_ties_even() as usize) | 1).max(3);
     if sigma < 0.3 {
         return a.with(a.v.clone());
@@ -121,6 +121,19 @@ fn blur(a: &Plane, sigma: f64) -> Plane {
 /// How many threads share a picture of `pixels`: one for a small one.
 fn helpers(pixels: usize) -> usize {
     if pixels < 1 << 16 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(8) }
+}
+
+/// The values of `f` for every number below `n`, worked out by several threads.
+pub(crate) fn shared<T: Send + Copy + Default>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let mut out = vec![T::default(); n];
+    let share = n.div_ceil(helpers(n)).max(1);
+    std::thread::scope(|scope| {
+        for (k, part) in out.chunks_mut(share).enumerate() {
+            let f = &f;
+            scope.spawn(move || part.iter_mut().enumerate().for_each(|(i, t)| *t = f(k * share + i)));
+        }
+    });
+    out
 }
 
 /// A box of `n` down each column: the first row counts r + 1 times more, the last r times. The columns are cut into
@@ -194,7 +207,7 @@ fn box_rows(v: &[f64], out: &mut [f64], width: usize, height: usize, n: usize) {
 }
 
 /// Smooth but for the edges.
-fn guided(a: &Plane, radius: f64, eps: f64) -> Plane {
+pub(crate) fn guided(a: &Plane, radius: f64, eps: f64) -> Plane {
     let mean = blur(a, radius);
     let var = zip(&blur(&map(a, |x| x * x), radius), &mean, |s, m| s - m * m);
     let k = map(&var, |v| v / (v + eps));
@@ -209,7 +222,7 @@ fn cuts(stop: usize, num: usize) -> Vec<usize> {
 }
 
 /// The contrast of every part of the picture, limited, blended from tile to tile.
-fn equalised(v: &Plane, limit: f64, (ty, tx): (usize, usize)) -> Plane {
+pub(crate) fn equalised(v: &Plane, limit: f64, (ty, tx): (usize, usize)) -> Plane {
     const BINS: usize = 256;
     let (height, width) = (v.height, v.width);
     let index: Vec<usize> = v.v.iter().map(|&x| ((x * (BINS - 1) as f64) as i64).clamp(0, BINS as i64 - 1) as usize).collect();
@@ -271,7 +284,7 @@ fn darkness(v: &Plane, px: f64, darker: f64) -> Plane {
 }
 
 /// `np.gradient`: down the rows and along them.
-fn gradient(a: &Plane) -> (Plane, Plane) {
+pub(crate) fn gradient(a: &Plane) -> (Plane, Plane) {
     let (w, h) = (a.width, a.height);
     let at = |x: usize, y: usize| a.v[y * w + x];
     let mut gy = vec![0.0; a.v.len()];
@@ -402,7 +415,7 @@ fn alone(v: &Plane, x: usize, y: usize, radius: f64) -> bool {
 }
 
 /// Small dark spots in the light, such as pupils: a little spiral.
-fn spots(v: &Plane, px: f64, pen: f64) -> Vec<Stroke> {
+pub(crate) fn spots(v: &Plane, px: f64, pen: f64) -> Vec<Stroke> {
     let calm = guided(v, px * 0.3, 0.0006);
     let spot = zip(&blur(&calm, px * 0.45), &blur(&calm, px * 1.3), |a, b| a - b);
     let cell = ((px * 1.2) as usize).max(2);
@@ -641,7 +654,7 @@ impl Paper {
 ///
 /// The values are kept in blocks, each with the place of its largest; a change marks its block, which is looked at
 /// again only when the largest is asked for.
-struct Peaks {
+pub(crate) struct Peaks {
     values: Vec<f32>,
     best: Vec<usize>,
     stale: Vec<bool>,
@@ -650,33 +663,29 @@ struct Peaks {
 impl Peaks {
     const BLOCK: usize = 256;
 
-    fn new(values: Vec<f32>) -> Self {
+    pub(crate) fn new(values: Vec<f32>) -> Self {
         let blocks = values.len().div_ceil(Self::BLOCK);
         Self { values, best: vec![0; blocks], stale: vec![true; blocks] }
     }
 
-    fn get(&self, k: usize) -> f32 {
+    pub(crate) fn get(&self, k: usize) -> f32 {
         self.values[k]
     }
 
-    fn set(&mut self, k: usize, value: f32) {
+    pub(crate) fn set(&mut self, k: usize, value: f32) {
         self.values[k] = value;
         self.stale[k / Self::BLOCK] = true;
     }
 
     /// The place of the largest value, the first of equal ones (no value is NaN).
-    fn top(&mut self) -> usize {
+    pub(crate) fn top(&mut self) -> usize {
         for (b, stale) in self.stale.iter_mut().enumerate() {
             if *stale {
                 let start = b * Self::BLOCK;
-                let end = (start + Self::BLOCK).min(self.values.len());
-                let mut best = start;
-                for k in start..end {
-                    if self.values[k] > self.values[best] {
-                        best = k;
-                    }
-                }
-                self.best[b] = best;
+                let block = &self.values[start..(start + Self::BLOCK).min(self.values.len())];
+                // the value first, then its place: the computer compares many at once so
+                let most = block.iter().fold(f32::NEG_INFINITY, |most, &v| if v > most { v } else { most });
+                self.best[b] = start + block.iter().position(|&v| v == most).unwrap_or(0);
                 *stale = false;
             }
         }
@@ -691,7 +700,7 @@ impl Peaks {
 }
 
 /// Goes on from the end of a stroke to the next one where the link is lost in the dark.
-fn linked(strokes: &[Stroke], dark: &Plane, px: f64) -> Vec<Stroke> {
+pub(crate) fn linked(strokes: &[Stroke], dark: &Plane, px: f64) -> Vec<Stroke> {
     let end_of = |n: usize, first: bool| if first { strokes[n][0] } else { strokes[n][strokes[n].len() - 1] };
     let key = |p: (f64, f64)| ((p.0 / LINK) as i64, (p.1 / LINK) as i64);
     let mut ends: HashMap<(i64, i64), Vec<(usize, bool)>> = HashMap::new();
@@ -761,7 +770,7 @@ fn thinned(s: &[(f64, f64)]) -> Stroke {
 }
 
 /// Its corners cut twice, its ends kept.
-fn softened(mut s: Stroke) -> Stroke {
+pub(crate) fn softened(mut s: Stroke) -> Stroke {
     for _ in 0..2 {
         if s.len() < 3 {
             return s;
@@ -844,12 +853,12 @@ pub fn contours(image: &Grey, detail: Detail, darker: f64, w: f64, h: f64) -> Ve
     let level = match detail {
         Detail::Coarse => 0.026,
         Detail::Normal => 0.018,
-        Detail::Fine => 0.012,
+        Detail::Fine | Detail::Finest => 0.012,
     } * std::hint::black_box(2.0_f64).powf(-darker / 25.0);
     let least = match detail {
         Detail::Coarse => 4.0,
         Detail::Normal => 2.6,
-        Detail::Fine => 1.8,
+        Detail::Fine | Detail::Finest => 1.8,
     };
     let mut lines = features(&v, px, level, least);
     lines.extend(spots(&v, px, pen));

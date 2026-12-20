@@ -1,6 +1,7 @@
 //! Signs that are common in notes and rare in fonts: their shapes, and what stands in for what.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::LazyLock;
 
 use serde_json::Value;
@@ -8,19 +9,44 @@ use vecscribe_geometry::Stroke;
 
 use crate::strokefont::points;
 
+/// What is looked up for every letter of a note.
+pub type ByChar<T> = HashMap<char, T, BuildHasherDefault<CharHasher>>;
+
+/// A quick hash of characters. The keys are the letters of a note, of which there are only so many: nobody can make the
+/// map slow by choosing them.
+#[derive(Debug, Default)]
+pub struct CharHasher(u64);
+
+impl Hasher for CharHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u32(byte.into());
+        }
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        let mixed = (self.0 ^ u64::from(n)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = mixed ^ mixed >> 32;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 struct Signs {
     /// Small letters are 1 high, the baseline is 0, up is negative.
-    shapes: HashMap<char, Vec<Stroke>>,
+    shapes: ByChar<Vec<Stroke>>,
     /// What to try when the font has no glyph of its own.
-    instead: HashMap<char, char>,
-    written_out: HashMap<char, String>,
-    superscripts: HashMap<char, char>,
-    subscripts: HashMap<char, char>,
+    instead: ByChar<char>,
+    written_out: ByChar<String>,
+    superscripts: ByChar<char>,
+    subscripts: ByChar<char>,
 }
 
 static SIGNS: LazyLock<Signs> = LazyLock::new(|| {
     let data: Value = serde_json::from_str(include_str!("../data/signs.json")).expect("signs.json is JSON");
-    fn part<T>(data: &Value, name: &str, read: impl Fn(&Value) -> Option<T>) -> HashMap<char, T> {
+    fn part<T>(data: &Value, name: &str, read: impl Fn(&Value) -> Option<T>) -> ByChar<T> {
         let entry = |(ch, value): (&String, &Value)| Some((only_char(ch)?, read(value)?));
         data[name].as_object().and_then(|o| o.iter().map(entry).collect()).expect("signs.json has every part")
     }

@@ -45,6 +45,7 @@ impl Detail {
             Self::Coarse => 0.6,
             Self::Normal => 0.45,
             Self::Fine => 0.35,
+            Self::Finest => 0.3,
         }
     }
 }

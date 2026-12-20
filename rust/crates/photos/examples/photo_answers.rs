@@ -8,7 +8,8 @@ use std::io::{self, BufRead, Write};
 use serde_json::{Value, json};
 use vecscribe_imaging::Grey;
 use vecscribe_photos::{
-    Detail, PhotoOptions, Setting, contours, draw_photo, hatch, is_line_art, lines, open_photo, pen_drawing, shade, waves,
+    Detail, PhotoOptions, Setting, contours, draw_photo, even_drawing, hatch, is_line_art, lines, open_photo, pen_drawing, shade,
+    sharp_contours, waves,
 };
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -82,6 +83,7 @@ fn answer(q: &Value) -> Value {
     let detail = match q["detail"].as_str() {
         Some("coarse") => Detail::Coarse,
         Some("fine") => Detail::Fine,
+        Some("finest") => Detail::Finest,
         _ => Detail::Normal,
     };
     let (dark, mm_w, mm_h) =
@@ -92,6 +94,8 @@ fn answer(q: &Value) -> Value {
         Some("lines") => lines(&image, detail, dark, mm_w, mm_h),
         Some("shade") => shade(&image, detail, dark, mm_w, mm_h),
         Some("pen") => pen_drawing(&image, detail, dark, mm_w, mm_h),
+        Some("sharp") => even_drawing(&image, dark, mm_w, mm_h),
+        Some("sharp contours") => sharp_contours(&image, dark, mm_w, mm_h),
         Some("contours") => contours(&image, detail, dark, mm_w, mm_h),
         Some("line_art") => return json!({ "line_art": is_line_art(&image) }),
         other => return json!({ "error": format!("unknown question {other:?}") }),

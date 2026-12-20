@@ -143,10 +143,10 @@ impl Units {
     }
 
     /// The steps of the jog buttons, mm: the page's, or round inches near them.
-    pub fn jog_steps(self) -> [f64; 4] {
+    pub fn jog_steps(self) -> [f64; 5] {
         match self {
-            Self::Mm => [0.1, 1.0, 10.0, 50.0],
-            Self::Inches => [0.005, 0.05, 0.5, 2.0].map(inches),
+            Self::Mm => [0.1, 1.0, 5.0, 10.0, 50.0],
+            Self::Inches => [0.005, 0.05, 0.25, 0.5, 2.0].map(inches),
         }
     }
 
@@ -177,8 +177,8 @@ impl Units {
 }
 
 /// The same step in other units: the one at the same place in the list.
-pub fn same_step(step: f64, from: [f64; 4], to: [f64; 4]) -> f64 {
-    let at = from.iter().position(|s| (s - step).abs() < 1e-9).unwrap_or(2);
+pub fn same_step(step: f64, from: [f64; 5], to: [f64; 5]) -> f64 {
+    let at = from.iter().position(|s| (s - step).abs() < 1e-9).unwrap_or(1);
     to[at]
 }
 
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!((mm.readout(60.0), inch.readout(60.0)), ("60.0".into(), "2.362".into()));
         assert_eq!((inch.parse("0.5"), inch.parse(""), mm.parse("12.5")), (12.7, 0.0, 12.5));
         assert!(inch.parse("half").is_nan());
-        assert_eq!(inch.jog_steps().map(|s| inch.number(s)), ["0.005", "0.05", "0.5", "2"].map(String::from));
+        assert_eq!(inch.jog_steps().map(|s| inch.number(s)), ["0.005", "0.05", "0.25", "0.5", "2"].map(String::from));
         assert_eq!((inch.room(inches(3.0)), mm.room(80.0)), (inches(3.5), 90.0));
     }
 
@@ -207,8 +207,8 @@ mod tests {
     fn a_step_keeps_its_place_in_the_other_list() {
         let (mm, inch) = (Units::Mm.jog_steps(), Units::Inches.jog_steps());
         assert_eq!(same_step(1.0, mm, inch), inch[1]);
-        assert_eq!(same_step(inch[3], inch, mm), 50.0);
-        assert_eq!(same_step(7.0, mm, inch), inch[2], "an unknown step becomes the usual one");
+        assert_eq!(same_step(inch[3], inch, mm), 10.0);
+        assert_eq!(same_step(7.0, mm, inch), inch[1], "an unknown step becomes the usual one");
         assert_eq!(Units::named(Some("in")), Units::Inches);
         assert_eq!(Units::named(None).code(), "mm");
     }

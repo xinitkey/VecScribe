@@ -101,7 +101,7 @@ impl Dialog {
         .align_y(Center);
         let field = column![
             text(lang.t("fontText")).size(12).color(soft),
-            text_input(&lang.t("fontSample"), &self.text).on_input(Msg::Text).size(14).padding(7),
+            text_input(&lang.t("fontSample"), &self.text).on_input(Msg::Text).style(look::input(look)).size(14).padding(7),
         ]
         .spacing(4);
         let cards = self.cards.iter().map(|card| {

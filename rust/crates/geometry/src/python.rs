@@ -107,6 +107,10 @@ pub fn repr(value: f64) -> String {
 #[must_use]
 pub fn python_float(text: &str) -> Option<f64> {
     let t = text.trim();
+    // nearly every number is plain, and is read as it stands
+    if t.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+' | b'e' | b'E')) {
+        return t.parse().ok();
+    }
     if t.contains('_') {
         let b = t.as_bytes();
         let fine = (0..b.len())
@@ -127,7 +131,11 @@ pub fn python_float(text: &str) -> Option<f64> {
 /// `int(text)` of Python.
 #[must_use]
 pub fn python_int(text: &str) -> Option<i64> {
-    let t = text.trim().replace('_', "");
+    let t = text.trim();
+    if !t.contains('_') {
+        return t.parse().ok();
+    }
+    let t = t.replace('_', "");
     let digits = t.trim_start_matches(['+', '-']);
     if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) || text.trim().starts_with('_') {
         return None;

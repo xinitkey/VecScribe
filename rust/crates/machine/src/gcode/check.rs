@@ -4,11 +4,12 @@
 //! It reads the program the way Grbl would, modal state included, and accepts only a few commands; anything it cannot
 //! reason about is refused rather than let through.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use super::pen::PenState;
 use crate::geometry::{Envelope, Point, distance};
-use crate::numbers::{general, greater, lesser};
+use crate::numbers::{general, greater, leading_number, lesser};
 use crate::profile::{MachineProfile, PenMechanism};
 
 const ALLOWED_G: [f64; 8] = [0.0, 1.0, 4.0, 17.0, 21.0, 54.0, 90.0, 94.0];
@@ -188,7 +189,26 @@ pub struct InkStroke {
 /// The commands of a program: no comments, blank lines and spaces, upper case.
 #[must_use]
 pub fn clean_lines(gcode: &str) -> Vec<String> {
-    split_lines(gcode).map(clean).filter(|line| !line.is_empty() && line != "%").collect()
+    commands(gcode).map(Cow::into_owned).collect()
+}
+
+fn commands(gcode: &str) -> impl Iterator<Item = Cow<'_, str>> {
+    let mut rest = Some(gcode);
+    let lines = std::iter::from_fn(move || {
+        let text = rest?;
+        // the lines of our own programs are as they should be, which is seen at once; any others are cleaned
+        let plain = text.bytes().position(|b| !matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-'));
+        let end = match plain {
+            Some(at) if text.as_bytes()[at] != b'\n' => text[at..].find('\n').map(|more| at + more),
+            end => end,
+        };
+        let line = end.map_or(text, |end| &text[..end]);
+        rest = end.map(|end| &text[end + 1..]);
+        let as_it_is = plain == end;
+        let cleaned = (!as_it_is).then(|| split_lines(line).map(clean).map(Cow::Owned));
+        Some(as_it_is.then_some(Cow::Borrowed(line)).into_iter().chain(cleaned.into_iter().flatten()))
+    });
+    lines.flatten().filter(|line| !line.is_empty() && line != "%")
 }
 
 fn split_lines(text: &str) -> impl Iterator<Item = &str> {
@@ -214,32 +234,27 @@ fn clean(raw: &str) -> String {
     line.to_uppercase()
 }
 
-/// The letters and numbers of a line; none when there is anything else in it.
-fn split_words(line: &str) -> Option<Vec<(char, f64)>> {
-    let mut words = Vec::new();
+/// A letter and its number.
+type Word = (char, f64);
+
+/// Fills in the letters and numbers of a line; none when there is anything else in it.
+fn split_words(line: &str, words: &mut Vec<Word>) -> Option<()> {
+    words.clear();
     let mut rest = line;
     while let Some(letter) = rest.chars().next() {
         if !letter.is_ascii_uppercase() {
             return None;
         }
-        let number = &rest[1..];
-        let signed = usize::from(number.starts_with(['+', '-']));
-        let digits = |from: usize| number[from..].bytes().take_while(u8::is_ascii_digit).count();
-        let whole = digits(signed);
-        let mut end = signed + whole;
-        if number[end..].starts_with('.') {
-            let fraction = digits(end + 1);
-            if whole + fraction > 0 {
-                end += 1 + fraction;
-            }
-        }
-        if end == signed {
-            return None;
-        }
-        words.push((letter, number[..end].parse().ok()?));
-        rest = &number[end..];
+        let (number, end) = leading_number(&rest[1..])?;
+        words.push((letter, number));
+        rest = &rest[1 + end..];
     }
-    Some(words)
+    Some(())
+}
+
+/// Whether a command is among the words.
+fn has(words: &[Word], letter: char, code: f64) -> bool {
+    words.contains(&(letter, code))
 }
 
 /// The values of a line.
@@ -277,7 +292,7 @@ enum Motion {
     Linear,
 }
 
-struct Checker<'p> {
+struct Checker<'p, 'l> {
     profile: &'p MachineProfile,
     envelope: Envelope,
     report: ProgramReport,
@@ -290,19 +305,22 @@ struct Checker<'p> {
     feed: f64,
     millimetres: bool,
     absolute: bool,
-    ink: Vec<InkStroke>,
+    /// None: nobody asks what is drawn.
+    ink: Option<Vec<InkStroke>>,
     /// Whether the pen is up after each line.
     up: Vec<bool>,
     number: usize,
-    line: String,
+    line: Cow<'l, str>,
+    /// Of the line, kept here so that not every line needs memory of its own.
+    words: Vec<Word>,
 }
 
-impl<'p> Checker<'p> {
-    fn run(profile: &'p MachineProfile, envelope: Envelope, lines: Vec<String>) -> Self {
+impl<'p, 'l> Checker<'p, 'l> {
+    fn run(profile: &'p MachineProfile, envelope: Envelope, gcode: &'l str, ink: Option<Vec<InkStroke>>) -> Self {
         let mut c = Self {
             profile,
             envelope,
-            report: ProgramReport { lines: lines.len(), ..ProgramReport::default() },
+            report: ProgramReport::default(),
             at: None,
             z: 0.0,
             pen: None,
@@ -310,12 +328,13 @@ impl<'p> Checker<'p> {
             feed: 0.0,
             millimetres: false,
             absolute: false,
-            ink: Vec::new(),
-            up: Vec::with_capacity(lines.len()),
+            ink,
+            up: Vec::new(),
             number: 0,
-            line: String::new(),
+            line: Cow::Borrowed(""),
+            words: Vec::new(),
         };
-        for (n, line) in lines.into_iter().enumerate() {
+        for (n, line) in commands(gcode).enumerate() {
             c.number = n + 1;
             c.line = line;
             if let Err(fault) = c.check_line() {
@@ -323,6 +342,7 @@ impl<'p> Checker<'p> {
             }
             c.up.push(c.pen == Some(PenState::Up));
         }
+        c.report.lines = c.number;
         if c.number == 0 {
             c.bad(Fault::Empty);
         } else if c.pen != Some(PenState::Up) {
@@ -333,61 +353,62 @@ impl<'p> Checker<'p> {
 
     fn bad(&mut self, fault: Fault) {
         if self.report.violations.len() < MOST_VIOLATIONS {
-            let line = (self.number > 0).then(|| (self.number, self.line.clone()));
+            let line = (self.number > 0).then(|| (self.number, self.line.to_string()));
             self.report.violations.push(Violation { line, fault });
         }
     }
 
     /// An error ends the line; what is noted with `bad` does not.
     fn check_line(&mut self) -> Result<(), Fault> {
-        if self.line.chars().count() + 1 > LONGEST_LINE {
+        if self.line.len() >= LONGEST_LINE && self.line.chars().count() + 1 > LONGEST_LINE {
             return Err(Fault::TooLong);
         }
-        let words = split_words(&self.line).ok_or(Fault::NotPlain)?;
-        let (mut gs, mut ms, mut values) = (Vec::new(), Vec::new(), Values::default());
-        for (letter, number) in words {
-            match letter {
-                'G' => gs.push(number),
-                'M' => ms.push(number),
-                _ => match values.slot(letter) {
-                    Some(slot @ None) => *slot = Some(number),
-                    _ => return Err(Fault::Word(letter)),
-                },
+        let mut words = std::mem::take(&mut self.words);
+        let done = split_words(&self.line, &mut words).ok_or(Fault::NotPlain).and_then(|()| self.check_words(&words));
+        self.words = words;
+        done
+    }
+
+    fn check_words(&mut self, words: &[Word]) -> Result<(), Fault> {
+        let mut values = Values::default();
+        for &(letter, number) in words.iter().filter(|(letter, _)| !matches!(letter, 'G' | 'M')) {
+            match values.slot(letter) {
+                Some(slot @ None) => *slot = Some(number),
+                _ => return Err(Fault::Word(letter)),
             }
         }
-        let refused = |codes: &[f64], allowed: &[f64], letter| {
-            let bad = codes.iter().filter(|c| !allowed.contains(c));
-            bad.map(|c| format!("{letter}{}", general(*c))).collect::<Vec<_>>()
+        let refused = |letter: char, allowed: &'static [f64]| {
+            let bad = words.iter().filter(move |(l, code)| *l == letter && !allowed.contains(code));
+            bad.map(|(letter, code)| format!("{letter}{}", general(*code)))
         };
-        let mut bad = refused(&gs, &ALLOWED_G, 'G');
-        bad.extend(refused(&ms, &ALLOWED_M, 'M'));
+        let bad: Vec<String> = refused('G', &ALLOWED_G).chain(refused('M', &ALLOWED_M)).collect();
         if !bad.is_empty() {
             return Err(Fault::Commands(bad));
         }
-        self.apply(&gs, &ms, &values)
+        self.apply(words, &values)
     }
 
-    fn apply(&mut self, gs: &[f64], ms: &[f64], v: &Values) -> Result<(), Fault> {
-        self.millimetres |= gs.contains(&21.0);
-        self.absolute |= gs.contains(&90.0);
+    fn apply(&mut self, words: &[Word], v: &Values) -> Result<(), Fault> {
+        self.millimetres |= has(words, 'G', 21.0);
+        self.absolute |= has(words, 'G', 90.0);
         if let Some(feed) = v.f {
             self.set_feed(feed, if v.z.is_some() { Z_FEED } else { self.profile.motion.max_feed });
         }
-        if gs.contains(&4.0) {
+        if has(words, 'G', 4.0) {
             match v.p {
                 Some(seconds) if (0.0..=LONGEST_DWELL).contains(&seconds) => self.report.seconds += seconds,
                 _ => self.bad(Fault::Dwell),
             }
             return if v.moves() { Err(Fault::DwellMoves) } else { Ok(()) };
         }
-        for &g in gs {
-            if g == 0.0 {
+        for &(_, code) in words.iter().filter(|(letter, _)| *letter == 'G') {
+            if code == 0.0 {
                 self.motion = Some(Motion::Rapid);
-            } else if g == 1.0 {
+            } else if code == 1.0 {
                 self.motion = Some(Motion::Linear);
             }
         }
-        if let Err(fault) = self.spindle(ms, v) {
+        if let Err(fault) = self.spindle(words, v) {
             self.bad(fault);
         }
         if v.moves() { self.go(v) } else { Ok(()) }
@@ -400,7 +421,7 @@ impl<'p> Checker<'p> {
         self.feed = feed;
     }
 
-    fn spindle(&mut self, ms: &[f64], v: &Values) -> Result<(), Fault> {
+    fn spindle(&mut self, words: &[Word], v: &Values) -> Result<(), Fault> {
         let profile = self.profile;
         let pen = &profile.pen;
         if v.s.is_some_and(|s| !(0.0..=pen.s_max as f64).contains(&s)) {
@@ -409,8 +430,8 @@ impl<'p> Checker<'p> {
         if pen.mechanism != PenMechanism::Spindle {
             return Ok(());
         }
-        let off = ms.contains(&5.0);
-        if ms.contains(&3.0) || (v.s.is_some() && !off) {
+        let off = has(words, 'M', 5.0);
+        if has(words, 'M', 3.0) || (v.s.is_some() && !off) {
             let s = v.s.ok_or(Fault::NoSpindle)?;
             self.set_pen(if s == pen.s_up as f64 { PenState::Up } else { PenState::Down });
         } else if off && self.pen == Some(PenState::Down) && pen.s_down != 0 {
@@ -422,7 +443,9 @@ impl<'p> Checker<'p> {
     fn set_pen(&mut self, to: PenState) {
         if to == PenState::Down && self.pen != Some(PenState::Down) {
             self.report.strokes += 1;
-            self.ink.push(InkStroke { first: self.number, last: self.number, points: self.at.into_iter().collect() });
+            if let Some(ink) = &mut self.ink {
+                ink.push(InkStroke { first: self.number, last: self.number, points: self.at.into_iter().collect() });
+            }
             if let Some(at) = self.at {
                 self.extend_bounds(at);
             }
@@ -479,7 +502,7 @@ impl<'p> Checker<'p> {
         match pen {
             PenState::Down => {
                 self.report.draw_mm += length;
-                if let Some(stroke) = self.ink.last_mut() {
+                if let Some(stroke) = self.ink.as_mut().and_then(|ink| ink.last_mut()) {
                     stroke.points.push(to);
                     stroke.last = self.number;
                 }
@@ -514,13 +537,13 @@ impl<'p> Checker<'p> {
 /// Looks at a program; [`ProgramReport::is_ok`] tells whether it may be sent.
 #[must_use]
 pub fn check_program(gcode: &str, profile: &MachineProfile, envelope: Envelope) -> ProgramReport {
-    Checker::run(profile, envelope, clean_lines(gcode)).report
+    Checker::run(profile, envelope, gcode, None).report
 }
 
 /// What the program draws, in coordinates of the machine.
 #[must_use]
 pub fn trace_program(gcode: &str, profile: &MachineProfile, envelope: Envelope) -> Vec<InkStroke> {
-    let mut ink = Checker::run(profile, envelope, clean_lines(gcode)).ink;
+    let mut ink = Checker::run(profile, envelope, gcode, Some(Vec::new())).ink.unwrap_or_default();
     ink.retain(|s| !s.points.is_empty());
     ink
 }
@@ -528,9 +551,8 @@ pub fn trace_program(gcode: &str, profile: &MachineProfile, envelope: Envelope) 
 /// After each line: is the pen up, with its dwell over?
 #[must_use]
 pub fn pen_up_lines(gcode: &str, profile: &MachineProfile, envelope: Envelope) -> Vec<bool> {
-    let lines = clean_lines(gcode);
-    let settled: Vec<bool> = lines.iter().skip(1).map(|line| !line.starts_with("G4")).chain([true]).collect();
-    let up = Checker::run(profile, envelope, lines).up;
+    let settled = commands(gcode).skip(1).map(|line| !line.starts_with("G4")).chain([true]);
+    let up = Checker::run(profile, envelope, gcode, None).up;
     up.into_iter().zip(settled).map(|(up, settled)| up && settled).collect()
 }
 

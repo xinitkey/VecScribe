@@ -29,6 +29,7 @@ mod tour;
 mod tuning;
 mod units;
 mod update;
+mod watch;
 mod wizard;
 mod wording;
 mod work;

@@ -4,12 +4,12 @@
 //! itself and serves glyphs with the baseline at y = 0, up negative, small letters 1 high, the ink beginning at x = 0.
 //! Signs that are common in notes and missing in a font are replaced or drawn.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use vecscribe_geometry::{Point, Stroke};
 
-use crate::{FontError, StrokeFont, signs};
+use crate::{ByChar, FontError, StrokeFont, signs};
 
 /// Horizontal bands by which the sides of neighbouring letters are compared, in heights of small letters.
 const BAND_TOP: f64 = -2.4;
@@ -26,6 +26,7 @@ const MEASURED: &str = "аеинопстмхкшгяaceimnorsuvwxz";
 /// Fewer of them tell too little.
 const LEAST_MEASURED: usize = 3;
 
+/// Where the ink of a letter begins or ends in each band.
 type Side = [Option<f64>; BANDS];
 
 /// A letter, ready to be placed.
@@ -35,16 +36,32 @@ pub struct GlyphShape {
     pub strokes: Vec<Stroke>,
     /// Width of the ink.
     pub width: f64,
-    /// Where the ink of each band begins and ends.
-    left: Side,
-    right: Side,
+    left: Profile,
+    /// Of the band itself and of those above and below it: where the ink ends that is nearest to the next letter.
+    right: Profile,
+}
+
+/// One side of a letter, as [`kern`] looks at it for every two letters of a note.
+#[derive(Debug, Clone, PartialEq)]
+struct Profile {
+    /// A bit for each band with ink.
+    inked: u32,
+    /// Endlessly far away where there is none.
+    edge: [f64; BANDS],
+}
+
+impl Profile {
+    fn new(side: &Side, without: f64) -> Self {
+        let inked = (0..BANDS).filter(|&i| side[i].is_some()).fold(0, |bits, i| bits | 1 << i);
+        Self { inked, edge: side.map(|x| x.unwrap_or(without)) }
+    }
 }
 
 impl GlyphShape {
     /// Something without ink that takes up room.
     #[must_use]
-    pub const fn room(width: f64) -> Self {
-        Self { strokes: Vec::new(), width, left: [None; BANDS], right: [None; BANDS] }
+    pub fn room(width: f64) -> Self {
+        Self::with_sides(Vec::new(), width, &[None; BANDS], &[None; BANDS])
     }
 
     /// None without any ink.
@@ -55,7 +72,13 @@ impl GlyphShape {
         let right = xs().reduce(f64::max)?;
         let moved: Vec<Stroke> = strokes.clone().map(|s| s.iter().map(|p| Point::new(p.x - left, p.y)).collect()).collect();
         let (begins, ends) = sides(&moved);
-        Some(Self { strokes: moved, width: right - left, left: begins, right: ends })
+        Some(Self::with_sides(moved, right - left, &begins, &ends))
+    }
+
+    fn with_sides(strokes: Vec<Stroke>, width: f64, begins: &Side, ends: &Side) -> Self {
+        let around = |i: usize| ends[i.saturating_sub(1)..(i + 2).min(BANDS)].iter().flatten().copied().reduce(f64::max);
+        let nearest: Side = std::array::from_fn(around);
+        Self { strokes, width, left: Profile::new(begins, f64::INFINITY), right: Profile::new(&nearest, f64::NEG_INFINITY) }
     }
 }
 
@@ -65,15 +88,11 @@ impl GlyphShape {
 /// in words.
 #[must_use]
 pub fn kern(a: &GlyphShape, b: &GlyphShape) -> f64 {
-    let mut room: Option<f64> = None;
-    for (i, inner) in b.left.iter().enumerate().filter_map(|(i, x)| x.map(|x| (i, x))) {
-        let facing = &a.right[i.saturating_sub(1)..(i + 2).min(BANDS)];
-        if let Some(nearest) = facing.iter().flatten().copied().reduce(f64::max) {
-            let gap = a.width - nearest + inner;
-            room = Some(room.map_or(gap, |r| r.min(gap)));
-        }
+    if a.right.inked & b.left.inked == 0 {
+        return LOOSE_KERN;
     }
-    room.map_or(LOOSE_KERN, |r| r.clamp(0.0, MAX_KERN))
+    let gaps = a.right.edge.iter().zip(&b.left.edge).map(|(nearest, inner)| a.width - nearest + inner);
+    gaps.fold(f64::INFINITY, f64::min).clamp(0.0, MAX_KERN)
 }
 
 fn sides(strokes: &[Stroke]) -> (Side, Side) {
@@ -147,7 +166,7 @@ fn median(mut values: Vec<f64>) -> f64 {
 #[derive(Debug, Clone)]
 pub struct Typeface {
     fonts: Vec<Measured>,
-    cache: HashMap<char, Option<Arc<GlyphShape>>>,
+    cache: ByChar<Option<Arc<GlyphShape>>>,
     missing: BTreeSet<char>,
 }
 
@@ -160,7 +179,7 @@ impl Typeface {
         if fonts.is_empty() {
             return Err(FontError::NoFonts);
         }
-        Ok(Self { fonts, cache: HashMap::new(), missing: BTreeSet::new() })
+        Ok(Self { fonts, cache: ByChar::default(), missing: BTreeSet::new() })
     }
 
     /// The shape of a letter; none, and noted as missing, when neither a font has it nor is it known how to draw it.

@@ -117,7 +117,7 @@ pub fn view<'a>(lang: Lang, look: Look, left: &Left, open: Option<&Rest>, free: 
             button(text(lang.t("restGo")).size(13).width(Fill).center())
                 .padding([7, 6])
                 .width(Fill)
-                .style(button::primary)
+                .style(look::main)
                 .on_press_maybe(free.then_some(Msg::Go)),
             quiet(lang.t("restClose"), Some(Msg::Close)),
         ]

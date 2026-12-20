@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use serde_json::json;
 use vecscribe_machine::gcode::{ProgramReport, pen_up_lines, trace_program};
-use vecscribe_machine::geometry::{Order, Stroke, travel_envelope};
+use vecscribe_machine::geometry::{Order, Point, Stroke, travel_envelope};
 use vecscribe_machine::plotting::{make_program, program_to_sheet, rest_of_sheet};
 use vecscribe_machine::profile::{Direction, MachineProfile, PenMechanism, ProfileStore};
 
@@ -473,6 +473,21 @@ impl Plotter {
         self.draw(&program, "outline", None)
     }
 
+    /// Draws a snake of 2 cm beside the zero, which brings the ink into the tip. `reach` is what the plotter gets to
+    /// of the sheet: left, top, right, bottom in mm.
+    ///
+    /// # Errors
+    ///
+    /// As [`Plotter::draw_sheet`].
+    pub fn scribble(&self, reach: [f64; 4], width: f64, height: f64) -> Result<(), PlotterError> {
+        let [x0, y0, x1, y1] = reach;
+        let turns = (18.0_f64.min(x1 - x0 - 2.0) / 1.2).floor().max(0.0) as usize;
+        let turn = |k: usize| Point::new(x0 + 1.0 + k as f64 * 1.2, y1.min(y0 + 1.0 + if k % 2 == 1 { 4.0 } else { 0.0 }));
+        let snake: Stroke = (0..=turns).map(turn).collect();
+        let program = make_program(&[snake], width, height, &self.profile(), Order::Best).map_err(not_safe)?;
+        self.draw(program.gcode(), "scribble", None)
+    }
+
     fn draw(&self, gcode: &str, label: &str, plan: Option<SheetPlan>) -> Result<(), PlotterError> {
         let device = self.device.lock();
         self.start(&device, gcode, label, plan, 0)
@@ -698,7 +713,6 @@ mod unfinished_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vecscribe_machine::geometry::Point;
 
     fn plotter() -> (Plotter, std::path::PathBuf) {
         let home =

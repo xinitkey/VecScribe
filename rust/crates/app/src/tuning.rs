@@ -9,8 +9,8 @@ use crate::kept::Choices;
 use crate::look::{self, Look};
 use crate::units::Units;
 use crate::wizard::{js_number, plain};
-use iced::widget::{Space, button, checkbox, column, row, text, text_input};
-use iced::{Center, Element, Fill};
+use iced::widget::{Space, button, checkbox, column, row, rule, text, text_input};
+use iced::{Element, Fill};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use vecscribe_layout::{HandStyleData, SheetSpec};
@@ -24,6 +24,10 @@ pub enum Group {
     Grid,
     /// «Почерк».
     Hand,
+    /// «Свой шрифт из TTF».
+    Font,
+    /// «Обновления».
+    Updates,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,11 +90,11 @@ pub enum Msg {
     Reset(Group),
 }
 
-/// What is being typed, and which group is open.
+/// What is being typed, and which groups are open.
 #[derive(Debug, Default)]
 pub struct Tuning {
     typed: HashMap<&'static str, String>,
-    open: Option<Group>,
+    open: Vec<Group>,
     /// Lines already written on the first sheet: different every time, so not kept, as on the page.
     skip: i64,
 }
@@ -115,8 +119,8 @@ fn shown(kind: Kind, units: Units, v: f64) -> String {
 }
 
 impl Tuning {
-    pub fn is_open(&self) -> bool {
-        self.open.is_some()
+    pub fn is_open(&self, group: Group) -> bool {
+        self.open.contains(&group)
     }
 
     /// The overrides of the sheet with the lines to skip, for the layout.
@@ -199,7 +203,10 @@ impl Tuning {
         let units = choices.units;
         match msg {
             Msg::Open(group) => {
-                self.open = if self.open == Some(group) { None } else { Some(group) };
+                match self.open.iter().position(|g| *g == group) {
+                    Some(i) => drop(self.open.remove(i)),
+                    None => self.open.push(group),
+                }
                 false
             }
             Msg::Flag(key, on) => {
@@ -278,9 +285,9 @@ impl Tuning {
             text(Self::label(lang, units, f)).size(12).color(look.soft()),
             text_input("", &value)
                 .on_input(move |t| Msg::Typed(f.key, t))
-                .size(13)
-                .padding(5)
-                .style(move |t, st| look::field(t, st, wrong)),
+                .size(13.5)
+                .padding([7, 9])
+                .style(look::number(look, wrong)),
             range,
         ]
         .spacing(3)
@@ -299,69 +306,55 @@ impl Tuning {
     }
 
     /// The lines to skip, beside «from the zero point».
-    pub fn skip<'a>(&'a self, choices: &Choices, lang: Lang) -> Element<'a, Msg> {
-        let f = find("skip");
-        let units = choices.units;
-        let value = self.typed.get(f.key).cloned().unwrap_or_else(|| shown(f.kind, units, self.value(f, choices)));
-        let wrong = self.wrong(f, units);
-        row![
-            text(lang.t(f.label)).size(13).width(Fill),
-            text_input("0", &value)
-                .on_input(move |t| Msg::Typed(f.key, t))
-                .size(13)
-                .padding(4)
-                .width(64)
-                .style(move |t, st| look::field(t, st, wrong)),
+    pub fn skip<'a>(&'a self, choices: &Choices, lang: Lang, look: Look) -> Element<'a, Msg> {
+        self.input(find("skip"), choices, lang, look)
+    }
+
+    /// The line that opens a group and closes it, with the panel's line above.
+    pub fn summary<'a>(&self, group: Group, name: String, look: Look) -> Element<'a, Msg> {
+        let open = self.is_open(group);
+        let face = text(format!("{}  {name}", if open { "▾" } else { "▸" })).size(13.5);
+        let face = if open { face.font(look::BOLD) } else { face };
+        column![
+            rule::horizontal(1).style(move |_| line(look)),
+            button(face).padding([2, 0]).width(Fill).style(look::plain).on_press(Msg::Open(group))
         ]
-        .spacing(6)
-        .align_y(Center)
+        .spacing(9)
         .into()
     }
 
-    /// The two groups that open, and the one that is open.
-    pub fn groups<'a>(&'a self, choices: &Choices, lang: Lang, look: Look) -> Element<'a, Msg> {
-        let toggle = |group: Group, key: &str| {
-            let mark = if self.open == Some(group) { "▾" } else { "▸" };
-            button(text(format!("{mark} {}", lang.t(key))).size(13))
-                .padding([5, 10])
-                .style(if self.open == Some(group) { button::primary } else { look::quiet_button(look) })
-                .on_press(Msg::Open(group))
-        };
-        let mut all = column![row![toggle(Group::Grid, "gridAndMargins"), toggle(Group::Hand, "hand")].spacing(8)].spacing(10);
-        let reset = |key: &str, group: Group| {
-            button(text(lang.t(key)).size(12)).padding([5, 10]).style(look::quiet(look)).on_press(Msg::Reset(group))
-        };
+    /// The fields of a group, when it is open.
+    pub fn fields_of<'a>(&'a self, group: Group, choices: &Choices, lang: Lang, look: Look) -> Option<Element<'a, Msg>> {
+        let row = |keys: &[&str]| self.fields(keys, choices, lang, look);
         let tick = |key: &'static str| {
-            checkbox(Self::flag(choices, key))
-                .label(lang.t(match key {
-                    "mirror" => "mirror",
-                    "joined" => "joined",
-                    _ => "hyphenate",
-                }))
-                .text_size(13)
-                .on_toggle(move |on| Msg::Flag(key, on))
+            checkbox(Self::flag(choices, key)).label(lang.t(key)).text_size(13.5).on_toggle(move |on| Msg::Flag(key, on))
         };
-        match self.open {
-            Some(Group::Grid) => {
-                all = all
-                    .push(self.fields(&["cell", "grid_x", "grid_y"], choices, lang, look))
-                    .push(self.fields(&["left", "right", "top", "bottom"], choices, lang, look))
-                    .push(tick("mirror"))
-                    .push(reset("resetSheet", Group::Grid));
-            }
-            Some(Group::Hand) => {
-                all = all
-                    .push(self.fields(&["x_height", "letter_gap", "word_gap"], choices, lang, look))
-                    .push(self.fields(&["slant", "indent", "seed"], choices, lang, look))
-                    .push(self.fields(&["jitter", "variety"], choices, lang, look))
-                    .push(tick("joined"))
-                    .push(tick("hyphenate"))
-                    .push(reset("resetStyle", Group::Hand));
-            }
-            _ => {}
-        }
-        all.into()
+        let reset =
+            |key: &str| button(text(lang.t(key)).size(13.5)).padding([6, 10]).style(look::link).on_press(Msg::Reset(group));
+        let fields = match group {
+            _ if !self.is_open(group) => return None,
+            Group::Grid => column![
+                row(&["cell", "grid_x", "grid_y"]),
+                row(&["left", "right", "top", "bottom"]),
+                tick("mirror"),
+                reset("resetSheet"),
+            ],
+            Group::Hand => column![
+                row(&["x_height", "letter_gap", "word_gap"]),
+                row(&["slant", "indent", "jitter"]),
+                row(&["variety", "seed"]),
+                tick("joined"),
+                tick("hyphenate"),
+                reset("resetStyle"),
+            ],
+            Group::Sheet | Group::Font | Group::Updates => return None,
+        };
+        Some(fields.spacing(10).into())
     }
+}
+
+fn line(look: Look) -> rule::Style {
+    rule::Style { color: look.line(), radius: 0.0.into(), fill_mode: rule::FillMode::Full, snap: true }
 }
 
 #[cfg(test)]

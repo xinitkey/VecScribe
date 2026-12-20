@@ -10,7 +10,7 @@ mod typeface;
 pub use convert::convert_ttf;
 pub use error::FontError;
 pub use library::{DEFAULT_FONT, FontInfo, FontLibrary, FontOrigin, TECHNICAL_FONT};
-pub use signs::{subscript, superscript, written_out};
+pub use signs::{ByChar, CharHasher, subscript, superscript, written_out};
 pub use strokefont::{EXTENSION, StrokeFont};
 pub use typeface::{GlyphShape, LOOSE_KERN, MAX_KERN, Typeface, kern};
 

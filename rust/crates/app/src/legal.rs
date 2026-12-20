@@ -157,7 +157,7 @@ pub fn ask(question: Question, lang: Lang, look: Look) -> Element<'static, Msg> 
     let side = |label: &'static str, to: Lang| {
         button(text(label).size(13))
             .padding([6, 14])
-            .style(if lang == to { button::primary } else { look::quiet_button(look) })
+            .style(if lang == to { look::main } else { look::quiet_button(look) })
             .on_press(Msg::SetLang(to))
     };
     let language = row![

@@ -1116,12 +1116,11 @@ pub(crate) fn wipeout_from(parts: &Parts) -> Result<(Wipeout, Graphic), Structur
     Ok((w, g))
 }
 
-fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
-    let parts = Parts::new(tags, r12_doc);
+fn entity_from(parts: &Parts) -> Result<Entity, StructureError> {
     let kind = parts.kind().to_owned();
     let handle = parts.handle();
     let owner = parts.owner();
-    let simple = || graphic_simple(&parts);
+    let simple = || graphic_simple(parts);
     let (graphic, data) = match kind.as_str() {
         "LINE" => {
             let (mut start, mut end, mut extrusion) = (NULLVEC, NULLVEC, Z_AXIS);
@@ -1211,15 +1210,15 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             (simple(), Data::Solid { vtx, extrusion, invisible_edges, given })
         }
         "TEXT" | "ATTRIB" | "ATTDEF" => {
-            let (t, g) = text_from(&parts, &kind);
+            let (t, g) = text_from(parts, &kind);
             (g, Data::Text(t))
         }
         "MTEXT" => {
-            let (m, g) = mtext_from(&parts);
+            let (m, g) = mtext_from(parts);
             (g, Data::MText(m))
         }
         "LWPOLYLINE" => {
-            let mut g = graphic_fast(&parts);
+            let mut g = graphic_fast(parts);
             let mut points: Vec<[f64; 5]> = Vec::new();
             let (mut flags, mut const_width, mut elevation, mut extrusion) = (0, None, 0.0, Z_AXIS);
             let mut rest = Vec::new();
@@ -1311,7 +1310,7 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             (simple(), data)
         }
         "SPLINE" => {
-            let mut g = graphic_fast(&parts);
+            let mut g = graphic_fast(parts);
             let mut sp = Spline {
                 flags: 0,
                 degree: 3,
@@ -1346,7 +1345,7 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             (g, Data::Spline(sp))
         }
         "HATCH" | "MPOLYGON" => {
-            let (h, g) = hatch_from(&parts)?;
+            let (h, g) = hatch_from(parts)?;
             (g, Data::Hatch(h))
         }
         "INSERT" => {
@@ -1392,7 +1391,7 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             (simple(), Data::Insert(ins))
         }
         "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => {
-            let mut g = graphic_fast(&parts);
+            let mut g = graphic_fast(parts);
             let mut d = Dimension { geometry: None, insert: None, text_midpoint: None, extrusion: Z_AXIS, content: None };
             let mut rest = Vec::new();
             for t in parts.sub(2) {
@@ -1409,7 +1408,7 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             (g, Data::Dimension(d))
         }
         "LEADER" => {
-            let mut g = graphic_fast(&parts);
+            let mut g = graphic_fast(parts);
             let mut l = Leader {
                 vertices: Vec::new(),
                 dimstyle: "Standard".to_owned(),
@@ -1445,11 +1444,11 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             (g, Data::Leader(l))
         }
         "WIPEOUT" => {
-            let (w, g) = wipeout_from(&parts)?;
+            let (w, g) = wipeout_from(parts)?;
             (g, Data::Wipeout(w))
         }
         "XLINE" | "RAY" => {
-            let mut g = graphic_fast(&parts);
+            let mut g = graphic_fast(parts);
             let (mut start, mut unit_vector) = (NULLVEC, Z_AXIS);
             let mut rest = Vec::new();
             for t in parts.sub(2) {
@@ -1462,10 +1461,10 @@ fn entity_from(tags: &Tags, r12_doc: bool) -> Result<Entity, StructureError> {
             g.recover(rest);
             (g, Data::XLine { start, unit_vector })
         }
-        "VIEWPORT" => (graphic_fast(&parts), Data::Viewport),
-        _ => rare::load(&parts)?,
+        "VIEWPORT" => (graphic_fast(parts), Data::Viewport),
+        _ => rare::load(parts)?,
     };
-    Ok(Entity { kind, handle, owner, graphic, data, xdata: parts.xdata })
+    Ok(Entity { kind, handle, owner, graphic, data, xdata: parts.xdata.clone() })
 }
 
 /// A layer: `LAYER`.
@@ -1788,7 +1787,7 @@ pub fn load(sections: Sections) -> Result<Doc, StructureError> {
     doc.header.extend(header_variables(&sections.header)?);
     // `load_and_bind_dxf_content`: every entity made and put in the database, before they are joined
     let mut database = Database::new(doc.header.get("$HANDSEED"));
-    let mut bind = |list: &[Tags]| -> Result<Vec<(Parts, Bound)>, StructureError> {
+    let bind = |database: &mut Database, list: &[Tags]| -> Result<Vec<(Parts, Bound)>, StructureError> {
         list.iter()
             .map(|tags| {
                 let parts = Parts::new(tags, r12);
@@ -1798,20 +1797,21 @@ pub fn load(sections: Sections) -> Result<Doc, StructureError> {
             })
             .collect()
     };
-    let tables = bind(&sections.tables)?;
+    let tables = bind(&mut database, &sections.tables)?;
     let mut made = |list: &[Tags]| -> Result<Vec<Made>, StructureError> {
         list.iter()
             .map(|tags| {
-                check_loading(&Parts::new(tags, r12))?;
-                let entity = entity_from(tags, r12)?;
-                let (parts, bound) = bind(std::slice::from_ref(tags))?.remove(0);
+                let parts = Parts::new(tags, r12);
+                check_loading(&parts)?;
+                let entity = entity_from(&parts)?;
+                let bound = database.bind(&parts)?;
                 Ok(Made { entity: Entity { handle: bound.handle.clone(), ..entity }, parts, bound })
             })
             .collect()
     };
     let entities = made(&sections.entities)?;
     let blocks = made(&sections.blocks)?;
-    let objects = bind(&sections.objects)?;
+    let objects = bind(&mut database, &sections.objects)?;
     // the tables
     // the handles of the layouts the block records name
     let mut links: HashMap<String, String> = HashMap::new();

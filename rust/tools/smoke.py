@@ -4,12 +4,14 @@ WINDOW and CLI are one program but on Windows, where that of the window has no c
 needed, so they are copied to an empty folder first; only the standard library of Python is used here.
 """
 
+import ctypes
 import os
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 
@@ -26,6 +28,21 @@ def run(program: Path, *args: str, fails: int = 0) -> str:
                        text=True, encoding="utf-8", errors="replace", timeout=180)
     assert r.returncode == fails, (program.name, args, r.returncode, r.stdout, r.stderr)
     return r.stdout + r.stderr
+
+
+def spent(process: subprocess.Popen) -> float:
+    """Seconds of the processor a running program has used."""
+    if sys.platform == "win32":
+        times = [ctypes.c_uint64() for _ in range(4)]
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not kernel.GetProcessTimes(ctypes.c_void_p(int(process._handle)), *map(ctypes.byref, times)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return (times[2].value + times[3].value) / 1e7
+    said = subprocess.run(["ps", "-o", "time=", "-p", str(process.pid)], capture_output=True, text=True, check=True).stdout
+    total = 0.0
+    for part in said.strip().replace("-", ":").split(":"):
+        total = total * 60 + float(part)        # no days: it runs for half a minute
+    return total
 
 
 def png(width: int, height: int, grey) -> bytes:
@@ -116,5 +133,19 @@ if sys.platform == "win32" and env.pop("ICED_BACKEND", None):
     assert size(home / "own.png") == size(home / "window.png")
     print("the window with a graphics card of its own choice:", *size(home / "own.png"))
 shutil.copy(home / "window.png", sys.argv[4]) if len(sys.argv) > 4 else None
+
+# what following the pen costs the processor while a sheet is written, on the simulated plotter
+(home / "лист.txt").write_text("Перо идёт по листу, а за ним кружок.\n\n" * 12, "utf-8")
+writing = subprocess.Popen([window, "--plot", "demo", "лист.txt"], env=env | {"VECSCRIBE_HOME": str(home / "writing")}, cwd=home)
+try:
+    time.sleep(8)
+    before = spent(writing)
+    time.sleep(20)
+    share = (spent(writing) - before) / 20
+    assert writing.poll() is None, "the window does not stay open while it writes"
+    print(f"while it writes: {share:.0%} of one processor core, drawn by {env.get('ICED_BACKEND', 'a renderer of its choice')}")
+finally:
+    writing.kill()
+    writing.wait()
 shutil.rmtree(home, ignore_errors=True)
 print("smoke test passed")

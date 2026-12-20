@@ -205,7 +205,7 @@ impl Tour {
         let last = self.step == n - 1;
         let finished = l.done.is_none() || l.reading || self.is_done(now, now);
         let quiet = |label: String, msg| button(text(label).size(13)).padding([6, 12]).style(look::quiet(look)).on_press(msg);
-        let strong = |label: String, msg| button(text(label).size(13)).padding([6, 12]).style(button::primary).on_press(msg);
+        let strong = |label: String, msg| button(text(label).size(13)).padding([6, 12]).style(look::main).on_press(msg);
         let next_label = lang.t(if last {
             "tFinish"
         } else if finished {

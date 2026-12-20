@@ -367,19 +367,24 @@ impl Notebook {
 
     /// The name field and its buttons, at the head of the text.
     pub fn head(&self, lang: Lang, look: Look) -> Element<'_, Msg> {
-        let quiet =
-            |label: String, msg: Msg| button(text(label).size(12)).padding([5, 10]).style(look::quiet(look)).on_press(msg);
+        let quiet = |label: String, style: fn(&iced::Theme, button::Status) -> button::Style, msg: Msg| {
+            button(text(label).size(13)).padding([6, 11]).style(style).on_press(msg)
+        };
         let field = text_input(&self.placeholder(lang), &self.field)
             .on_input(Msg::Name)
             .on_submit(Msg::NameNow)
-            .size(15)
-            .padding([5, 8])
-            .width(Fill);
-        let all = button(text(lang.t("notesTitle")).size(12))
-            .padding([5, 10])
-            .style(if self.id.is_some() { button::primary } else { look::quiet_button(look) })
-            .on_press(Msg::Open);
-        row![field, quiet(lang.t("noteNew"), Msg::New), all].spacing(6).align_y(Center).into()
+            .size(13.5)
+            .padding([8, 10])
+            .width(Fill)
+            .style(look::input(look));
+        let all = if self.id.is_some() { look::main } else { look::quiet_button(look) };
+        column![
+            row![text(lang.t("note")).size(16).font(look::BOLD), field].spacing(10).align_y(Center),
+            row![quiet(lang.t("noteNew"), look::quiet_button(look), Msg::New), quiet(lang.t("notesTitle"), all, Msg::Open)]
+                .spacing(8),
+        ]
+        .spacing(9)
+        .into()
     }
 
     /// The dialog of all notes, when it is open.
@@ -439,7 +444,7 @@ impl Notebook {
                 button(text(lang.t("close")).size(14)).padding([8, 16]).style(look::quiet(look)).on_press(Msg::Close),
             ]
             .align_y(Center),
-            text_input(&lang.t("notesSearch"), &d.search).on_input(Msg::Search).size(14).padding(7),
+            text_input(&lang.t("notesSearch"), &d.search).on_input(Msg::Search).style(look::input(look)).size(14).padding(7),
             scrollable(list).height(iced::Length::Shrink),
         ]
         .spacing(14);
