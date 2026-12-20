@@ -67,9 +67,21 @@ jobs:
         env:
           ICED_BACKEND: tiny-skia
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/package.py out
+      - name: Install, update and remove
+        if: runner.os == 'Windows'
+        run: python tools/try_setup.py out/VecScribe-setup-windows-x64.exe out/VecScribe-windows-x64.exe
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-setup
+          path: rust/out/VecScribe-setup-windows-x64.exe
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: rust/out/*
+          path: |
+            rust/out/*
+            !rust/out/VecScribe-setup-*
           if-no-files-found: error
           retention-days: 14

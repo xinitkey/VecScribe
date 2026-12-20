@@ -3,7 +3,8 @@
 To be run by a Python that has pypdfium2: the PDF library it ships goes into the programs. In OUT (packaging/out) are
 then, under the names the Python versions look for when they update themselves:
 
-    Windows   VecScribe-windows-x64.exe, VecScribe-cli-windows-x64.exe, VecScribe-bridge-windows-x64.exe
+    Windows   VecScribe-windows-x64.exe, VecScribe-cli-windows-x64.exe, VecScribe-bridge-windows-x64.exe,
+              and with Inno Setup 6 also VecScribe-setup-windows-x64.exe, which installs the first one
     macOS     VecScribe-macos-arm64.app.zip and VecScribe-macos-arm64.tar.gz with VecScribe and VecScribe-bridge
     Linux     VecScribe-linux-x64.tar.gz with the same two
 
@@ -137,6 +138,21 @@ def mac_app(program: Path, version: str, archive: Path) -> None:
     run("ditto", "-c", "-k", "--keepParent", app, archive)
 
 
+def inno_setup() -> Path | None:
+    """The compiler of Inno Setup 6.6 or newer, if it is installed."""
+    places = [Path(os.environ.get(v, "C:/")) / "Inno Setup 6" / "ISCC.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
+    return next(filter(Path.is_file, places), None)
+
+
+def installer(compiler: Path, program: Path, version: str, out: Path) -> Path:
+    made = out / f"VecScribe-setup-{SYSTEM}-{ARCH}.exe"
+    made.unlink(missing_ok=True)
+    run(compiler, f"/DVersion={version}", f"/DProgramFile={program}", f"/O{out}", f"/F{made.stem}",
+        PACKAGING / "windows" / "vecscribe.iss")
+    assert made.is_file(), made
+    return made
+
+
 def tar(programs: dict[str, Path], archive: Path) -> None:
     def plain(info: tarfile.TarInfo) -> tarfile.TarInfo:
         info.uid = info.gid = 0
@@ -161,6 +177,10 @@ def main() -> None:
     if SYSTEM == "windows":
         for name, program in programs.items():
             made.append(Path(shutil.copy2(program, out / f"{name}-{SYSTEM}-{ARCH}.exe")))
+        if compiler := inno_setup():
+            made.append(installer(compiler, window, version, out))
+        else:
+            print("the installer is left out: there is no Inno Setup 6 here")
     else:
         made.append(out / f"VecScribe-{SYSTEM}-{ARCH}.tar.gz")
         made[-1].unlink(missing_ok=True)
