@@ -58,9 +58,12 @@ jobs:
         run: |
           export VECSCRIBE_PDFIUM=$(python -c "import pathlib, pypdfium2_raw as r; print(next(p for p in pathlib.Path(r.__file__).parent.iterdir() if p.suffix in ('.dll', '.dylib', '.so')))")
           cargo test --locked --workspace --release --no-fail-fast
-      - name: The server of the statistics
-        run: python -m unittest
+      - name: Statistics receiver and private dashboard
         working-directory: rust/server
+        run: |
+          python -m pip install -r requirements-dashboard.txt
+          python -m unittest
+          sh -n install-dashboard.sh
       # the window is drawn by the processor: the machines have no graphics card
       - name: Build, try and pack
         if: ${{ !cancelled() }}   # also after a failed test, to learn of everything at once; kept only if all went well
