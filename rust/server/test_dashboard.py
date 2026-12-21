@@ -1,7 +1,10 @@
 """Uses a disposable signing key. No Cloudflare request or live database."""
 
+import base64
 import contextlib
 import datetime
+import hashlib
+import hmac
 import http.client
 import io
 import json
@@ -13,6 +16,7 @@ import unittest
 from unittest.mock import Mock
 
 import jwt
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import dashboard
@@ -53,6 +57,47 @@ class DashboardTest(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertFalse(self.access.accepts(self.token(**change)))
         self.access.client.get_signing_keys.assert_called_once_with()
+
+    def test_forged_tokens(self):
+        """Only the listed key counts, whatever the header of a token says."""
+        now = int(time.time())
+        claims = dict(iss=self.access.issuer, aud=[self.config["audience"]], exp=now + 60, iat=now, type="app",
+                      email=self.config["email"])
+        stranger = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        own = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(stranger.public_key()))
+
+        def part(value):
+            return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+
+        def by_stranger(**header):
+            return jwt.encode(claims, stranger, algorithm="RS256", headers={"kid": "current", **header})
+
+        # the public key is known to all: it must not pass for a shared secret
+        shared = self.public.key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        header, _, signature = self.token().split(".")
+        forged = {"unsigned": f"{part(dict(alg='none', kid='current'))}.{part(claims)}.", "changed":
+                  f"{header}.{part({**claims, 'exp': now + 9999})}.{signature}", "stranger": by_stranger(),
+                  "own key": by_stranger(jwk=own), "own address": by_stranger(jku="https://example.org/certs"),
+                  "unknown key": by_stranger(kid="other"), "junk": "a.b.c", "long": "a" * 16385}
+        for alg in ("HS256", "RS256"):
+            told = f"{part(dict(alg=alg, kid='current'))}.{part(claims)}"
+            digest = hmac.new(shared, told.encode(), hashlib.sha256).digest()
+            forged[f"shared secret as {alg}"] = f"{told}.{base64.urlsafe_b64encode(digest).rstrip(b'=').decode()}"
+        for name, token in forged.items():
+            with self.subTest(name):
+                self.assertFalse(self.access.accepts(token))
+        for missing in claims:
+            token = jwt.encode({k: v for k, v in claims.items() if k != missing}, self.private, algorithm="RS256",
+                               headers={"kid": "current"})
+            with self.subTest(missing=missing):
+                self.assertFalse(self.access.accepts(token))
+
+    def test_clocks_may_differ_a_little(self):
+        now = int(time.time())
+        self.assertTrue(self.access.accepts(self.token(iat=now + 5, nbf=now + 5)))
+        self.assertTrue(self.access.accepts(self.token(exp=now - 5)))
+        self.assertFalse(self.access.accepts(self.token(iat=now + 120)))
+        self.assertFalse(self.access.accepts(self.token(exp=now - 120)))
 
     def test_unavailable_or_rotated_keys(self):
         token = self.token()

@@ -23,6 +23,7 @@ from vecscribe_stats import months
 MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
 TEAM = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 ASSERTION = "Cf-Access-Jwt-Assertion"
+CLOCKS = 30  # seconds the clock of this computer may differ from the one of Cloudflare
 METRICS = (("programs by system", "Активные программы"), ("starts by system", "Дни работы"), ("sheets", "Листы"))
 GROUPS = (("country", "Страны"), ("version", "Версии"), ("system", "Системы"), ("language", "Языки"))
 LABELS = {"text": "Текст", "document": "Документы", "photo": "Фотографии", "drawing": "Чертежи",
@@ -64,7 +65,7 @@ class Access:
             if key is None:
                 return False
             claims = jwt.decode(token, key, algorithms=["RS256"], issuer=self.issuer, audience=self.audience,
-                                options={"require": ["exp", "iat", "iss", "aud", "email", "type"]})
+                                leeway=CLOCKS, options={"require": ["exp", "iat", "iss", "aud", "email", "type"]})
             return (claims["type"] == "app" and isinstance(claims["email"], str)
                     and claims["email"].lower() == self.email)
         except (jwt.PyJWTError, ValueError, TypeError, OverflowError, RecursionError, OSError):

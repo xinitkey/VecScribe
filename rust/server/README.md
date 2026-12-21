@@ -72,6 +72,13 @@
 
 ## Удалить
 
+Сначала закрытую страницу, если она стояла (маршрут уберите в Cloudflare):
+
+    sudo systemctl disable --now vecscribe-dashboard
+    sudo rm /etc/systemd/system/vecscribe-dashboard.service /etc/vecscribe-dashboard.json
+
+Затем приёмник вместе со счётчиками:
+
     sudo systemctl disable --now vecscribe-stats
     sudo rm -r /opt/vecscribe-stats /etc/systemd/system/vecscribe-stats.service /usr/local/bin/vecscribe-stats
     sudo rm -r /var/lib/private/vecscribe-stats /var/lib/vecscribe-stats
