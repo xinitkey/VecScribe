@@ -606,37 +606,11 @@ impl Plotter {
             job.stop();
             return Ok(());
         }
-        // the device lock may be held by a command that waits for the machine: the controller is shared, so take it
-        // without waiting
-        let controller = self.device.try_lock().and_then(|d| d.controller.clone());
-        match controller {
-            Some(c) if c.connected() => {
-                c.emergency_stop();
-                Ok(())
-            }
-            Some(_) => Err(no_device()),
-            None => match self.stop_without_lock() {
-                true => Ok(()),
-                false => Err(no_device()),
-            },
-        }
-    }
-
-    fn stop_without_lock(&self) -> bool {
-        // the lock is held: wait a moment for it, the stop must still go out
-        let deadline = Instant::now() + Duration::from_millis(250);
-        while Instant::now() < deadline {
-            if let Some(device) = self.device.try_lock() {
-                if let Some(c) = device.controller.clone().filter(Grbl::connected) {
-                    drop(device);
-                    c.emergency_stop();
-                    return true;
-                }
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        false
+        // A command may hold the device lock until a jog ends. Use the same
+        // controller as the status display, releasing its lock before writing.
+        let controller = self.seen.lock().controller.clone().filter(Grbl::connected).ok_or_else(no_device)?;
+        controller.emergency_stop();
+        Ok(())
     }
 
     /// Draws a sheet: strokes from its top left corner, in mm. With the sheet known, pen, speeds and axes can be
@@ -703,7 +677,8 @@ impl Plotter {
         let report = g.authorize(gcode)?;
         let profile = self.profile();
         let part = job_part(gcode, &report, &profile);
-        let give_up = g.give_up_lines();
+        // A pause can change the pen settings, and a reset invalidates the zero.
+        let give_up = g.clone();
         let simulated = is_simulator(&device.port);
         // a buffering bridge is told how to lift the pen if this program vanishes, and forgets it after
         let (arm, disarm) = (g.clone(), g.clone());
@@ -726,7 +701,7 @@ impl Plotter {
         let id = self.jobs.fetch_add(1, Ordering::SeqCst) + 1;
         let spec = JobSpec {
             part,
-            finish: Box::new(move || give_up.clone()),
+            finish: Box::new(move || give_up.give_up_lines()),
             label: label.to_owned(),
             id,
             hold,

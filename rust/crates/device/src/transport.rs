@@ -276,9 +276,10 @@ pub fn open_transport(port: &str, baudrate: u32, hold_reset_lines: bool) -> Resu
     serial.set_read_timeout(READ_TIMEOUT).map_err(|e| failed(&e, None))?;
     serial.set_write_timeout(WRITE_TIMEOUT).map_err(|e| failed(&e, None))?;
     if hold_reset_lines {
-        // as pyserial does it: DTR first, then RTS
-        if_it_has_them(serial.set_dtr(false)).map_err(|e| failed(&e, None))?;
+        // Some drivers assert both on open. Releasing DTR first would leave
+        // RTS alone asserted, the reset sequence on ESP32 auto-reset boards.
         if_it_has_them(serial.set_rts(false)).map_err(|e| failed(&e, None))?;
+        if_it_has_them(serial.set_dtr(false)).map_err(|e| failed(&e, None))?;
     }
     Ok(Arc::new(Serial {
         port: serial,

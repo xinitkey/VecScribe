@@ -10,6 +10,8 @@ use vecscribe_machine::profile::Corner;
 const SIDE: f32 = 17.0;
 const LEFT: f32 = 360.0 - 2.0 * SIDE;
 const RIGHT: f32 = 306.0;
+/// So many letters without a shape are told; the rest are counted.
+const MISSING: usize = 30;
 /// What the panels at the left and at the right take of the window, with the room around them.
 const PANELS: (f32, f32) = (LEFT + 2.0 * SIDE, RIGHT + 2.0 * SIDE);
 /// The card of the tour is no narrower.
@@ -58,6 +60,30 @@ impl<'a> From<Side<'a>> for Element<'a, Message> {
         let top = side.top.map(|top| container(top).padding(iced::Padding::new(18.0).bottom(0.0)));
         let card = container(column![top, side.inner]).width(side.width).style(look::card(side.look));
         container(card).padding([SIDE, 0.0]).into()
+    }
+}
+
+/// The name of a font of the program: the fonts name themselves in English.
+fn font_name(lang: Lang, name: &str) -> String {
+    match name.strip_suffix(" (single line)") {
+        Some(plain) if lang == Lang::Ru => format!("{plain} (одной линией)"),
+        _ => name.to_owned(),
+    }
+}
+
+/// What a job could not do at its end, in the language of the window.
+fn warning(lang: Lang, said: &str) -> String {
+    if said.starts_with("the pen may still be down") {
+        let words = "Перо могло остаться на бумаге: плата не подтвердила подъём. Проверьте его.";
+        lang.own(words, "The pen may still be on the paper: the board did not confirm that it went up. Check it.").to_owned()
+    } else if said == "its height is no longer known" {
+        lang.own(
+            "Высота пера больше не известна. Поднимите его рукой.",
+            "The height of the pen is no longer known. Lift it by hand.",
+        )
+        .to_owned()
+    } else {
+        said.to_owned()
     }
 }
 
@@ -546,8 +572,11 @@ impl App {
             .fonts
             .iter()
             .map(|f| {
-                let label =
-                    if f.origin == FontOrigin::User { format!("{} ({})", f.name, lang.t("mine")) } else { f.name.clone() };
+                let label = if f.origin == FontOrigin::User {
+                    format!("{} ({})", f.name, lang.t("mine"))
+                } else {
+                    font_name(lang, &f.name)
+                };
                 Choice::new(f.id.clone(), label)
             })
             .collect();
@@ -677,6 +706,8 @@ impl App {
         text_editor(&self.editor)
             .id(EDITOR)
             .placeholder(lang.t("notePlaceholder"))
+            // a word longer than the line would run out of the field, over the sheet
+            .wrapping(text::Wrapping::WordOrGlyph)
             .on_action(Message::Edited)
             .key_binding(move |press| {
                 let m = press.modifiers;
@@ -825,6 +856,10 @@ impl App {
         let small = |label: String, message: Option<Message>| {
             button(text(label).size(13)).padding([5, 9]).style(look::quiet(look)).on_press_maybe(message)
         };
+        let hinted = |b, hint: &str| {
+            let tip = container(text(lang.t(hint)).size(12)).padding([4, 8]).style(look::dialog(look));
+            Element::from(tooltip(b, tip, tooltip::Position::Top).gap(4))
+        };
         let link = |label: String, message: Message| {
             let words = iced::widget::rich_text![iced::widget::span::<(), _>(label).underline(true)].size(13);
             button(words).padding([5, 4]).style(look::plain).on_press(message)
@@ -853,13 +888,19 @@ impl App {
         let zoom = self.sheet.zoom();
         line.push(
             row![
-                small("−".to_owned(), (zoom > 1.0).then_some(Message::Zoom(-1))),
-                button(text(format!("{} %", (zoom * 100.0).round())).size(13).center())
-                    .width(64)
-                    .padding([5, 4])
-                    .style(look::quiet(look))
-                    .on_press(Message::Zoom(0)),
-                small("+".to_owned(), (zoom < sheet::STEPS_NEAR[sheet::STEPS_NEAR.len() - 1]).then_some(Message::Zoom(1))),
+                hinted(small("−".to_owned(), (zoom > 1.0).then_some(Message::Zoom(-1))), "zoomOut"),
+                hinted(
+                    button(text(format!("{} %", (zoom * 100.0).round())).size(13).center())
+                        .width(64)
+                        .padding([5, 4])
+                        .style(look::quiet(look))
+                        .on_press(Message::Zoom(0)),
+                    "zoomReset"
+                ),
+                hinted(
+                    small("+".to_owned(), (zoom < sheet::STEPS_NEAR[sheet::STEPS_NEAR.len() - 1]).then_some(Message::Zoom(1))),
+                    "zoomIn"
+                ),
             ]
             .spacing(3)
             .into(),
@@ -905,8 +946,18 @@ impl App {
                 let words = row![text(said).size(13), small(other, Some(Message::LookOther))].spacing(10).align_y(Center);
                 notes.push(container(words).padding([6, 12]).style(look::note(look.line())).into());
             }
+            if let Some(said) = self.beyond(laid) {
+                // without a plotter it says that one is wanted
+                let free = !self.plotter_status.job.running() && !self.acting;
+                let again = small(lang.t("measureField"), free.then_some(Message::OpenWizard(Stage::Field)));
+                let words = column![text(said).size(13), again].spacing(8);
+                notes.push(container(words).padding([8, 12]).style(look::note(look.line())).into());
+            }
             if !laid.missing.is_empty() {
-                let list = laid.missing.iter().take(30).cloned().collect::<Vec<_>>().join(" ");
+                let mut list = laid.missing.iter().take(MISSING).cloned().collect::<Vec<_>>().join(" ");
+                if let Some(more) = laid.missing.len().checked_sub(MISSING).filter(|&n| n > 0) {
+                    list += &format!(" {} {more}", lang.own("… и ещё", "… and more:"));
+                }
                 notes.push(note(lang.tf("missing", &[("list", list)]), warn));
             }
             for (what, n) in &laid.left_out {
@@ -1042,6 +1093,10 @@ impl App {
             let state = s.machine.state.as_str();
             let name = if s.motors == "asleep" && !alarm {
                 lang.own("спит", "asleep").to_owned()
+            } else if s.job.running() && matches!(state, "Idle" | "Run") {
+                // between two strokes the board says it is idle
+                let waits = matches!(s.job.state, "paused" | "held");
+                if waits { lang.t("m.Hold") } else { lang.own("пишет", "writing").to_owned() }
             } else if ["Alarm", "Hold", "Idle", "Jog", "Run"].contains(&state) {
                 lang.t(&format!("m.{state}"))
             } else {
@@ -1051,8 +1106,8 @@ impl App {
                 .machine
                 .wpos
                 .as_ref()
-                // a carriage without motors may be anywhere
-                .filter(|w| w.len() >= 2 && s.motors != "asleep")
+                // a carriage without motors may be anywhere, and without the zero the numbers are of no sheet
+                .filter(|w| w.len() >= 2 && s.motors != "asleep" && s.readiness.iter().any(|(what, ok)| *what == "origin" && *ok))
                 .map(|w| format!(" · X{} Y{}", self.choices.units.readout(w[0]), self.choices.units.readout(w[1])))
                 .unwrap_or_default();
             format!("{} · {name}{at}", s.port)
@@ -1179,7 +1234,7 @@ impl App {
             key = format!("job{key}{}", if stays { "Here" } else { "" });
             parts.push(text(lang.tf(&key, &job_values(job))).size(12.5).color(soft).into());
             if let Some(said) = &job.warning {
-                parts.push(text(said.as_str()).size(12.5).color(look.bad()).into());
+                parts.push(text(warning(lang, said)).size(12.5).color(look.bad()).into());
             }
         }
         let changeable = !s.job.running() || s.job.state == "paused";

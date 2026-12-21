@@ -134,6 +134,32 @@ fn refusal(e: &NoteError) -> Refusal {
     }
 }
 
+/// Why a file was not read: the code of the refusal, else what its name tells; the page has English words only there.
+fn file_refusal(name: &str, e: &DocumentError) -> Refusal {
+    let mut refusal = document_refusal(e);
+    if refusal.code.is_empty() {
+        let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let code = match ext.as_str() {
+            "heic" | "heif" => "photo_heic",
+            _ if refusal.message.starts_with("unsupported file type") => "file_unknown",
+            _ => "file_broken",
+        };
+        code.clone_into(&mut refusal.code);
+        let shown = if ext.is_empty() { name.to_owned() } else { ext.to_uppercase() };
+        refusal.values.insert("ext".to_owned(), shown.into());
+    }
+    refusal
+}
+
+/// Whether nothing chosen in the window can make the file readable.
+pub fn hopeless(refusal: &Refusal) -> bool {
+    matches!(refusal.code.as_str(), "photo_heic" | "file_unknown" | "file_broken" | "file_old")
+}
+
+fn page_list(pages: &str) -> Result<Option<Vec<i64>>, Refusal> {
+    parse_page_list(pages).map_err(|e| Refusal { code: "bad_pages".to_owned(), ..document_refusal(&e) })
+}
+
 fn document_refusal(e: &DocumentError) -> Refusal {
     let values = e.values().into_iter().map(|(name, value)| {
         let value = match value {
@@ -174,11 +200,11 @@ fn read_refusal(e: &vecscribe_photos::ReadError) -> Refusal {
 /// `Studio.file_text`: a file as a text to be edited, and how that text is written; its pictures are kept with the
 /// others when they are wanted.
 pub fn file_text(home: &Path, name: &str, data: &[u8], pages: &str, pictures: bool) -> Result<(String, Format), Refusal> {
-    let pages = parse_page_list(pages).map_err(|e| document_refusal(&e))?;
+    let pages = page_list(pages)?;
     let store = PictureStore::new(home);
     let mut add = |picture: &Picture| store.add(&picture.name, &picture.data);
     let keep: Option<Keep<'_>> = if pictures { Some(&mut add) } else { None };
-    file_as_text(data, name, pages.as_deref(), keep).map_err(|e| document_refusal(&e))
+    file_as_text(data, name, pages.as_deref(), keep).map_err(|e| file_refusal(name, &e))
 }
 
 fn plain(message: impl Into<String>) -> Refusal {
@@ -202,20 +228,23 @@ pub fn lay(asked: &Asked) -> Result<Laid, Refusal> {
             note_from_text(text, *format, &options, &|name| picture(&asked.home, name))
         }
         Source::File { name, data, pages, mode, drawing, .. } if is_drawing(name, *mode == PdfMode::Drawing) => {
-            let pages = parse_page_list(pages).map_err(|e| document_refusal(&e))?;
+            let pages = page_list(pages)?;
             let page = pages.and_then(|pages| pages.first().copied()).unwrap_or(1);
             let font = if drawing.lettering == Lettering::Technical { Some(TECHNICAL_FONT) } else { asked.font.as_deref() };
             note_from_drawing(data, name, drawing, &options(font)?, usize::try_from(page).unwrap_or(1))
         }
         Source::File { name, data, pages, pictures, mode, photo, .. } => {
-            let pages = parse_page_list(pages).map_err(|e| document_refusal(&e))?;
+            let pages = page_list(pages)?;
             let trace = *mode == PdfMode::Trace;
             let asked_file = FileOptions { pages, pictures: *pictures, trace, photo: *photo, drawing: None };
             let options = options(asked.font.as_deref())?;
             note_from_file(data, name, &options, &asked_file, &|name| picture(&asked.home, name))
         }
     }
-    .map_err(|e| refusal(&e))?;
+    .map_err(|e| match (&e, &asked.source) {
+        (NoteError::Document(why), Source::File { name, .. }) => file_refusal(name, why),
+        _ => refusal(&e),
+    })?;
     let text = match &asked.source {
         Source::Text { text, .. } => Some(text.clone()),
         Source::File { .. } => None,

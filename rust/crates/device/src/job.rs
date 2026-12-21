@@ -409,6 +409,7 @@ fn after(s: &Shared) -> Result<(), String> {
 
 fn make_safe(s: &Shared) {
     set(s, |st| st.state = "finishing");
+    let resets = s.c.info().reset_count;
     let lines = (s.spec.finish)();
     if lines.is_empty() {
         set(s, |st| st.warning = Some("its height is no longer known".to_owned()));
@@ -417,7 +418,7 @@ fn make_safe(s: &Shared) {
         if s.stopped.load(Ordering::SeqCst) {
             return;
         }
-        if let Err(e) = s.c.run(&line, Duration::from_secs(30)) {
+        if let Err(e) = s.c.run_checked(&line, Duration::from_secs(30), Some(resets)) {
             if !s.stopped.load(Ordering::SeqCst) {
                 set(s, |st| st.warning = Some(format!("the pen may still be down: {line} failed ({e})")));
             }

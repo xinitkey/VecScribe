@@ -183,10 +183,7 @@ fn raise(board: &Grbl, lift: &Lift) -> Result<(), ControllerError> {
     }
     for line in &lift.lines {
         // A reset can arrive while reading offsets or between the setup and Z commands.
-        if board.info().reset_count > 0 {
-            return Ok(());
-        }
-        board.run(line, LINE_PATIENCE)?;
+        board.run_checked(line, LINE_PATIENCE, Some(0))?;
     }
     if !board.wait_idle(LINE_PATIENCE) || board.info().reset_count > 0 {
         return Err(ControllerError { message: "the plotter did not confirm the pen lift".into(), code: None });

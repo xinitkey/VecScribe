@@ -301,10 +301,13 @@ impl Grbl {
             self.0.connected.store(true, Ordering::SeqCst);
             let deadline = Instant::now() + patience;
             let mut still_since: Option<Instant> = None;
-            while self.refresh(CONNECT_TIMEOUT) {
-                // The line that is refused was the last. Without a word of it stillness must do, but not for a moment:
-                // in a dwell Grbl says "Idle" with lines still to come.
+            loop {
+                // During a dwell the board can say Idle with more moves pending. Only
+                // trust a single report if we asked for it after the final refusal.
                 let through = self.0.refused.load(Ordering::SeqCst) || self.info().reset_count > 0;
+                if !self.refresh(CONNECT_TIMEOUT) {
+                    break;
+                }
                 match self.status().state.as_str() {
                     "Run" | "Jog" => still_since = None,
                     "Idle" if !through && still_since.get_or_insert_with(Instant::now).elapsed() < SURELY_STILL => {}
@@ -539,12 +542,14 @@ impl Grbl {
     }
 
     /// Puts a line on the wire; queue order equals wire order. None when it was not sent.
-    fn post(&self, line: &str) -> Option<u64> {
+    fn post(&self, line: &str, permitted: impl FnOnce(&Queue) -> bool) -> Option<u64> {
         let link = self.link();
         let lost;
         {
             let mut q = self.0.queue.lock();
-            if self.0.halted.load(Ordering::SeqCst) {
+            // Faults and reset reports take this same lock. Check again here,
+            // even when there is room for more than one line in the buffer.
+            if self.0.halted.load(Ordering::SeqCst) || !permitted(&q) {
                 return None;
             }
             let id = q.next;
@@ -590,13 +595,22 @@ impl Grbl {
     ///
     /// When it is not ASCII, cannot be sent, gets no answer in time, or an error.
     pub fn run(&self, line: &str, timeout: Duration) -> Result<(), ControllerError> {
+        self.run_checked(line, timeout, None)
+    }
+
+    /// A finishing move is valid only while the controller still knows its position.
+    pub(crate) fn run_checked(&self, line: &str, timeout: Duration, resets: Option<u32>) -> Result<(), ControllerError> {
         if !line.is_ascii() {
             // any other byte may be a real-time command
             return Err(ControllerError::new(format!("not a command: {line}")));
         }
         let _one = self.0.sender.lock();
         self.resync();
-        let Some(id) = self.post(line) else {
+        let unchanged = || resets.is_none_or(|n| n == self.0.info.lock().reset_count);
+        let Some(id) = self.post(line, |_| unchanged()) else {
+            if !unchanged() {
+                return Err(ControllerError::new("the controller was reset"));
+            }
             let why = if self.halted() { "stopped: unlock first" } else { "the connection is closed" };
             return Err(ControllerError::new(why));
         };
@@ -725,7 +739,7 @@ impl Grbl {
                 continue;
             }
             while sent < limit && (window.is_empty() || in_flight + lines[sent].len() < budget) {
-                let Some(id) = self.post(&lines[sent]) else {
+                let Some(id) = self.post(&lines[sent], |q| q.fault.is_none()) else {
                     let fault = self.0.queue.lock().fault.clone();
                     return StreamResult::failed(done, total, fault.unwrap_or_else(|| "the connection is closed".into()));
                 };
@@ -1014,6 +1028,20 @@ mod tests {
         let grbl = Grbl::new(100);
         grbl.connect("mock", 115_200).expect("connected");
         grbl
+    }
+
+    #[test]
+    fn interruption_between_finish_lines_invalidates_the_next_move() {
+        let c = connected();
+        let old = c.info().reset_count;
+        let timeout = Duration::from_secs(2);
+        c.run_checked("G90", timeout, Some(old)).expect("before reset");
+        c.on_lines(&["Grbl 1.1h".to_owned()]);
+        assert!(c.run_checked("G1Z2F500", timeout, Some(old)).is_err());
+        let port = c.transport().expect("open");
+        let board = port.board().expect("simulated");
+        assert!(!board.board().received_lines.iter().any(|line| line == "G1Z2F500"));
+        c.close();
     }
 
     fn quiet() -> StreamControls<'static> {

@@ -38,17 +38,21 @@ impl Lang {
 
     /// The text of a key with `{name}` filled in.
     pub fn tf(self, key: &str, values: &[(&str, String)]) -> String {
-        let mut text = self.t(key);
-        for (name, value) in values {
-            text = text.replace(&format!("{{{name}}}"), value);
-        }
-        text
+        fill(self.t(key), values)
     }
 
     /// A text of the window that the page has not: Russian, English.
     pub fn own(self, ru: &'static str, en: &'static str) -> &'static str {
         if self == Self::Ru { ru } else { en }
     }
+}
+
+/// A text with `{name}` filled in.
+pub fn fill(mut text: String, values: &[(&str, String)]) -> String {
+    for (name, value) in values {
+        text = text.replace(&format!("{{{name}}}"), value);
+    }
+    text
 }
 
 /// A text of a table sorted by key.

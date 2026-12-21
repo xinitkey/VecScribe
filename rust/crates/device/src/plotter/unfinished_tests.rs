@@ -529,3 +529,52 @@ fn a_sheet_gone_on_with_can_be_followed_and_paused_like_any_other() {
     s.p.cancel();
     s.finish();
 }
+
+#[test]
+fn interruption_stop_reaches_the_controller_while_a_command_holds_the_device() {
+    let s = Studio::new("busy-stop");
+    s.plug("demo");
+    s.p.command(Command::Zero).expect("zero");
+    s.board(|b| b.speed = Some(1.0));
+    s.p.command(Command::AxisTest { dx: 0.0, dy: 100.0 }).expect("moving");
+    // PenUp takes this lock while it waits for the jog to finish.
+    let device = s.p.device.lock();
+    let stopped = s.p.emergency_stop();
+    drop(device);
+    stopped.expect("stopped");
+    assert!(s.p.status().stopped);
+    wait_until(|| s.p.info().is_some_and(|info| info.reset_count > 0));
+    assert!(!s.p.status().readiness.contains(&("origin", true)));
+}
+
+#[test]
+fn interruption_reset_during_a_sheet_does_not_send_finish_moves() {
+    let s = Studio::new("lost-zero");
+    s.start("demo", Some(2));
+    let before = s.board(|b| {
+        b.power_cycle();
+        b.received_lines.len()
+    });
+    let failed = s.finish();
+    assert_eq!(failed.state, "failed");
+    let lines = s.board(|b| b.received_lines[before..].to_vec());
+    assert!(!lines.iter().any(|line| line == "G0X0Y0" || line.starts_with("G1Z0F")), "{lines:?}");
+    assert!(failed.warning.is_some());
+}
+
+#[test]
+fn interruption_after_resume_uses_the_new_pen_height() {
+    let s = Studio::new("new-height");
+    s.start("demo", Some(2));
+    s.p.pause();
+    wait_until(|| s.job().state == "paused");
+    let drawn = s.job().drawn;
+    s.p.update_profile(&json!({"pen": {"z_up": -3.0, "z_down": -1.0}})).expect("changed");
+    s.p.resume().expect("resumed");
+    wait_until(|| s.job().drawn > drawn);
+    s.p.cancel();
+    assert_eq!(s.finish().state, "cancelled");
+    let lines = s.board(|b| b.received_lines.clone());
+    let lift = lines.iter().rev().find(|line| line.starts_with("G1Z"));
+    assert_eq!(lift.map(String::as_str), Some("G1Z-3F500"));
+}

@@ -97,6 +97,13 @@ fn title_of(lang: Lang, title: &str) -> String {
     if title.is_empty() { lang.t("noteUnnamed") } else { title.to_owned() }
 }
 
+/// Why the notes refused, in the words of the page where it has them.
+fn reason(lang: Lang, e: &NoteError) -> String {
+    let key = format!("e.{}", e.code());
+    let said = lang.t(&key);
+    if said == key { e.to_string() } else { said }
+}
+
 impl Notebook {
     /// The notes in `home`, with the note the draft belongs to open.
     pub fn new(home: &Path, draft_note: &serde_json::Value) -> Self {
@@ -175,7 +182,7 @@ impl Notebook {
             }
             Err(e) if !self.failed => {
                 self.failed = true;
-                vec![Effect::Tell(lang.tf("noteFailed", &[("reason", e.to_string())]), true)]
+                vec![Effect::Tell(lang.tf("noteFailed", &[("reason", reason(lang, &e))]), true)]
             }
             Err(_) => Vec::new(),
         }
@@ -190,13 +197,13 @@ impl Notebook {
     pub fn keep_text(&mut self, lang: Lang, text: &str, format: Format, snapshot: bool) -> Result<Vec<Effect>, String> {
         let kept = vec![Effect::Tell(lang.t("noteKept"), false)];
         if self.id.is_some() {
-            self.write(text, format, snapshot).map_err(|e| e.to_string())?;
+            self.write(text, format, snapshot).map_err(|e| reason(lang, &e))?;
             return Ok(if snapshot && !text.trim().is_empty() { kept } else { Vec::new() });
         }
         if text.trim().chars().count() < MIN_KEPT {
             return Ok(Vec::new());
         }
-        self.store.save(None, text, store_format(format), Save::default()).map_err(|e| e.to_string())?;
+        self.store.save(None, text, store_format(format), Save::default()).map_err(|e| reason(lang, &e))?;
         Ok(kept)
     }
 
@@ -235,7 +242,7 @@ impl Notebook {
 
     /// A step of the notebook, with the text of the editor as it is.
     pub fn update(&mut self, msg: Msg, lang: Lang, text: &str, format: Format) -> Vec<Effect> {
-        let told = |e: &dyn std::fmt::Display| vec![Effect::Tell(e.to_string(), true)];
+        let told = |e: &NoteError| vec![Effect::Tell(reason(lang, e), true)];
         match msg {
             Msg::Name(field) => self.field = field,
             Msg::NameNow => {
@@ -249,7 +256,7 @@ impl Notebook {
                     effects.push(Effect::Text(String::new(), format));
                     return effects;
                 }
-                Err(why) => return told(&why),
+                Err(why) => return vec![Effect::Tell(why, true)],
             },
             Msg::Open => {
                 let mut effects = self.keep(lang, text, format);
@@ -271,7 +278,7 @@ impl Notebook {
                 }
                 let mut effects = match self.keep_text(lang, text, format, false) {
                     Ok(effects) => effects,
-                    Err(why) => return told(&why),
+                    Err(why) => return vec![Effect::Tell(why, true)],
                 };
                 match self.store.get(&id) {
                     Ok(note) => {

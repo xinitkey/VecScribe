@@ -6,6 +6,11 @@
 #[rustfmt::skip]
 pub static WORDING: &[(&str, &str, &str)] = &[
     ("drawFeed", "Письмо, {u}/мин", "Writing, {u}/min"),
+    ("facts", "Штрихов: {strokes} · около {time}", "Strokes: {strokes} · about {time}"),
+    ("indent", "Красная строка, мм", "Indent, mm"),
+    ("jobHeld", "Пауза · {percent} %", "Held · {percent} %"),
+    ("jobRunning", "{percent} % · {time} из ≈{estimate}", "{percent} % · {time} of ≈{estimate}"),
+    ("restLeft", "Не дописан {name}: на бумаге {n} из {all} штрихов.", "Not finished: {name}, {n} of {all} strokes are on the paper."),
     ("simplify", "Упрощение, {u}", "Simplify, {u}"),
     ("step", "Шаг, {u}", "Step, {u}"),
     ("travelFeed", "Переезды, {u}/мин", "Travel, {u}/min"),

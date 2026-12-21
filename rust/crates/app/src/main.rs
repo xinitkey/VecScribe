@@ -116,11 +116,26 @@ fn main() -> iced::Result {
     // a window for a picture or a trial ends by itself and stands beside the ordinary one
     let _window = match home_dir() {
         Some(home) if asked.ordinary() => {
-            match single::begin(&home, single::Request { open: asked.open, notes: asked.notes }, single::PATIENCE)
-                .map_err(|err| iced::Error::WindowCreationFailed(Box::new(err)))?
-            {
-                single::Start::First(lock) => Some(lock),
-                single::Start::Handed => return Ok(()),
+            match single::begin(&home, single::Request { open: asked.open, notes: asked.notes }, single::PATIENCE) {
+                Ok(single::Start::First(lock)) => Some(lock),
+                Ok(single::Start::Handed) => return Ok(()),
+                Ok(single::Start::Unanswered) => {
+                    notice::alert(app::spoken(&home).own(
+                        "VecScribe уже открыт, но не отвечает. Закройте его окно и запустите программу ещё раз.",
+                        "VecScribe is already open but does not answer. Close its window and start the program again.",
+                    ));
+                    return Ok(());
+                }
+                Ok(single::Start::Unasked(why)) => {
+                    let words = app::spoken(&home).own(
+                        "VecScribe уже открыт, но передать ему файл не удалось. Перейдите в его окно и откройте файл там.",
+                        "VecScribe is already open, but the file could not be handed to it. Open the file in its window.",
+                    );
+                    notice::alert(&format!("{words}\n\n{why}"));
+                    return Ok(());
+                }
+                // the disk of the notes knows no locks or cannot be written to: without this the program would never open
+                Err(_) => None,
             }
         }
         _ => None,

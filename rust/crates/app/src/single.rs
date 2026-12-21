@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 const LOCK: &str = "window.lock";
 /// What a program started later asks of the window.
 const ASKED: &str = "window.json";
+/// Held by the one that asks.
+const SENDING: &str = "window.send.lock";
 /// The window looks so often whether it is asked for.
 const LOOK_EVERY: Duration = Duration::from_millis(400);
 /// On a slow computer the first window takes its time to open, and a closing one to lift the pen; one that does not
@@ -35,38 +37,40 @@ pub enum Start {
     First(File),
     /// The window that was open took over.
     Handed,
-}
-
-fn timeout() -> io::Error {
-    io::Error::new(io::ErrorKind::TimedOut, "VecScribe is already open but did not respond")
+    /// There is a window and it does not answer: another editor on the same draft would spoil it.
+    Unanswered,
+    /// There is a window, and nothing could be written for it to read.
+    Unasked(io::Error),
 }
 
 /// Becomes the window of `home`, or hands a request to the one there.
 /// A second lock protects the mailbox until its owner sees the acknowledgement.
-/// If the window hangs, never start another editor on the same draft.
+///
+/// # Errors
+///
+/// Only when nobody can tell whether there is a window: the folder cannot be written to, or its disk knows no locks.
+/// A window that is known to be there is never an error.
 pub fn begin(home: &Path, request: Request, patience: Duration) -> io::Result<Start> {
     std::fs::create_dir_all(home)?;
     let file = |name: &str| OpenOptions::new().create(true).truncate(false).write(true).open(home.join(name));
     let lock = file(LOCK)?;
-    let sender = file("window.send.lock")?;
-    let deadline = Instant::now() + patience;
-    loop {
-        match sender.try_lock() {
-            Ok(()) => break,
-            Err(TryLockError::Error(e)) => return Err(e),
-            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => return Err(timeout()),
-            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
-        }
-    }
     let asked = home.join(ASKED);
+    let deadline = Instant::now() + patience;
+    // held while the request lies there, so that programs started together do not replace each other's
+    let mut turn: Option<File> = None;
     let mut sent = false;
+    let mut hindered = None;
     loop {
-        if sent && !asked.try_exists()? {
+        if sent && asked.try_exists().is_ok_and(|there| !there) {
             return Ok(Start::Handed);
         }
         match lock.try_lock() {
             Ok(()) => {
-                let _ = std::fs::remove_file(asked);
+                // what lies there is of a program that ended before it was answered, unless one is asking just now
+                let turn = turn.or_else(|| file(SENDING).ok().filter(|f| f.try_lock().is_ok()));
+                if turn.is_some() {
+                    let _ = std::fs::remove_file(asked);
+                }
                 return Ok(Start::First(lock));
             }
             Err(TryLockError::Error(e)) => return Err(e),
@@ -76,11 +80,19 @@ pub fn begin(home: &Path, request: Request, patience: Duration) -> io::Result<St
             if sent {
                 let _ = std::fs::remove_file(asked);
             }
-            return Err(timeout());
+            return Ok(hindered.map_or(Start::Unanswered, Start::Unasked));
         }
-        if !sent {
-            ask(home, &request)?;
-            sent = true;
+        if turn.is_none() {
+            match file(SENDING).map(|f| f.try_lock().map(|()| f)) {
+                Ok(Ok(f)) => turn = Some(f),
+                Ok(Err(TryLockError::WouldBlock)) => {}
+                Ok(Err(TryLockError::Error(e))) | Err(e) => hindered = Some(e),
+            }
+        }
+        if turn.is_some() && !sent {
+            // a full disk may have room again in a moment
+            hindered = ask(home, &request).err();
+            sent = hindered.is_none();
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -146,12 +158,38 @@ mod tests {
         assert!(matches!(second.join(), Ok(Start::Handed)));
 
         // A slow window still owns its draft.
-        assert_eq!(begin(&home, Request::default(), Duration::from_millis(200)).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(matches!(begin(&home, Request::default(), Duration::from_millis(200)), Ok(Start::Unanswered)));
         assert_eq!(answer(&home), None, "nothing is left for later");
 
         drop(window);
+        ask(&home, &Request { open: Some(home.join("of yesterday.md")), notes: false }).unwrap();
         assert!(matches!(begin(&home, Request::default(), PATIENCE).unwrap(), Start::First(_)));
+        assert_eq!(answer(&home), None, "a request nobody waits for is not carried out");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_written_to_is_still_the_only_one() {
+        let home = std::env::temp_dir().join(format!("vecscribe-unasked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let Start::First(window) = begin(&home, Request::default(), PATIENCE).unwrap() else { panic!("nobody was there") };
+        // folders in place of the files it is asked through
+        for name in [SENDING, ASKED] {
+            let _ = std::fs::remove_file(home.join(name));
+            std::fs::create_dir(home.join(name)).unwrap();
+            assert!(matches!(begin(&home, Request::default(), Duration::from_millis(200)), Ok(Start::Unasked(_))), "{name}");
+            std::fs::remove_dir(home.join(name)).unwrap();
+        }
+        drop(window);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_locked_is_told_apart_from_a_window_that_hangs() {
+        let home = std::env::temp_dir().join(format!("vecscribe-nowhere-{}", std::process::id()));
+        std::fs::write(&home, "a file, not a folder").unwrap();
+        assert!(begin(&home, Request::default(), PATIENCE).is_err());
+        std::fs::remove_file(&home).unwrap();
     }
 
     #[test]

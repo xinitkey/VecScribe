@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ use crate::crash::{self, Crash};
 use crate::figures;
 use crate::frames;
 use crate::history::{History, Moment};
-use crate::i18n::Lang;
+use crate::i18n::{self, Lang};
 use crate::kept::{self, Choices, Draft};
 use crate::legal::{self, Paper, Question};
 use crate::look::{self, Look};
@@ -488,12 +488,15 @@ pub struct App {
     timed_run: Arc<AtomicU64>,
 }
 
+/// The language chosen, else that of the system.
+pub fn spoken(home: &Path) -> Lang {
+    if kept::has_lang(home) { kept::choices(home).lang } else { Lang::of_system(system::place().language.as_deref()) }
+}
+
 impl App {
     pub fn new(mut start: Start) -> (Self, Task<Message>) {
         let home = vecscribe_machine::profile::home_dir().unwrap_or_else(|| std::env::temp_dir().join("vecscribe"));
-        if !kept::has_lang(&home) {
-            start.lang = Some(Lang::of_system(system::place().language.as_deref()));
-        }
+        start.lang = Some(spoken(&home));
         start.stats = stats::BUILT_IN;
         let (app, first) = Self::with_home(home, start);
         if let Ok(me) = std::env::current_exe() {
@@ -1333,6 +1336,16 @@ impl App {
     }
 
     /// While a sheet is written the text may already be another: which of them the sheet view shows.
+    /// That a part of the sheet is grey because the plotter does not get there, as the page says it.
+    fn beyond(&self, laid: &Laid) -> Option<String> {
+        let [left, top, right, bottom] = laid.reach;
+        let (w, h) = (right - left, bottom - top);
+        (self.profile.axes.calibrated && (laid.width - w > 5.0 || laid.height - h > 5.0)).then(|| {
+            let mm = |v: f32| v.round().to_string();
+            self.lang.tf("beyond", &[("w", mm(w)), ("h", mm(h)), ("sw", mm(laid.width)), ("sh", mm(laid.height))])
+        })
+    }
+
     fn look_note(&self) -> Option<(String, String)> {
         let job = &self.plotter_status.job;
         let (note, _) = self.job_note.as_ref()?;
@@ -1631,6 +1644,11 @@ impl App {
                     }
                 }
                 Err(refusal) => {
+                    // a file that can never be shown is not left open over an empty sheet
+                    if let Some(f) = self.file.take_if(|_| work::hopeless(&refusal)) {
+                        self.told = Some(format!("{}: {}", f.name, explain(self.lang, &refusal)));
+                        return self.lay_out_now();
+                    }
                     self.shown_run = run;
                     self.refused = Some(refusal);
                 }
@@ -1747,7 +1765,7 @@ impl App {
             }
             Message::FileText(read) => match *read {
                 Ok(read) => return self.put_text(read),
-                Err(why) => self.told = Some(why.message),
+                Err(why) => self.told = Some(explain(self.lang, &why)),
             },
             Message::OpenSettings => self.settings = true,
             Message::CloseSettings => {
@@ -2124,15 +2142,13 @@ impl App {
             }
             Message::Stop => {
                 // at once, in this thread: the stop waits for nobody
-                if let Err(e) = self.plotter.emergency_stop() {
-                    self.plotter_said = Some(self.plotter_error(&e));
-                }
-                return self.take_status();
+                let said = self.plotter.emergency_stop().err().map(|e| self.plotter_refused(&e));
+                return Task::batch([said.unwrap_or_else(Task::none), self.take_status()]);
             }
             Message::Done(result) => {
                 self.acting = false;
-                self.plotter_said = result.err().map(|e| self.plotter_error(&e));
-                let ended = self.take_status();
+                let said = result.err().map(|e| self.plotter_refused(&e));
+                let ended = Task::batch([self.take_status(), said.unwrap_or_else(Task::none)]);
                 self.profile = self.plotter.profile(); // a new plotter may have taught it something
                 if let Some(what) = self.auto_open.take() {
                     let opened = self.update(match what.as_str() {
@@ -2230,7 +2246,7 @@ impl App {
                     self.rest = Some(Rest::new(plan, drawn));
                     self.show_rest();
                 }
-                Err(e) => self.plotter_said = Some(self.plotter_error(&e)),
+                Err(e) => return self.plotter_refused(&e),
             },
             rest::Msg::Close => self.close_rest(),
             rest::Msg::Forget => return self.act(Plotter::forget_unfinished),
@@ -2473,6 +2489,13 @@ impl App {
             .chain(window::close(id))
     }
 
+    /// Over the sheet, where it is seen at once, and at the end of the panel, where it stays.
+    fn plotter_refused(&mut self, e: &PlotterError) -> Task<Message> {
+        let said = self.plotter_error(e);
+        self.plotter_said = Some(said.clone());
+        self.tell(said, true)
+    }
+
     fn plotter_error(&self, e: &PlotterError) -> String {
         let refusal =
             Refusal { code: e.code.clone().unwrap_or_default(), values: serde_json::Map::new(), message: e.message.clone() };
@@ -2523,7 +2546,7 @@ impl App {
             Dropped::Text(_) => match work::file_text(&self.home, &name, &data, "", false) {
                 Ok(read) => self.put_text(read),
                 Err(why) => {
-                    self.told = Some(format!("{name}: {}", why.message));
+                    self.told = Some(format!("{name}: {}", explain(self.lang, &why)));
                     Task::none()
                 }
             },
@@ -2633,9 +2656,6 @@ fn save_picture(file: &std::path::Path, shot: &window::Screenshot) -> Result<(),
 /// The text of a refusal or a problem, as the page's `problemText` makes it.
 fn explain(lang: Lang, r: &Refusal) -> String {
     let key = format!("e.{}", r.code);
-    if r.code.is_empty() || lang.t(&key) == key {
-        return r.message.clone();
-    }
     let shown = |v: &Value| match v {
         Value::String(s) => s.clone(),
         other => other.to_string(),
@@ -2648,7 +2668,23 @@ fn explain(lang: Lang, r: &Refusal) -> String {
             values.push(("why", filled));
         }
     }
-    lang.tf(&key, &values)
+    values.push(("said", r.message.clone()));
+    // what the page tells in English only
+    let own = match r.code.as_str() {
+        "file_unknown" => lang.own(
+            "Файлы {ext} программа не читает. Подойдут TXT, MD, DOCX, PDF, XLSX, ODS, CSV, фото JPEG и PNG, чертежи DXF и SVG",
+            "The program does not read {ext} files. TXT, MD, DOCX, PDF, XLSX, ODS, CSV, JPEG and PNG photos, DXF and SVG drawings will do",
+        ),
+        "file_broken" => lang.own(
+            "Файл не читается: он повреждён или на самом деле не {ext}",
+            "The file cannot be read: it is damaged or not really a {ext} file",
+        ),
+        "bad_pages" => lang.own("Страницы записаны неверно. Пример: 1-3, 5", "The pages are not written right. An example: 1-3, 5"),
+        "unsafe" => lang.own("Проверка не пропустила движение, плоттер стоит: {said}", "The check refused the move, the plotter stands still: {said}"),
+        _ if r.code.is_empty() || lang.t(&key) == key => return r.message.clone(),
+        _ => return lang.tf(&key, &values),
+    };
+    i18n::fill(own.to_owned(), &values)
 }
 
 /// Seconds as the page writes them: 4:05, or 1:02:03.
@@ -2658,8 +2694,9 @@ fn clock(seconds: f64) -> String {
 }
 
 /// What the words of a job are filled with.
-fn job_values(job: &JobStatus) -> [(&'static str, String); 5] {
+fn job_values(job: &JobStatus) -> [(&'static str, String); 6] {
     [
+        ("percent", (100 * job.sent / job.total.max(1)).to_string()),
         ("sent", job.sent.to_string()),
         ("total", job.total.to_string()),
         ("time", clock(job.elapsed)),
@@ -2974,6 +3011,75 @@ mod tests {
         assert_eq!((app.text().as_str(), app.format), ("строка", Format::Plain));
         let _ = app.update(Message::Dropped(home.join("book.docx")));
         assert!(app.told.is_some());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Opens a file of these bytes and lays it out as the window does.
+    fn opened(app: &mut App, name: &str, data: &[u8]) {
+        let file = app.home.join(name);
+        std::fs::write(&file, data).expect("written");
+        let _ = app.update(Message::Dropped(file));
+        let Some(f) = &app.file else { return };
+        let source = Source::File {
+            name: f.name.clone(),
+            data: Arc::clone(&f.data),
+            pages: f.pages.clone(),
+            pictures: f.pictures,
+            mode: f.mode,
+            photo: app.opened.photo(),
+            drawing: app.opened.drawing(),
+        };
+        let asked = Asked {
+            home: app.home.clone(),
+            source,
+            sheet: app.choices.sheet.clone(),
+            overrides: Default::default(),
+            style: Default::default(),
+            font: None,
+            from_zero: true,
+        };
+        let laid = work::lay(&asked);
+        let _ = app.update(Message::Laid(app.run, Box::new(laid)));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_told_of_in_words_and_does_not_stay_open() {
+        let home = home("unreadable");
+        let (mut app, _) = App::with_home(home.clone(), Start { lang: Some(Lang::Ru), ..Start::default() });
+        for (name, data, said) in [
+            ("снимок.HEIC", &b"ftypheic"[..], "HEIC не поддерживается"),
+            ("архив.rar", b"Rar!", "Файлы RAR программа не читает"),
+            ("доклад.docx", b"no zip", "он повреждён или на самом деле не DOCX"),
+            ("доклад.pdf", b"no pdf", "PDF"),
+            ("доклад.doc", b"old", "Старый формат .doc"),
+        ] {
+            opened(&mut app, name, data);
+            let told = app.told.clone().unwrap_or_default();
+            assert!(told.starts_with(&format!("{name}: ")) && told.contains(said), "{name}: {told}");
+            assert!(app.file.is_none() && app.refused.is_none(), "{name}");
+        }
+        opened(&mut app, "таблица.csv", "a;b\n1;2".as_bytes());
+        assert!(app.file.is_some());
+        // pages written wrong are put right in the window
+        assert!(!work::hopeless(&work::file_text(&home, "a.pdf", b"", "первая", false).expect_err("no such pages")));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_sheet_larger_than_the_plotter_reaches_is_explained() {
+        let home = home("beyond");
+        let (mut app, _) = App::with_home(home.clone(), Start { lang: Some(Lang::Ru), ..Start::default() });
+        typed(&mut app, "Закон Ома");
+        lay_again(&mut app);
+        let mut laid = app.laid.clone().expect("laid out");
+        assert_eq!(app.beyond(&laid), None);
+        app.plotter.update_profile(&serde_json::json!({ "axes": { "calibrated": true } })).expect("kept");
+        app.profile = app.plotter.profile();
+        laid.reach = [0.0, 0.0, laid.width, laid.height];
+        assert_eq!(app.beyond(&laid), None);
+        laid.reach = [0.0, 0.0, 150.0, 190.0];
+        let said = app.beyond(&laid).expect("told");
+        assert!(said.contains("150 × 190 мм, а лист 165 × 205"), "{said}");
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -3432,5 +3538,11 @@ mod tests {
     fn a_problem_is_told_in_its_words() {
         let r = Refusal { code: "no such code".to_owned(), values: serde_json::Map::new(), message: "in English".to_owned() };
         assert_eq!(explain(Lang::Ru, &r), "in English");
+        let r = Refusal { code: "unsafe".to_owned(), ..r };
+        assert_eq!(explain(Lang::Ru, &r), "Проверка не пропустила движение, плоттер стоит: in English");
+        assert_eq!(
+            Lang::Ru.tf("jobRunning", &job_values(&JobStatus { sent: 65, total: 200, ..JobStatus::default() })),
+            "32 % · 0:00 из ≈0:00"
+        );
     }
 }
