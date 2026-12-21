@@ -114,6 +114,11 @@ fn box_around(strokes: &[Stroke]) -> [f32; 4] {
     strokes.iter().flatten().fold(none, |[x0, y0, x1, y1], p| [x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y)])
 }
 
+/// Lots contain whole batches. Their bounds come from the same pass over the points.
+fn enclosing(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
 /// Whether the middle of a stroke is in the box, as the page tells it.
 pub fn is_inside(stroke: &[Mm], bounds: [f32; 4]) -> bool {
     middle_inside(stroke.iter().copied(), bounds)
@@ -229,6 +234,8 @@ pub struct Sheet {
     lots: Vec<Cache>,
     /// Where the strokes of every lot are, mm.
     places: Vec<[f32; 4]>,
+    /// Bounds in mm stay the same while the pen moves, even on a long, detailed path.
+    batches: Vec<[f32; 4]>,
     /// The batch the pen is in: it changes with every stroke written, its lot does not.
     written: Cache,
     over: Cache,
@@ -294,6 +301,7 @@ impl Sheet {
             under: Cache::new(),
             lots: Vec::new(),
             places: Vec::new(),
+            batches: Vec::new(),
             written: Cache::new(),
             over: Cache::new(),
             rulers: Cache::new(),
@@ -315,7 +323,8 @@ impl Sheet {
     pub fn show(&mut self, (width, height): (f32, f32), reach: [f32; 4], grid: (f32, f32, f32), strokes: Vec<Stroke>) {
         (self.width, self.height, self.reach, self.grid) = (width, height, reach, grid);
         self.strokes = strokes;
-        self.places = self.strokes.chunks(self.lot() * BATCH).map(box_around).collect();
+        self.batches = self.strokes.chunks(BATCH).map(box_around).collect();
+        self.places = self.batches.chunks(self.lot()).filter_map(|group| group.iter().copied().reduce(enclosing)).collect();
         self.lots.resize_with(self.places.len(), Cache::new);
         (self.pencil_from, self.dot, self.part) = (None, None, None);
         self.set_frames(Vec::new());
@@ -560,17 +569,22 @@ impl Sheet {
     fn draw_batch(&self, frame: &mut Frame, number: usize, k: f32, corner: Vector) {
         let batch = self.strokes.chunks(BATCH).nth(number).unwrap_or_default();
         let at = |p: &Mm| Point::new(p.x * k, p.y * k) + corner;
-        let inked = |n: usize, stroke: &Stroke| {
-            self.pencil_from.is_none_or(|first| number * BATCH + n < first) && self.part.is_none_or(|b| is_inside(stroke, b))
-        };
-        let (ink, pencil): (Vec<_>, Vec<_>) = batch.iter().enumerate().partition(|(n, s)| inked(*n, s));
+        // A fixed batch needs no temporary vectors. Test each stroke against the selection just once.
+        let mut inked = [false; BATCH];
+        for (n, stroke) in batch.iter().enumerate() {
+            inked[n] =
+                self.pencil_from.is_none_or(|first| number * BATCH + n < first) && self.part.is_none_or(|b| is_inside(stroke, b));
+        }
         // the pencil under the ink, as the page draws them
-        for (strokes, colour) in [(pencil, look::PENCIL), (ink, look::INK)] {
-            if strokes.is_empty() {
+        for (ink, colour) in [(false, look::PENCIL), (true, look::INK)] {
+            if !inked[..batch.len()].contains(&ink) {
                 continue;
             }
             let path = Path::new(|b| {
-                for (_, stroke) in &strokes {
+                for (n, stroke) in batch.iter().enumerate() {
+                    if inked[n] != ink {
+                        continue;
+                    }
                     let Some(first) = stroke.first() else { continue };
                     b.move_to(at(first));
                     if stroke.len() == 1 {
@@ -589,10 +603,10 @@ impl Sheet {
     }
 
     /// The strokes of a lot but those of the batch that is being written, which is drawn over them by itself.
-    fn draw_lot(&self, frame: &mut Frame, number: usize, k: f32, corner: Vector) {
+    fn draw_lot(&self, frame: &mut Frame, number: usize, k: f32, corner: Vector, size: Size) {
         let (lot, written) = (self.lot(), self.batch_written());
-        for batch in (number * lot..(number + 1) * lot).take_while(|batch| batch * BATCH < self.strokes.len()) {
-            if Some(batch) != written {
+        for batch in number * lot..((number + 1) * lot).min(self.batches.len()) {
+            if Some(batch) != written && self.around(self.batches[batch], k, corner, size).is_some() {
                 self.draw_batch(frame, batch, k, corner);
             }
         }
@@ -600,6 +614,9 @@ impl Sheet {
 
     /// What strokes in this box may touch, as far as the canvas goes: what is kept in it is painted again only there.
     fn around(&self, [x0, y0, x1, y1]: [f32; 4], k: f32, corner: Vector, size: Size) -> Option<Rectangle> {
+        if x0 > x1 || y0 > y1 {
+            return None; // empty strokes
+        }
         let (at, room) = (Point::new(x0 * k, y0 * k) + corner, (NIB * k).max(0.8) + 2.0);
         Rectangle::new(at, Size::new((x1 - x0) * k, (y1 - y0) * k)).expand(room).intersection(&Rectangle::with_size(size))
     }
@@ -1072,14 +1089,13 @@ impl Program<Chose> for Sheet {
         layers.push(self.under.draw(renderer, size, |frame| self.draw_under(frame, k, corner)));
         for (number, (cache, place)) in self.lots.iter().zip(&self.places).enumerate() {
             if let Some(around) = self.around(*place, k, corner, size) {
-                layers.push(cache.draw_with_bounds(renderer, around, |frame| self.draw_lot(frame, number, k, corner)));
+                layers.push(cache.draw_with_bounds(renderer, around, |frame| self.draw_lot(frame, number, k, corner, size)));
             }
         }
-        if let Some(batch) = self.batch_written() {
-            let place = self.strokes.chunks(BATCH).nth(batch).map(box_around);
-            if let Some(around) = place.and_then(|place| self.around(place, k, corner, size)) {
-                layers.push(self.written.draw_with_bounds(renderer, around, |frame| self.draw_batch(frame, batch, k, corner)));
-            }
+        if let Some(batch) = self.batch_written()
+            && let Some(around) = self.around(self.batches[batch], k, corner, size)
+        {
+            layers.push(self.written.draw_with_bounds(renderer, around, |frame| self.draw_batch(frame, batch, k, corner)));
         }
         if self.dot.is_some() || self.part.is_some() {
             layers.push(self.over.draw(renderer, size, |frame| self.draw_over(frame, k, corner)));
@@ -1204,6 +1220,39 @@ mod tests {
     fn processor() -> Renderer {
         use iced::advanced::renderer::Headless;
         smol::block_on(Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia"))).expect("tiny-skia")
+    }
+
+    #[test]
+    fn the_batch_bounds_follow_the_sheet_and_ignore_empty_strokes() {
+        let mut sheet = Sheet::new(Look::Light);
+        let mut strokes = vec![Stroke::new(); BATCH * LOT + 1];
+        strokes[BATCH] = stroke(&[(0.5, 8.0), (11.0, 3.0)]);
+        strokes[BATCH * LOT] = stroke(&[(20.0, 7.0)]);
+        let show = |sheet: &mut Sheet, strokes| sheet.show((30., 40.), [0., 0., 30., 40.], (5., 0., 0.), strokes);
+        show(&mut sheet, strokes);
+        assert_eq!(sheet.places, [[0.5, 3.0, 11.0, 8.0], [20.0, 7.0, 20.0, 7.0]]);
+        assert!(sheet.around(sheet.batches[0], 2., Vector::ZERO, Size::new(60., 80.)).is_none());
+        sheet.pencil_from(Some(BATCH), false);
+        assert_eq!(sheet.batches[sheet.batch_written().unwrap()], sheet.places[0]);
+        show(&mut sheet, vec![stroke(&[(5., 6.)])]);
+        assert_eq!(sheet.batch_written(), None);
+        assert_eq!(sheet.batches, [[5., 6., 5., 6.]]);
+        show(&mut sheet, vec![]);
+        assert!(sheet.places.is_empty() && sheet.batches.is_empty());
+    }
+
+    #[test]
+    fn skipping_batches_off_screen_does_not_change_the_picture() {
+        let mut renderer = processor();
+        let mut sheet = Sheet::new(Look::Light);
+        let mut strokes = vec![stroke(&[(2., 3.), (7., 9.)]); BATCH];
+        strokes.push(stroke(&[(0., 100.), (165., 100.)])); // both ends outside at high zoom
+        strokes.push(stroke(&[(83., 102.)]));
+        sheet.show((165., 205.), [0., 0., 165., 205.], (5., 0., 0.), strokes);
+        let clipped = painted(&sheet, &mut renderer, 12.);
+        sheet.batches[0] = sheet.places[0]; // force both batches to be drawn
+        sheet.redraw();
+        assert!(clipped == painted(&sheet, &mut renderer, 12.));
     }
 
     #[test]
