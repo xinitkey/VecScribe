@@ -29,6 +29,9 @@ vecscribe-photos = { path = "../photos" }
 vecscribe-store = { path = "../store" }
 vecscribe-text = { path = "../text" }
 
+[target.'cfg(windows)'.dependencies]
+vecscribe-graphics = { path = "../graphics" }
+
 [build-dependencies]
 vecscribe-resources = { path = "../resources" }
 

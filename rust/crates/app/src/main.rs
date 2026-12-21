@@ -99,6 +99,8 @@ fn main() -> iced::Result {
     if args.first().is_some_and(|a| ["write", "query", "profile", "fonts", "licenses", "-h", "--help"].contains(&a.as_str())) {
         std::process::exit(vecscribe_cli::run(&args));
     }
+    #[cfg(windows)]
+    vecscribe_graphics::select();
     if let Some(home) = home_dir() {
         vecscribe_pdfium::keep_in(home.join("lib"));
         crash::watch(&home);

@@ -1087,7 +1087,18 @@ impl Program<Chose> for Sheet {
         layers.push(self.rulers.draw(renderer, size, |frame| self.draw_rulers(frame, k, corner)));
         // what follows the pen and the pointer is drawn anew each time: a few lines
         let mut live = Frame::new(renderer, size);
-        self.step.set(STEPS[usize::from(matches!(renderer, Renderer::Secondary(_)))]);
+        let software = matches!(renderer, Renderer::Secondary(_));
+        self.step.set(STEPS[usize::from(software)]);
+        // The packaging test needs to know both that the pen moved and which renderer drew it.
+        if self.pen.is_some_and(|pen| pen.moves(Instant::now())) {
+            static FIRST_MOVEMENT: std::sync::Once = std::sync::Once::new();
+            FIRST_MOVEMENT.call_once(|| {
+                if std::env::var_os("VECSCRIBE_TEST_GRAPHICS").is_some() {
+                    let renderer = if software { "tiny-skia" } else { "wgpu" };
+                    eprintln!("moving pen: {renderer}");
+                }
+            });
+        }
         self.draw_pen(&mut live, Instant::now(), k, corner);
         self.draw_live(&mut live, place, k, corner);
         layers.push(live.into_geometry());

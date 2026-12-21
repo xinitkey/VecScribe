@@ -134,18 +134,48 @@ if sys.platform == "win32" and env.pop("ICED_BACKEND", None):
     print("the window with a graphics card of its own choice:", *size(home / "own.png"))
 shutil.copy(home / "window.png", sys.argv[4]) if len(sys.argv) > 4 else None
 
-# what following the pen costs the processor while a sheet is written, on the simulated plotter
-(home / "лист.txt").write_text("Перо идёт по листу, а за ним кружок.\n\n" * 12, "utf-8")
-writing = subprocess.Popen([window, "--plot", "demo", "лист.txt"], env=env | {"VECSCRIBE_HOME": str(home / "writing")}, cwd=home)
-try:
-    time.sleep(8)
-    before = spent(writing)
-    time.sleep(20)
-    share = (spent(writing) - before) / 20
-    assert writing.poll() is None, "the window does not stay open while it writes"
-    print(f"while it writes: {share:.0%} of one processor core, drawn by {env.get('ICED_BACKEND', 'a renderer of its choice')}")
-finally:
-    writing.kill()
-    writing.wait()
+
+
+# What following the pen costs while a sheet is written on the simulated plotter.
+def measure_writing(label: str, settings: dict[str, str]) -> tuple[str, float]:
+    trial = home / label
+    trial.mkdir()
+    (trial / "preferences.json").write_text('{"stats":false,"checkUpdates":false}', "utf-8")
+    (trial / "лист.txt").write_text("Перо идёт по листу, а за ним кружок.\n\n" * 12, "utf-8")
+    profile = settings | {"VECSCRIBE_HOME": str(trial), "VECSCRIBE_TEST_GRAPHICS": "1"}
+    with (trial / "render.log").open("wb") as log:
+        writing = subprocess.Popen([window, "--plot", "demo", "лист.txt"], env=profile, cwd=trial, stderr=log)
+        try:
+            time.sleep(8)
+            before = spent(writing)
+            started = time.monotonic()
+            time.sleep(20)
+            share = (spent(writing) - before) / (time.monotonic() - started)
+            assert writing.poll() is None, "the window does not stay open while it writes"
+        finally:
+            if writing.poll() is None:
+                writing.kill()
+            writing.wait(timeout=15)
+    lines = (trial / "render.log").read_text("utf-8", errors="replace").splitlines()
+    for line in lines:
+        if line.startswith("graphics adapter: "):
+            print(line)
+    renderer = next((s.removeprefix("moving pen: ") for s in lines if s.startswith("moving pen: ")), None)
+    assert renderer in ("wgpu", "tiny-skia"), f"no moving pen in {label}"
+    print(f"while it writes: {share:.0%} of one processor core, drawn by {renderer} ({label})", flush=True)
+    return renderer, share
+
+
+renderer, load = measure_writing("writing", env)
+if sys.platform == "win32":
+    # The old default tried wgpu even on a software adapter. Compare in the same job, on the same document.
+    if renderer == "tiny-skia":
+        other, cost = measure_writing("wgpu-first", env | {"ICED_BACKEND": "wgpu,tiny-skia"})
+    else:
+        other, cost = measure_writing("software", env | {"ICED_BACKEND": "tiny-skia"})
+        assert other == "tiny-skia"
+    if load > 0:
+        print(f"CPU time, second run / first: {cost/load:.2f}")
+
 shutil.rmtree(home, ignore_errors=True)
 print("smoke test passed")

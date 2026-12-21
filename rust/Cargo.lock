@@ -3303,6 +3303,7 @@ dependencies = [
  "vecscribe-drawings",
  "vecscribe-fonts",
  "vecscribe-geometry",
+ "vecscribe-graphics",
  "vecscribe-layout",
  "vecscribe-machine",
  "vecscribe-notes",
@@ -3397,6 +3398,13 @@ dependencies = [
 [[package]]
 name = "vecscribe-geometry"
 version = "0.3.12"
+
+[[package]]
+name = "vecscribe-graphics"
+version = "0.3.12"
+dependencies = [
+ "wgpu",
+]
 
 [[package]]
 name = "vecscribe-imaging"
