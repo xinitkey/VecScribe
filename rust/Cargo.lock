@@ -3350,6 +3350,7 @@ dependencies = [
 name = "vecscribe-device"
 version = "0.3.12"
 dependencies = [
+ "libc",
  "parking_lot",
  "serde_json",
  "serial2",

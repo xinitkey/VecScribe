@@ -23,6 +23,7 @@ mod report;
 mod rest;
 mod samples;
 mod sheet;
+mod single;
 mod stats;
 mod strings;
 mod system;
@@ -111,6 +112,19 @@ fn main() -> iced::Result {
         vecscribe_pdfium::keep_in(home.join("lib"));
         crash::watch(&home);
     }
+    let asked = start(std::env::args_os().skip(1));
+    // a window for a picture or a trial ends by itself and stands beside the ordinary one
+    let _window = match home_dir() {
+        Some(home) if asked.ordinary() => {
+            match single::begin(&home, single::Request { open: asked.open, notes: asked.notes }, single::PATIENCE)
+                .map_err(|err| iced::Error::WindowCreationFailed(Box::new(err)))?
+            {
+                single::Start::First(lock) => Some(lock),
+                single::Start::Handed => return Ok(()),
+            }
+        }
+        _ => None,
+    };
     update::tidy_in_background();
     iced::application(|| App::new(start(std::env::args_os().skip(1))), App::update, App::view)
         .title(App::title)

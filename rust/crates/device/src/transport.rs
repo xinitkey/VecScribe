@@ -62,12 +62,29 @@ pub trait Transport: Send + Sync {
 }
 
 /// A serial port that gives bytes as soon as they arrive.
-struct Serial(serial2::SerialPort);
+struct Serial {
+    port: serial2::SerialPort,
+    /// Keeps other programs out; Windows does it by itself.
+    #[cfg(unix)]
+    ours: std::fs::File,
+}
+
+/// Marks an open port as taken, as pyserial does with `exclusive`; without it macOS and Linux let two programs talk to
+/// one plotter at once.
+#[cfg(unix)]
+fn take(port: &impl std::os::fd::AsFd) -> io::Result<std::fs::File> {
+    let port = std::fs::File::from(port.as_fd().try_clone_to_owned()?);
+    match port.try_lock() {
+        Err(std::fs::TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::PermissionDenied, "another program uses it")),
+        // a system that cannot mark it lets everybody in, as before
+        Ok(()) | Err(std::fs::TryLockError::Error(_)) => Ok(port),
+    }
+}
 
 impl Transport for Serial {
     fn read(&self) -> io::Result<Vec<u8>> {
         let mut buf = vec![0; 4096];
-        match self.0.read(&mut buf) {
+        match self.port.read(&mut buf) {
             Ok(n) => {
                 buf.truncate(n);
                 Ok(buf)
@@ -78,14 +95,18 @@ impl Transport for Serial {
     }
 
     fn write(&self, data: &[u8]) -> io::Result<()> {
-        self.0.write_all(data)
+        self.port.write_all(data)
     }
 
     fn unblock(&self) {
-        let _ = self.0.discard_output_buffer(); // whatever this driver cannot do
+        let _ = self.port.discard_output_buffer(); // whatever this driver cannot do
     }
 
-    fn close(&self) {}
+    fn close(&self) {
+        // a thread that still reads may keep it open for a moment
+        #[cfg(unix)]
+        let _ = self.ours.unlock();
+    }
 }
 
 /// A raw TCP stream, as served by the bridge or any serial-to-TCP tool.
@@ -204,6 +225,12 @@ fn serial_reason(e: &io::Error) -> Option<&'static str> {
     }
 }
 
+/// A port without reset lines (a virtual one, some of Bluetooth) is used without them, as pyserial does: `EINVAL` and
+/// `ENOTTY` say so, and Windows is not asked how it went.
+fn if_it_has_them(done: io::Result<()>) -> io::Result<()> {
+    done.or_else(|e| if cfg!(windows) || matches!(e.raw_os_error(), Some(22 | 25)) { Ok(()) } else { Err(e) })
+}
+
 /// Opens any supported port name. `hold_reset_lines`: DTR and RTS drive the reset and boot pins of an ESP32; raising
 /// them would restart the board and lose the machine zero.
 ///
@@ -225,15 +252,39 @@ pub fn open_transport(port: &str, baudrate: u32, hold_reset_lines: bool) -> Resu
         stream.set_write_timeout(Some(WRITE_TIMEOUT)).map_err(|e| failed(&e, None))?;
         return Ok(Arc::new(Tcp { stream, open: AtomicBool::new(true) }));
     }
+    #[cfg(windows)]
     let mut serial = serial2::SerialPort::open(port, baudrate).map_err(|e| failed(&e, serial_reason(&e)))?;
+    #[cfg(unix)]
+    let (mut serial, ours) = {
+        use serial2::IntoSettings;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // SerialPort::open sets the baud rate immediately. Lock the descriptor first,
+        // so even a failed second connection cannot change a running plotter.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+            .open(port)
+            .map_err(|e| failed(&e, serial_reason(&e)))?;
+        let ours = take(&file).map_err(|e| failed(&e, serial_reason(&e)))?;
+        let mut serial = serial2::SerialPort::from(std::os::fd::OwnedFd::from(file));
+        let mut settings = serial.get_configuration().map_err(|e| failed(&e, serial_reason(&e)))?;
+        baudrate.apply_to_settings(&mut settings).map_err(|e| failed(&e, None))?;
+        serial.set_configuration(&settings).map_err(|e| failed(&e, serial_reason(&e)))?;
+        (serial, ours)
+    };
     serial.set_read_timeout(READ_TIMEOUT).map_err(|e| failed(&e, None))?;
     serial.set_write_timeout(WRITE_TIMEOUT).map_err(|e| failed(&e, None))?;
     if hold_reset_lines {
         // as pyserial does it: DTR first, then RTS
-        serial.set_dtr(false).map_err(|e| failed(&e, None))?;
-        serial.set_rts(false).map_err(|e| failed(&e, None))?;
+        if_it_has_them(serial.set_dtr(false)).map_err(|e| failed(&e, None))?;
+        if_it_has_them(serial.set_rts(false)).map_err(|e| failed(&e, None))?;
     }
-    Ok(Arc::new(Serial(serial)))
+    Ok(Arc::new(Serial {
+        port: serial,
+        #[cfg(unix)]
+        ours,
+    }))
 }
 
 #[cfg(test)]
@@ -246,6 +297,33 @@ mod tests {
         assert!(is_network_url("socket://pi.local:2323") && !is_network_url("/dev/ttyUSB0"));
         assert_eq!(parse_tcp_url("socket://Pi.local:2323"), Ok(("pi.local".to_owned(), 2323)));
         assert!(parse_tcp_url("socket://pi.local").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_port_without_reset_lines_is_used_without_them() {
+        let said = |code| if_it_has_them(Err(io::Error::from_raw_os_error(code)));
+        assert!(if_it_has_them(Ok(())).is_ok() && said(25).is_ok() && said(22).is_ok());
+        assert!(said(5).is_err(), "a port that is gone is not used");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_port_belongs_to_one_program_until_it_is_closed() {
+        let path = std::env::temp_dir().join(format!("vecscribe-port-{}", std::process::id()));
+        std::fs::write(&path, "").expect("a file in place of a port");
+        let open = || std::fs::File::open(&path).expect("opened");
+        let (first, second) = (open(), open());
+        let ours = take(&first).expect("free");
+        let refused = take(&second).expect_err("taken");
+        assert_eq!(serial_reason(&refused), Some("port_busy"));
+        // Even reading the serial settings would fail on this plain file. A busy
+        // port must be refused before attempting to configure the baud rate.
+        let name = path.to_str().expect("test path");
+        assert!(matches!(open_transport(name, 115_200, false), Err(e) if e.code == Some("port_busy")));
+        ours.unlock().expect("given back");
+        assert!(take(&second).is_ok());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

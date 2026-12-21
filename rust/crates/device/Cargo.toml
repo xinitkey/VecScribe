@@ -15,5 +15,8 @@ vecscribe-geometry = { path = "../geometry" }
 vecscribe-machine = { path = "../machine" }
 vecscribe-text = { path = "../text" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

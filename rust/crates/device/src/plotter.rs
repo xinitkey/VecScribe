@@ -19,7 +19,7 @@ use vecscribe_machine::profile::{Direction, MachineProfile, PenMechanism, Profil
 use crate::awake::KeepAwake;
 use crate::grbl::{Grbl, Info, Status};
 use crate::guard::{Guard, GuardError};
-use crate::guardian::Guardian;
+use crate::guardian::{Guardian, Lift, Orders};
 use crate::job::{Job, JobPart, JobSpec, JobStatus};
 use crate::ports::{PortInfo, listed};
 use crate::transport::is_simulator;
@@ -184,13 +184,48 @@ struct Device {
     closing: bool,
 }
 
-/// Who lets the motors go should this program vanish.
+/// Who leaves the plotter in order should this program vanish.
 #[derive(Default)]
 struct Post {
     /// The program that can; without one nobody stands there.
     program: Option<PathBuf>,
-    /// At which port.
-    at: Option<(Guardian, String)>,
+    port: String,
+    baudrate: u32,
+    /// What would have to be done now.
+    orders: Orders,
+    /// Who stands there, for which port, and what it was told.
+    there: Option<(Guardian, String, Orders)>,
+}
+
+impl Post {
+    /// Somebody stands there, told of the orders as they are, exactly while there are any.
+    fn settle(&mut self) {
+        if let Some((mut guardian, port, told)) = self.there.take() {
+            if self.orders.nothing() || port != self.port {
+                guardian.dismiss();
+            } else if told == self.orders || guardian.tell(&self.orders) {
+                self.there = Some((guardian, port, self.orders.clone()));
+            } else {
+                guardian.dismiss(); // it is gone itself: another one below
+            }
+        }
+        if self.there.is_none()
+            && !self.orders.nothing()
+            && let Some(program) = &self.program
+            && let Some(mut guardian) = Guardian::begin(program, &self.port, self.baudrate)
+        {
+            if guardian.tell(&self.orders) {
+                self.there = Some((guardian, self.port.clone(), self.orders.clone()));
+            } else {
+                guardian.dismiss();
+            }
+        }
+    }
+
+    fn lift(&mut self, lift: Option<Lift>) {
+        self.orders.lift = lift;
+        self.settle();
+    }
 }
 
 /// Copies of what the device has, for the window: it never waits for a command that waits for the machine.
@@ -214,7 +249,8 @@ pub struct Plotter {
     unfinished: Arc<Unfinished>,
     jobs: AtomicU64,
     rest: Mutex<Rest>,
-    post: Mutex<Post>,
+    /// Shared with the job, which knows when the pen may be down.
+    post: Arc<Mutex<Post>>,
 }
 
 /// The controller and its guard of a plotter that answers.
@@ -252,7 +288,7 @@ impl Plotter {
                 motors_left: false,
                 closing: false,
             }),
-            post: Mutex::default(),
+            post: Arc::default(),
             seen: Mutex::default(),
             job: Mutex::new(None),
             plan: Mutex::new(None),
@@ -261,27 +297,25 @@ impl Plotter {
         }
     }
 
-    /// While the motors are held, `program` waits beside this one to let them go should it vanish (see
-    /// [`crate::guardian`]).
+    /// While the motors are held or something is drawn, `program` waits beside this one to lift the pen and let the
+    /// motors go should it vanish (see [`crate::guardian`]).
     pub fn leave_guard_to(&self, program: PathBuf) {
         self.post.lock().program = Some(program);
     }
 
-    /// Posts the guardian when the motors are held, and dismisses it when they are not.
+    /// The guardian knows whether the motors are held.
     fn keep_post(&self, device: &Device) {
         let mut post = self.post.lock();
         let held = device.guard.as_ref().filter(|g| g.holding() && !is_simulator(&device.port));
-        // those that could not be let go are still tried at the end of the program
-        let needed = held.is_some() || device.motors_left;
-        if post.at.as_ref().is_some_and(|(_, port)| !needed || *port != device.port)
-            && let Some((guardian, _)) = post.at.take()
-        {
-            guardian.dismiss();
+        if let Some(g) = held {
+            post.port.clone_from(&device.port);
+            post.baudrate = device.baudrate;
+            post.orders.idle_delay = Some(g.idle_delay());
+        } else if !device.motors_left {
+            // those that could not be let go are still tried at the end of the program
+            post.orders.idle_delay = None;
         }
-        if let (Some(g), None, Some(program)) = (held, &post.at, &post.program) {
-            let guardian = Guardian::begin(program, &device.port, device.baudrate, g.idle_delay());
-            post.at = guardian.map(|g| (g, device.port.clone()));
-        }
+        post.settle();
     }
 
     /// The motors are let go when the plotter is not used for so long: from a minute to [`LONGEST_REST`].
@@ -675,12 +709,18 @@ impl Plotter {
         let (arm, disarm) = (g.clone(), g.clone());
         let hold = plan.is_none();
         let mut progress: Option<Box<dyn Fn(usize) + Send + Sync>> = None;
-        let mut ended: Option<crate::job::Ended> = None;
-        if let Some(plan) = &plan {
+        let kept = plan.as_ref().map(|plan| {
             self.unfinished.begin(plan.clone(), drawn, !simulated);
-            let (now, end) = (Arc::clone(&self.unfinished), Arc::clone(&self.unfinished));
+            let now = Arc::clone(&self.unfinished);
             progress = Some(Box::new(move |n| now.progress(n)));
-            ended = Some(Box::new(move |state| end.end(state == "done")));
+            Arc::clone(&self.unfinished)
+        });
+        // ... and so is the guardian, for a port of our own
+        let (on_post, off_post, at_end) = (Arc::clone(&self.post), Arc::clone(&self.post), Arc::clone(&self.post));
+        if !simulated {
+            let mut post = self.post.lock();
+            post.port.clone_from(&device.port);
+            post.baudrate = device.baudrate;
         }
         *self.plan.lock() = plan;
         let id = self.jobs.fetch_add(1, Ordering::SeqCst) + 1;
@@ -690,11 +730,24 @@ impl Plotter {
             label: label.to_owned(),
             id,
             hold,
-            before: Some(Box::new(move || arm.arm_bridge(true).map_err(|e| e.to_string()))),
-            after: Some(Box::new(move || disarm.arm_bridge(false).map_err(|e| e.to_string()))),
+            before: Some(Box::new(move || {
+                if !simulated {
+                    on_post.lock().lift(Lift::new(arm.lift_lines(), arm.controller()));
+                }
+                arm.arm_bridge(true).map_err(|e| e.to_string())
+            })),
+            after: Some(Box::new(move || {
+                off_post.lock().lift(None);
+                disarm.arm_bridge(false).map_err(|e| e.to_string())
+            })),
             drawn,
             progress,
-            ended,
+            ended: Some(Box::new(move |state| {
+                at_end.lock().lift(None);
+                if let Some(sheet) = &kept {
+                    sheet.end(state == "done");
+                }
+            })),
             awake: !simulated,
         };
         *self.job.lock() = Some(Arc::new(Job::start(c, spec)));

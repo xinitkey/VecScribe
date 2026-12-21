@@ -160,6 +160,14 @@ running = subprocess.Popen([INSTALLED], env=environment)
 try:
     time.sleep(5)
     assert running.poll() is None, "the program does not stay open"
+    # A second launch should deliver the document to this editor and exit.
+    incoming = work / "ещё один конспект.txt"
+    incoming.write_text("Второй запуск", "utf-8")
+    subprocess.run([INSTALLED, incoming], env=environment, cwd=work, check=True, timeout=30)
+    draft = home / "draft.json"
+    assert until(lambda: draft.is_file() and json.loads(draft.read_text("utf-8")).get("text") == "Второй запуск", 15)
+    assert running.poll() is None
+    print("a second launch handed the document to the first window")
     silent(SETUP, code=PREPARING_FAILED)
     assert silent(REMOVER, code=None) != 0
     time.sleep(3)

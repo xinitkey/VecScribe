@@ -269,12 +269,14 @@ impl Guard {
         if self.origin_set() {
             return self.finish_lines(self.profile().go_home);
         }
-        if self.height_known() {
-            let mut out = vec!["G90".to_owned()];
-            out.extend(pen_move(&self.profile().pen, PenState::Up));
-            return out;
-        }
-        Vec::new()
+        if self.height_known() { self.lift_lines() } else { Vec::new() }
+    }
+
+    /// The pen up where it is, on a machine whose height is known.
+    pub fn lift_lines(&self) -> Vec<String> {
+        let mut out = vec!["G90".to_owned()];
+        out.extend(pen_move(&self.profile().pen, PenState::Up));
+        out
     }
 
     /// Tells a buffering bridge how to lift the pen if this client vanishes.
@@ -284,13 +286,7 @@ impl Guard {
     /// When the bridge does not take it.
     pub fn arm_bridge(&self, armed: bool) -> Result<(), GuardError> {
         if self.c.info().bridge_rx.is_some_and(|rx| rx > 0) {
-            let lines = if armed {
-                let mut l = vec!["G90".to_owned()];
-                l.extend(pen_move(&self.profile().pen, PenState::Up));
-                l.join("|")
-            } else {
-                String::new()
-            };
+            let lines = if armed { self.lift_lines().join("|") } else { String::new() };
             self.c.run(&format!(";vecscribe:safe={lines}"), Duration::from_secs(5))?;
         }
         Ok(())

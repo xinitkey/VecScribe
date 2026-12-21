@@ -20,6 +20,8 @@ use crate::link::{Link, Written};
 use crate::transport::is_network_url;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+/// Longer than any dwell of a pen.
+const SURELY_STILL: Duration = Duration::from_secs(5);
 /// An ESP32 that was reset by the open needs about 2 s.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
 /// Silence while streaming: the link is dead.
@@ -169,6 +171,8 @@ struct Shared {
     busy: AtomicBool,
     /// The bridge dropped lines.
     needs_flush: AtomicBool,
+    /// An error came that no line of ours was waiting for.
+    refused: AtomicBool,
     connected: AtomicBool,
     /// Emergency stop: send nothing until unlocked.
     halted: AtomicBool,
@@ -198,6 +202,7 @@ impl Grbl {
             network: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             needs_flush: AtomicBool::new(false),
+            refused: AtomicBool::new(false),
             connected: AtomicBool::new(false),
             halted: AtomicBool::new(false),
             overtaken: AtomicBool::new(false),
@@ -273,9 +278,55 @@ impl Grbl {
     ///
     /// When the port cannot be opened or the controller does not answer.
     pub fn connect(&self, url: &str, baudrate: u32) -> Result<(), ControllerError> {
+        self.open(url, baudrate)?;
+        if let Err(e) = self.introduce() {
+            self.link().close();
+            return Err(e);
+        }
+        self.0.connected.store(true, Ordering::SeqCst);
+        self.poll();
+        Ok(())
+    }
+
+    /// Opens the port of a board that may still write what another program sent it, and waits till it is through, for
+    /// `patience` at most. Until then it is asked for its state only: Grbl answers nothing else on the way. Then it is at
+    /// rest, held or in alarm; its settings and offsets were not asked for.
+    ///
+    /// # Errors
+    ///
+    /// When the port cannot be opened, the controller does not answer, or it goes on moving.
+    pub fn take_over(&self, url: &str, baudrate: u32, patience: Duration) -> Result<(), ControllerError> {
+        self.open(url, baudrate)?;
+        let came_to_rest = self.end_foreign_line().and_then(|()| {
+            self.0.connected.store(true, Ordering::SeqCst);
+            let deadline = Instant::now() + patience;
+            let mut still_since: Option<Instant> = None;
+            while self.refresh(CONNECT_TIMEOUT) {
+                // The line that is refused was the last. Without a word of it stillness must do, but not for a moment:
+                // in a dwell Grbl says "Idle" with lines still to come.
+                let through = self.0.refused.load(Ordering::SeqCst) || self.info().reset_count > 0;
+                match self.status().state.as_str() {
+                    "Run" | "Jog" => still_since = None,
+                    "Idle" if !through && still_since.get_or_insert_with(Instant::now).elapsed() < SURELY_STILL => {}
+                    _ => return Ok(()),
+                }
+                if Instant::now() > deadline {
+                    return Err(ControllerError { message: "the plotter did not come to rest".into(), code: None });
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(ControllerError { message: "the plotter does not answer any more".into(), code: Some("silent") })
+        });
+        if came_to_rest.is_err() {
+            self.close();
+        }
+        came_to_rest
+    }
+
+    fn open(&self, url: &str, baudrate: u32) -> Result<(), ControllerError> {
         self.forget();
         self.0.network.store(is_network_url(url), Ordering::SeqCst);
-        for flag in [&self.0.busy, &self.0.needs_flush, &self.0.halted, &self.0.hold_asked, &self.0.overtaken] {
+        for flag in [&self.0.busy, &self.0.needs_flush, &self.0.refused, &self.0.halted, &self.0.hold_asked, &self.0.overtaken] {
             flag.store(false, Ordering::SeqCst);
         }
         {
@@ -284,15 +335,7 @@ impl Grbl {
             q.answered.clear();
             q.fault = None;
         }
-        let link = self.link();
-        link.open(url, baudrate).map_err(|e| ControllerError { message: e.message, code: e.code })?;
-        if let Err(e) = self.introduce() {
-            link.close();
-            return Err(e);
-        }
-        self.0.connected.store(true, Ordering::SeqCst);
-        self.poll();
-        Ok(())
+        self.link().open(url, baudrate).map_err(|e| ControllerError { message: e.message, code: e.code })
     }
 
     /// Asks for the status from now on, until told not to or disconnected.
@@ -319,12 +362,17 @@ impl Grbl {
         self.fail_all("disconnected");
     }
 
-    fn introduce(&self) -> Result<(), ControllerError> {
+    /// Whatever another program left on the line is over, and the controller answers.
+    fn end_foreign_line(&self) -> Result<(), ControllerError> {
         // A line another client left half-sent must not run: with a sign in it that no line has, Grbl refuses the
         // whole of it; the bracket ends a comment it may be in. Not "$": Grbl_ESP32 drops the bracket, takes a "$"
         // that is left for a jog, and looks for its words in what an earlier line left in the buffer.
         self.write_or_report(b")@\n");
-        self.await_status()?;
+        self.await_status()
+    }
+
+    fn introduce(&self) -> Result<(), ControllerError> {
+        self.end_foreign_line()?;
         self.await_quiet();
         {
             let mut info = self.0.info.lock();
@@ -417,6 +465,9 @@ impl Grbl {
                 let mut info = self.0.info.lock();
                 self.0.needs_flush.store(info.bridge_rx.is_some_and(|rx| rx > 0), Ordering::SeqCst);
                 info.last_message.clone_from(&message);
+            }
+            if q.waiting.is_empty() {
+                self.0.refused.store(true, Ordering::SeqCst);
             }
             acknowledge(q, Some(message));
         } else if low.starts_with("alarm") {

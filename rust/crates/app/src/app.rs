@@ -225,6 +225,8 @@ pub enum Message {
     /// A key or a button of the mouse in the window: somebody is here.
     Here,
     CloseAsked(window::Id),
+    /// The program was started again, perhaps with a file: this window is the one.
+    Asked(crate::single::Request),
     /// «Выключить программу»: asked about first while a plotter is connected.
     Quit,
     QuitNow,
@@ -345,6 +347,13 @@ pub struct Start {
     pub stats: Option<Address>,
 }
 
+impl Start {
+    /// By a person, not to try something out.
+    pub fn ordinary(&self) -> bool {
+        self.picture.is_none() && self.plot.is_none() && self.calibrate.is_none()
+    }
+}
+
 pub struct App {
     home: PathBuf,
     lang: Lang,
@@ -430,6 +439,8 @@ pub struct App {
     step: f64,
     /// Closing was asked while a sheet is written: the window asks first.
     closing: Option<window::Id>,
+    /// The program started again is answered by this window; not any more while it closes.
+    answers: bool,
     auto_plot: Option<String>,
     /// The profile as it was last read.
     profile: MachineProfile,
@@ -493,6 +504,7 @@ impl App {
 
     /// The window over the files of a folder of its own.
     pub fn with_home(home: PathBuf, start: Start) -> (Self, Task<Message>) {
+        let answers = start.ordinary();
         let Draft { text, format, note } = kept::draft(&home);
         let mut choices = kept::choices(&home);
         choices.lang = start.lang.unwrap_or(choices.lang);
@@ -559,6 +571,7 @@ impl App {
             plotter_said: None,
             step,
             closing: None,
+            answers,
             auto_plot: start.plot,
             profile: MachineProfile::default(),
             calibration: None,
@@ -1659,6 +1672,12 @@ impl App {
             Message::Page(page) => self.show_page(page),
             Message::Hovered => self.hovering = true,
             Message::HoverLeft => self.hovering = false,
+            Message::Asked(crate::single::Request { open, notes }) => {
+                let show = window::latest().and_then(|id| Task::batch([window::minimize(id, false), window::gain_focus(id)]));
+                let file = open.map_or_else(Task::none, |path| self.open(path, false));
+                let book = if notes { self.update(Message::Notes(notebook::Msg::Open)) } else { Task::none() };
+                return Task::batch([show, file, book]);
+            }
             Message::Dropped(path) => {
                 self.hovering = false;
                 return self.open(path, true);
@@ -2448,6 +2467,7 @@ impl App {
     /// Lets the plotter go (a job is cancelled, then stopped if it takes too long; the motors are released), then
     /// closes the window.
     fn close_plotter(&mut self, id: window::Id) -> Task<Message> {
+        self.answers = false;
         let plotter = Arc::clone(&self.plotter);
         Task::perform(smol::unblock(move || plotter.close(Duration::from_secs(10))), move |()| Message::Closed)
             .chain(window::close(id))
@@ -2558,7 +2578,17 @@ impl App {
         } else {
             Subscription::none()
         };
-        Subscription::batch([files, here, look, window::close_requests().map(Message::CloseAsked), plotter, ports, releases])
+        let asked = if self.answers { crate::single::asked(&self.home).map(Message::Asked) } else { Subscription::none() };
+        Subscription::batch([
+            files,
+            here,
+            look,
+            asked,
+            window::close_requests().map(Message::CloseAsked),
+            plotter,
+            ports,
+            releases,
+        ])
     }
 }
 
