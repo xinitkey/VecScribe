@@ -291,8 +291,14 @@ impl Grbl {
             return Err(e);
         }
         self.0.connected.store(true, Ordering::SeqCst);
+        self.poll();
+        Ok(())
+    }
+
+    /// Asks for the status from now on, until told not to or disconnected.
+    fn poll(&self) {
         let stop = Arc::new(AtomicBool::new(false));
-        *self.0.polling.lock() = Arc::clone(&stop);
+        std::mem::replace(&mut *self.0.polling.lock(), Arc::clone(&stop)).store(true, Ordering::SeqCst);
         let me = self.clone();
         let _ = std::thread::Builder::new().name("plotter-status".to_owned()).spawn(move || {
             loop {
@@ -303,7 +309,6 @@ impl Grbl {
                 me.write_or_report(b"?"); // a real-time byte: no line end, no "ok"
             }
         });
-        Ok(())
     }
 
     /// Closes the port; every line waiting fails.
@@ -816,6 +821,17 @@ impl Grbl {
             self.run(setting, Duration::from_secs(2))?;
         }
         self.restart()
+    }
+
+    /// [`Grbl::power_down`] with the connection kept: the status is asked for again after it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Grbl::power_down`]; the motors may still be on then.
+    pub fn rest(&self, setting: &str) -> Result<(), ControllerError> {
+        let done = self.power_down(setting);
+        self.poll();
+        done
     }
 
     fn restart(&self) -> Result<(), ControllerError> {

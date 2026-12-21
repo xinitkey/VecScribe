@@ -10,6 +10,7 @@ pub mod bridge;
 pub mod codes;
 pub mod grbl;
 pub mod guard;
+pub mod guardian;
 pub mod job;
 pub mod link;
 pub mod plotter;

@@ -33,6 +33,7 @@ pub type Stroke = Vec<Point>;
 ///
 /// `f64::hypot` is off by the last bit now and then, which is enough to draw two strokes in the other order.
 #[must_use]
+#[inline]
 pub fn distance(p: Point, q: Point) -> f64 {
     let (a, b) = ((p.x - q.x).abs(), (p.y - q.y).abs());
     let (x, y) = if a >= b { (a, b) } else { (b, a) };

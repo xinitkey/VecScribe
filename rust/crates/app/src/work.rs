@@ -37,6 +37,20 @@ pub fn to_mm(stroke: &vecscribe_geometry::Stroke) -> Stroke {
     stroke.iter().map(|p| Mm { x: p.x as f32, y: p.y as f32 }).collect()
 }
 
+/// The strokes of every sheet as they go to the plotter, to the last bit.
+pub type Sheets = Vec<Vec<vecscribe_geometry::Stroke>>;
+
+/// Whether two notes look the same in the window.
+pub fn look_alike(a: &Sheets, b: &Sheets) -> bool {
+    let near =
+        |p: &vecscribe_geometry::Point, q: &vecscribe_geometry::Point| p.x as f32 == q.x as f32 && p.y as f32 == q.y as f32;
+    let stroke = |s: &vecscribe_geometry::Stroke, t: &vecscribe_geometry::Stroke| {
+        s.len() == t.len() && s.iter().zip(t).all(|(p, q)| near(p, q))
+    };
+    let sheet = |(a, b): (&Vec<_>, &Vec<_>)| a.len() == b.len() && a.iter().zip(b).all(|(s, t)| stroke(s, t));
+    a.len() == b.len() && a.iter().zip(b).all(sheet)
+}
+
 /// What is laid out.
 #[derive(Debug, Clone)]
 pub enum Source {
@@ -82,9 +96,7 @@ pub struct Refusal {
 /// A note laid out, as much of it as the window shows.
 #[derive(Debug, Clone)]
 pub struct Laid {
-    pub sheets: Vec<Vec<Stroke>>,
-    /// The same strokes to the last bit, for the plotter.
-    pub exact: Vec<Vec<vecscribe_geometry::Stroke>>,
+    pub sheets: Arc<Sheets>,
     pub width: f32,
     pub height: f32,
     /// What the carriage gets to: left, top, right, bottom.
@@ -208,7 +220,7 @@ pub fn lay(asked: &Asked) -> Result<Laid, Refusal> {
         Source::Text { text, .. } => Some(text.clone()),
         Source::File { .. } => None,
     };
-    Ok(laid(&note, text))
+    Ok(laid(note, text))
 }
 
 /// The strip a font sample is written on, mm: as wide as a line of a notebook, two lines high.
@@ -282,26 +294,52 @@ pub fn facts(home: &Path, strokes: &[vecscribe_geometry::Stroke], width: f64, he
     Some(Facts { strokes: program.report().strokes, seconds: program.report().seconds })
 }
 
-/// What all the sheets take together, s; none when one of them cannot be written, or when they are no longer `wanted`:
-/// a note is laid out anew as it is written, and the sheets of before are not worth the processors' time.
+/// What every sheet of a note takes, and what it was found for.
+#[derive(Debug)]
+pub struct Timed {
+    sheets: Arc<Sheets>,
+    size: (f64, f64),
+    profile: MachineProfile,
+    /// s; none: the sheet cannot be written.
+    seconds: Vec<Option<f64>>,
+}
+
+impl Timed {
+    /// All the sheets together, s; none when one of them cannot be written.
+    pub fn total(&self) -> Option<f64> {
+        self.seconds.iter().copied().sum()
+    }
+
+    /// What was found for a sheet, if it is still that sheet.
+    fn known(&self, n: usize, strokes: &[vecscribe_geometry::Stroke]) -> Option<Option<f64>> {
+        self.sheets.get(n).filter(|of| **of == strokes).map(|_| self.seconds[n])
+    }
+}
+
+/// What all the sheets take; none when they are no longer `wanted`: a note is laid out anew as it is written, and the
+/// sheets of before are not worth the processors' time. Nor are those that were timed `before` and have not changed.
 pub fn total(
     home: &Path,
-    sheets: &[Vec<vecscribe_geometry::Stroke>],
-    width: f64,
-    height: f64,
+    sheets: &Arc<Sheets>,
+    size: (f64, f64),
+    before: Option<&Timed>,
     wanted: impl Fn() -> bool + Sync,
-) -> Option<f64> {
+) -> Option<Timed> {
     let profile = profile_of(home);
+    let before = before.filter(|t| t.size == size && t.profile == profile);
     let seconds = in_parallel(sheets.len(), |i| {
+        if let Some(known) = before.and_then(|t| t.known(i, &sheets[i])) {
+            return known;
+        }
         if sheets[i].is_empty() {
             return Some(0.0);
         }
         if !wanted() {
             return None;
         }
-        make_program(&sheets[i], width, height, &profile, Order::Best).ok().map(|p| p.report().seconds)
+        make_program(&sheets[i], size.0, size.1, &profile, Order::Best).ok().map(|p| p.report().seconds)
     });
-    seconds.into_iter().sum()
+    wanted().then(|| Timed { sheets: Arc::clone(sheets), size, profile, seconds })
 }
 
 /// Puts the program of the strokes in `folder` as `sheet-N.gcode`, beside the files that are there already as a
@@ -427,7 +465,8 @@ pub enum Dropped {
     Font,
 }
 
-fn laid(note: &Note, text: Option<String>) -> Laid {
+fn laid(mut note: Note, text: Option<String>) -> Laid {
+    let sheets = Arc::new(std::mem::take(&mut note.sheets));
     let places = text.as_ref().map(|_| note.places.as_slice());
     // a document opened on its own has blocks too, but no text to change: only a photo is stretched there
     let frames = note.elements.iter().map(|e| Frame::of(e, places)).filter(|f| f.lines.is_some() || f.kind == ElementKind::Photo);
@@ -436,8 +475,7 @@ fn laid(note: &Note, text: Option<String>) -> Laid {
     let s = &note.spec;
     let [x0, y0, x1, y1] = note.reach();
     Laid {
-        sheets: note.sheets.iter().map(|sheet| sheet.iter().map(to_mm).collect()).collect(),
-        exact: note.sheets.clone(),
+        sheets,
         width: s.width as f32,
         height: s.height as f32,
         reach: [x0 as f32, y0 as f32, x1 as f32, y1 as f32],
@@ -480,16 +518,16 @@ mod tests {
         let asked = asked("Закон Ома");
         let laid = lay(&asked).expect("laid out");
         let size = (f64::from(laid.width), f64::from(laid.height));
-        let first_sheet = facts(&asked.home, &laid.exact[0], size.0, size.1).expect("a sheet that can be written");
+        let first_sheet = facts(&asked.home, &laid.sheets[0], size.0, size.1).expect("a sheet that can be written");
         assert!(first_sheet.strokes > 3 && first_sheet.seconds > 1.0, "{first_sheet:?}");
         assert_eq!(facts(&asked.home, &[], size.0, size.1), None);
-        let all = total(&asked.home, &laid.exact, size.0, size.1, || true).expect("all sheets");
-        assert_eq!(total(&asked.home, &laid.exact, size.0, size.1, || false), None, "no longer wanted");
-        assert!((all - first_sheet.seconds).abs() < 1e-9);
+        let all = total(&asked.home, &laid.sheets, size, None, || true).expect("all sheets");
+        assert!(total(&asked.home, &laid.sheets, size, None, || false).is_none(), "no longer wanted");
+        assert!((all.total().expect("written") - first_sheet.seconds).abs() < 1e-9);
         let folder = asked.home.join("downloads");
         let _ = std::fs::remove_dir_all(&folder);
-        let first = save_gcode(&asked.home, &folder, &laid.exact[0], size, 0).expect("saved");
-        let second = save_gcode(&asked.home, &folder, &laid.exact[0], size, 0).expect("saved again");
+        let first = save_gcode(&asked.home, &folder, &laid.sheets[0], size, 0).expect("saved");
+        let second = save_gcode(&asked.home, &folder, &laid.sheets[0], size, 0).expect("saved again");
         assert_eq!(first.file_name().and_then(|n| n.to_str()), Some("sheet-1.gcode"));
         assert_eq!(second.file_name().and_then(|n| n.to_str()), Some("sheet-1 (2).gcode"));
         let gcode = std::fs::read_to_string(&first).expect("read");
@@ -497,6 +535,39 @@ mod tests {
         let far = vec![vec![vecscribe_geometry::Point { x: 5000.0, y: 5.0 }, vecscribe_geometry::Point { x: 5010.0, y: 5.0 }]];
         assert!(save_gcode(&asked.home, &folder, &far, size, 0).is_err(), "beyond the sheet");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn only_the_sheets_that_changed_are_timed_again() {
+        let asked = asked("Закон Ома");
+        let laid = lay(&asked).expect("laid out");
+        let size = (f64::from(laid.width), f64::from(laid.height));
+        let sheet = laid.sheets[0].clone();
+        let timed = |sheets: Sheets, size, before| total(&asked.home, &Arc::new(sheets), size, before, || true).expect("timed");
+        let mut before = timed(vec![sheet.clone(), sheet.clone()], size, None);
+        assert_eq!(before.seconds[0], before.seconds[1]);
+        before.seconds[0] = Some(1.0); // a mark: what is known is not asked again
+        let shorter = sheet[1..].to_vec();
+        let after = timed(vec![sheet.clone(), shorter.clone(), sheet.clone()], size, Some(&before));
+        assert_eq!(after.seconds, [Some(1.0), timed(vec![shorter], size, None).seconds[0], before.seconds[1]]);
+        assert_eq!(after.total(), after.seconds.iter().copied().sum());
+        let wider = timed(vec![sheet.clone()], (size.0 + 10.0, size.1), Some(&before));
+        assert_ne!(wider.seconds, [Some(1.0)], "a sheet of another size is another sheet");
+        let far = vec![vec![vecscribe_geometry::Point { x: 5000.0, y: 5.0 }, vecscribe_geometry::Point { x: 5010.0, y: 5.0 }]];
+        assert_eq!(timed(vec![sheet, far], size, Some(&before)).total(), None, "one that cannot be written");
+    }
+
+    #[test]
+    fn notes_look_alike_by_what_is_seen_of_them() {
+        let point = |x: f64| vecscribe_geometry::Point { x, y: 2.0 };
+        let note = vec![vec![vec![point(1.0), point(3.0)]], vec![]];
+        let nearly = vec![vec![vec![point(1.0 + 1e-12), point(3.0)]], vec![]];
+        assert!(look_alike(&note, &nearly) && note != nearly);
+        for other in
+            [vec![note[0].clone()], vec![vec![vec![point(1.0)]], vec![]], vec![vec![vec![point(1.0), point(3.1)]], vec![]]]
+        {
+            assert!(!look_alike(&note, &other));
+        }
     }
 
     #[test]
@@ -555,7 +626,7 @@ mod tests {
     fn extent(laid: &Laid) -> [f32; 4] {
         laid.sheets[0]
             .iter()
-            .flatten()
+            .flat_map(to_mm)
             .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p.x), t.min(p.y), r.max(p.x), b.max(p.y)])
     }
 

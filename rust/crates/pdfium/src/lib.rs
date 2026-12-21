@@ -245,7 +245,9 @@ mod tests {
         std::fs::write(folder.join("notes.txt"), "mine").expect("another file");
         let newer = unpacked(b"a newer library", &folder).expect("it is put");
         assert_ne!(newer, path);
-        assert_eq!(names(), [newer.file_name().and_then(|n| n.to_str()).expect("a name"), "notes.txt"], "only the old one goes");
+        let mut left = [newer.file_name().and_then(|n| n.to_str()).expect("a name"), "notes.txt"];
+        left.sort_unstable(); // the library is called otherwise on Windows
+        assert_eq!(names(), left, "only the old one goes");
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

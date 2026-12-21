@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use iced::Alignment::Center;
 use iced::Element;
 use iced::Length::Fill;
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, row, text, text_input};
 use vecscribe_store::notes::{self, NoteError, NoteStore, Place, Save, Summary, Version, VersionSummary};
 use vecscribe_text::Format;
 
@@ -367,19 +367,24 @@ impl Notebook {
 
     /// The name field and its buttons, at the head of the text.
     pub fn head(&self, lang: Lang, look: Look) -> Element<'_, Msg> {
-        let quiet =
-            |label: String, msg: Msg| button(text(label).size(12)).padding([5, 10]).style(look::quiet(look)).on_press(msg);
+        let quiet = |label: String, style: fn(&iced::Theme, button::Status) -> button::Style, msg: Msg| {
+            button(text(label).size(13)).padding([6, 11]).style(style).on_press(msg)
+        };
         let field = text_input(&self.placeholder(lang), &self.field)
             .on_input(Msg::Name)
             .on_submit(Msg::NameNow)
-            .size(15)
-            .padding([5, 8])
-            .width(Fill);
-        let all = button(text(lang.t("notesTitle")).size(12))
-            .padding([5, 10])
-            .style(if self.id.is_some() { button::primary } else { look::quiet_button(look) })
-            .on_press(Msg::Open);
-        row![field, quiet(lang.t("noteNew"), Msg::New), all].spacing(6).align_y(Center).into()
+            .size(13.5)
+            .padding([8, 10])
+            .width(Fill)
+            .style(look::input(look));
+        let all = if self.id.is_some() { look::main } else { look::quiet_button(look) };
+        column![
+            row![text(lang.t("note")).size(16).font(look::BOLD), field].spacing(10).align_y(Center),
+            row![quiet(lang.t("noteNew"), look::quiet_button(look), Msg::New), quiet(lang.t("notesTitle"), all, Msg::Open)]
+                .spacing(8),
+        ]
+        .spacing(9)
+        .into()
     }
 
     /// The dialog of all notes, when it is open.
@@ -406,11 +411,12 @@ impl Notebook {
                     .on_submit(Msg::RenameDone)
                     .size(14)
                     .padding([4, 6])
+                    .style(look::input(look))
                     .into(),
                 _ => button(column![text(title_of(lang, &note.title)).size(15), text(hint).size(12).color(soft)].spacing(2))
                     .padding([4, 6])
                     .width(Fill)
-                    .style(if open { button::secondary } else { button::text })
+                    .style(look::line(look, open))
                     .on_press(Msg::OpenNote(note.id.clone()))
                     .into(),
             };
@@ -439,21 +445,22 @@ impl Notebook {
                 button(text(lang.t("close")).size(14)).padding([8, 16]).style(look::quiet(look)).on_press(Msg::Close),
             ]
             .align_y(Center),
-            text_input(&lang.t("notesSearch"), &d.search).on_input(Msg::Search).size(14).padding(7),
-            scrollable(list).height(iced::Length::Shrink),
+            text_input(&lang.t("notesSearch"), &d.search).on_input(Msg::Search).style(look::input(look)).size(14).padding(7),
+            look::scrolled(container(list).padding(iced::Padding::ZERO.right(14)), look).height(iced::Length::Shrink),
         ]
         .spacing(14);
         if !d.trash.is_empty() {
             let arrow = if d.trash_open { "▾" } else { "▸" };
             let head = button(text(format!("{arrow} {} ({})", lang.t("notesDeleted"), d.trash.len())).size(13))
                 .padding([4, 0])
-                .style(button::text)
+                .style(look::plain)
                 .on_press(Msg::ToggleTrash);
             let mut trash = column![head].spacing(4);
             if d.trash_open {
                 trash = trash.push(text(lang.t("notesDeletedHint")).size(12).color(soft));
+                let mut gone = column![].spacing(4).padding(iced::Padding::ZERO.right(14));
                 for note in &d.trash {
-                    trash = trash.push(
+                    gone = gone.push(
                         row![
                             column![text(title_of(lang, &note.title)).size(13), text(facts(note)).size(12).color(soft)]
                                 .spacing(2)
@@ -464,6 +471,7 @@ impl Notebook {
                         .align_y(Center),
                     );
                 }
+                trash = trash.push(container(look::scrolled(gone, look)).max_height(150));
             }
             body = body.push(trash);
         }
@@ -480,15 +488,15 @@ impl Notebook {
                         button(text(label).size(12))
                             .padding([4, 8])
                             .width(Fill)
-                            .style(if chosen { button::secondary } else { button::text })
+                            .style(look::line(look, chosen))
                             .on_press(Msg::ShowVersion(v.n)),
                     );
                 }
                 let shown_text = d.chosen.as_ref().map(|v| v.text.as_str()).unwrap_or_default();
                 versions = versions.push(
                     row![
-                        scrollable(times).width(220).height(180),
-                        container(scrollable(text(shown_text).size(12)).height(180))
+                        look::scrolled(times, look).width(220).height(180),
+                        container(look::scrolled(text(shown_text).size(12), look).height(180))
                             .padding(8)
                             .width(Fill)
                             .style(look::panel(look)),
@@ -497,7 +505,7 @@ impl Notebook {
                 );
                 versions = versions.push(row![
                     Space::new().width(Fill),
-                    button(text(lang.t("versionTake")).size(13)).padding([7, 14]).on_press(Msg::TakeVersion)
+                    button(text(lang.t("versionTake")).size(13)).padding([7, 14]).style(look::main).on_press(Msg::TakeVersion)
                 ]);
             }
             body = body.push(versions);

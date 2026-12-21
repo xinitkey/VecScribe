@@ -4,15 +4,18 @@ WINDOW and CLI are one program but on Windows, where that of the window has no c
 needed, so they are copied to an empty folder first; only the standard library of Python is used here.
 """
 
+import ctypes
 import os
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")     # the console of Windows may know no Russian
 home = Path(tempfile.mkdtemp(prefix="VecScribe проба "))     # spaces and letters, as in the folders of people
 programs = home / "programs"
 programs.mkdir()
@@ -25,6 +28,21 @@ def run(program: Path, *args: str, fails: int = 0) -> str:
                        text=True, encoding="utf-8", errors="replace", timeout=180)
     assert r.returncode == fails, (program.name, args, r.returncode, r.stdout, r.stderr)
     return r.stdout + r.stderr
+
+
+def spent(process: subprocess.Popen) -> float:
+    """Seconds of the processor a running program has used."""
+    if sys.platform == "win32":
+        times = [ctypes.c_uint64() for _ in range(4)]
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not kernel.GetProcessTimes(ctypes.c_void_p(int(process._handle)), *map(ctypes.byref, times)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return (times[2].value + times[3].value) / 1e7
+    said = subprocess.run(["ps", "-o", "time=", "-p", str(process.pid)], capture_output=True, text=True, check=True).stdout
+    total = 0.0
+    for part in said.strip().replace("-", ":").split(":"):
+        total = total * 60 + float(part)        # no days: it runs for half a minute
+    return total
 
 
 def png(width: int, height: int, grey) -> bytes:
@@ -109,6 +127,55 @@ print("pdf: read, traced and drawn with", *(f.name for f in (home / "kept" / "li
 run(window, "page.pdf", "--picture", str(home / "window.png"))
 assert min(size(home / "window.png")) >= 600
 print("the window:", *size(home / "window.png"))
+if sys.platform == "win32" and env.pop("ICED_BACKEND", None):
+    # as people start it: it looks for a graphics card itself, and draws without one when there is none
+    run(window, "page.pdf", "--picture", str(home / "own.png"))
+    assert size(home / "own.png") == size(home / "window.png")
+    print("the window with a graphics card of its own choice:", *size(home / "own.png"))
 shutil.copy(home / "window.png", sys.argv[4]) if len(sys.argv) > 4 else None
+
+
+
+# What following the pen costs while a sheet is written on the simulated plotter.
+def measure_writing(label: str, settings: dict[str, str]) -> tuple[str, float]:
+    trial = home / label
+    trial.mkdir()
+    (trial / "preferences.json").write_text('{"stats":false,"checkUpdates":false}', "utf-8")
+    (trial / "лист.txt").write_text("Перо идёт по листу, а за ним кружок.\n\n" * 12, "utf-8")
+    profile = settings | {"VECSCRIBE_HOME": str(trial), "VECSCRIBE_TEST_GRAPHICS": "1"}
+    with (trial / "render.log").open("wb") as log:
+        writing = subprocess.Popen([window, "--plot", "demo", "лист.txt"], env=profile, cwd=trial, stderr=log)
+        try:
+            time.sleep(8)
+            before = spent(writing)
+            started = time.monotonic()
+            time.sleep(20)
+            share = (spent(writing) - before) / (time.monotonic() - started)
+            assert writing.poll() is None, "the window does not stay open while it writes"
+        finally:
+            if writing.poll() is None:
+                writing.kill()
+            writing.wait(timeout=15)
+    lines = (trial / "render.log").read_text("utf-8", errors="replace").splitlines()
+    for line in lines:
+        if line.startswith("graphics adapter: "):
+            print(line)
+    renderer = next((s.removeprefix("moving pen: ") for s in lines if s.startswith("moving pen: ")), None)
+    assert renderer in ("wgpu", "tiny-skia"), f"no moving pen in {label}"
+    print(f"while it writes: {share:.0%} of one processor core, drawn by {renderer} ({label})", flush=True)
+    return renderer, share
+
+
+renderer, load = measure_writing("writing", env)
+if sys.platform == "win32":
+    # The old default tried wgpu even on a software adapter. Compare in the same job, on the same document.
+    if renderer == "tiny-skia":
+        other, cost = measure_writing("wgpu-first", env | {"ICED_BACKEND": "wgpu,tiny-skia"})
+    else:
+        other, cost = measure_writing("software", env | {"ICED_BACKEND": "tiny-skia"})
+        assert other == "tiny-skia"
+    if load > 0:
+        print(f"CPU time, second run / first: {cost/load:.2f}")
+
 shutil.rmtree(home, ignore_errors=True)
 print("smoke test passed")

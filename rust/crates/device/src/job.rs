@@ -194,6 +194,11 @@ impl Job {
         self.shared.status.lock().running()
     }
 
+    /// Paused, or held on the spot: nothing moves until somebody lets it go on.
+    pub fn waiting(&self) -> bool {
+        matches!(self.shared.status.lock().state, "paused" | "held")
+    }
+
     /// Idle with the pen up: the plotter may be used for something else.
     pub fn paused(&self) -> bool {
         self.shared.status.lock().state == "paused"

@@ -1160,7 +1160,8 @@ impl Dialog {
             let field = text_input(&lang.t("tableAuto"), &self.widths[c])
                 .on_input(move |typed| Msg::Width(c, typed))
                 .size(12)
-                .padding([3, 5]);
+                .padding([3, 5])
+                .style(look::input(look));
             let top = row![head(format!("{}", c + 1), Msg::Column(c)), field].spacing(4).align_y(Center);
             layers.push(pin(container(top).width(widths[c]).height(HEAD).center_y(HEAD)).x(xs[c]).y(0.0).into());
         }
@@ -1201,7 +1202,7 @@ impl Dialog {
                             let tint = accent.scale_alpha(0.12);
                             let focused = matches!(status, text_editor::Status::Focused { .. });
                             text_editor::Style {
-                                background: if on { tint.into() } else { base.background },
+                                background: if on { tint.into() } else { look.field().into() },
                                 border: iced::Border::default()
                                     .color(if focused || on { accent } else { line })
                                     .width(if focused { 2.0 } else { 1.0 }),
@@ -1214,15 +1215,16 @@ impl Dialog {
         let grid = stack(layers).width(total_w).height(total_h);
         let grid = scrollable(grid)
             .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::default(),
-                horizontal: scrollable::Scrollbar::default(),
+                vertical: scrollable::Scrollbar::new().width(5).scroller_width(5).margin(2),
+                horizontal: scrollable::Scrollbar::new().width(5).scroller_width(5).margin(2),
             })
+            .style(look::scroll(look))
             .height(Length::Shrink);
         let foot = row![
             button(text(lang.t("tableRemove")).size(13)).padding([7, 14]).style(look::quiet(look)).on_press(Msg::Remove),
             Space::new().width(Fill),
             button(text(lang.t("tableCancel")).size(13)).padding([7, 14]).style(look::quiet(look)).on_press(Msg::Cancel),
-            button(text(lang.t("tableSave")).size(13)).padding([7, 18]).on_press(Msg::Save),
+            button(text(lang.t("tableSave")).size(13)).padding([7, 18]).style(look::main).on_press(Msg::Save),
         ]
         .spacing(8)
         .align_y(Center);

@@ -39,6 +39,7 @@ pub static STRINGS: &[(&str, &str, &str)] = &[
     ("demoPort", "demo · виртуальный плоттер", "demo · simulated plotter"),
     ("detailCoarse", "крупно", "coarse"),
     ("detailFine", "мелко", "fine"),
+    ("detailFinest", "максимум", "finest"),
     ("detailNormal", "обычно", "normal"),
     ("dirDown", "↓ вниз", "↓ down"),
     ("dirLeft", "← влево", "← left"),

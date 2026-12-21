@@ -1,5 +1,6 @@
 //! The window: the note on the left, its sheet in the middle, the plotter on the right, as on the page.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,8 +10,8 @@ use std::time::{Duration, Instant};
 use iced::futures::channel::mpsc;
 use iced::keyboard::Key;
 use iced::widget::{
-    Space, button, canvas, center, checkbox, column, container, opaque, pick_list, row, scrollable, stack, text, text_editor,
-    text_input, tooltip,
+    Space, button, canvas, center, checkbox, container, opaque, pick_list, scrollable, stack, text, text_editor, text_input,
+    tooltip,
 };
 use iced::{Center, Element, Event, Fill, Subscription, Task, Theme, event, keyboard, window};
 use serde_json::Value;
@@ -19,6 +20,7 @@ use vecscribe_device::plotter::{Command, Plotter, PlotterError, PlotterStatus};
 use vecscribe_device::ports::PortInfo;
 use vecscribe_fonts::{DEFAULT_FONT, FontInfo, FontLibrary, FontOrigin};
 use vecscribe_layout::SheetSpec;
+use vecscribe_machine::geometry::Orientation;
 use vecscribe_machine::profile::{Direction, MachineProfile, ProfileStore};
 use vecscribe_text::Format;
 
@@ -47,8 +49,11 @@ use crate::tour::{self, Target, Tour};
 use crate::tuning::{self, Tuning};
 use crate::units::{self, Units};
 use crate::update::{self, CheckError, Release};
+use crate::watch;
 use crate::wizard::{self, Act, Progress, Stage, Trouble, Wizard, js_number};
-use crate::work::{self, Asked, Dropped, Laid, PdfMode, Refusal, Source};
+use crate::work::{self, Asked, Dropped, Laid, Mm, PdfMode, Refusal, Source};
+
+mod view;
 
 /// The text is laid out once the hand rests that long.
 const LAYOUT_AFTER: Duration = Duration::from_millis(250);
@@ -210,12 +215,27 @@ pub enum Message {
     OpenSettings,
     CloseSettings,
     SetLang(Lang),
-    SetLook(Look),
+    /// Light, dark, or as the system (none).
+    SetLook(Option<Look>),
+    /// What the system has now.
+    SystemLook(iced::theme::Mode),
     SetUnits(Units),
+    /// The minutes till the plotter's sleep are typed.
+    SleepMinutes(String),
+    /// A key or a button of the mouse in the window: somebody is here.
+    Here,
     CloseAsked(window::Id),
+    /// «Выключить программу»: asked about first while a plotter is connected.
+    Quit,
+    QuitNow,
+    /// The sheet one step nearer (1) or farther (-1), or the whole of it (0).
+    Zoom(i8),
+    /// «Расписать ручку»: asked about, then drawn.
+    Scribble,
+    ScribbleNow,
     Tick,
     Pictured(window::Screenshot),
-    /// The plotter's state, a few times a second.
+    /// The plotter's state is another one.
     PlotterTick,
     Ports(Vec<PortInfo>),
     Port(Choice),
@@ -265,7 +285,7 @@ pub enum Message {
     /// What the sheet on screen (or its part) takes, for the layout, page and part it was asked for.
     Facts(FactsKey, Option<work::Facts>),
     /// What all the sheets of a layout take, s.
-    Totals(u64, Option<f64>),
+    Totals(u64, Option<Arc<work::Timed>>),
     /// The program of the sheet on screen to a file.
     SaveGcode,
     Saved(Result<PathBuf, String>),
@@ -279,10 +299,23 @@ type FactsKey = (u64, usize, Option<[f32; 4]>);
 
 /// A sheet to write: strokes from its top left corner, its size in mm, and what the job is called.
 struct Writing {
-    strokes: Vec<vecscribe_geometry::Stroke>,
+    sheets: Arc<work::Sheets>,
+    page: usize,
+    part: Option<[f32; 4]>,
     width: f64,
     height: f64,
     label: String,
+}
+
+impl Writing {
+    /// Borrow the whole sheet. Only a selection needs its own list, made on the worker thread.
+    fn strokes(&self) -> Cow<'_, [vecscribe_geometry::Stroke]> {
+        let strokes = &self.sheets[self.page];
+        match self.part {
+            Some(b) => Cow::Owned(strokes.iter().filter(|s| sheet::selected(s, b)).cloned().collect()),
+            None => Cow::Borrowed(strokes),
+        }
+    }
 }
 
 /// A question of the window: its words, the words of its two answers, and what a yes does.
@@ -316,6 +349,7 @@ pub struct App {
     home: PathBuf,
     lang: Lang,
     look: Look,
+    system_look: Look,
     editor: text_editor::Content,
     history: History<text_editor::Cursor>,
     format: Format,
@@ -348,6 +382,8 @@ pub struct App {
     welcome: bool,
     /// The question of the first start that is to be answered before anything else.
     question: Option<Question>,
+    /// The minutes till the plotter's sleep as they are being typed.
+    sleep_typed: Option<String>,
     /// The terms, the policy or another text being read.
     paper: Option<Paper>,
     /// Where the statistics go, and whether the person has allowed them.
@@ -378,6 +414,7 @@ pub struct App {
     hovering: bool,
     told: Option<String>,
     picture: Option<PathBuf>,
+    taking_picture: bool,
     plotter: Arc<Plotter>,
     ports: Vec<PortInfo>,
     /// The port chosen in the list, or [`OTHER`].
@@ -416,7 +453,7 @@ pub struct App {
     /// The strokes of the running job in drawing order, and its number.
     ink: Option<(u64, Vec<work::Stroke>)>,
     /// The layout that was on screen when the job began, and its sheets.
-    job_note: Option<(u64, Vec<Vec<work::Stroke>>)>,
+    job_note: Option<(u64, Arc<work::Sheets>)>,
     /// While a sheet is written, the sheet view follows the pen; who changes the text sees the new version instead.
     look_job: bool,
     /// What the sheet view shows of a job: so many strokes in ink, the rest in pencil.
@@ -434,6 +471,8 @@ pub struct App {
     facts: Option<work::Facts>,
     /// What all sheets of the layout take, once known: of which layout, and the seconds.
     totals: Option<(u64, Option<f64>)>,
+    /// What every sheet took when they were timed last: most of them are the same after a change of the text.
+    timed: Option<Arc<work::Timed>>,
     /// The layout on screen, for the timing of all sheets to see that it is of an earlier one.
     timed_run: Arc<AtomicU64>,
 }
@@ -445,7 +484,11 @@ impl App {
             start.lang = Some(Lang::of_system(system::place().language.as_deref()));
         }
         start.stats = stats::BUILT_IN;
-        Self::with_home(home, start)
+        let (app, first) = Self::with_home(home, start);
+        if let Ok(me) = std::env::current_exe() {
+            app.plotter.leave_guard_to(me);
+        }
+        (app, first)
     }
 
     /// The window over the files of a folder of its own.
@@ -456,14 +499,15 @@ impl App {
         let (terms, stats_allowed) = kept::consent(&home, legal::STATS);
         let crash = crash::last(&home);
         let fonts = FontLibrary::new(home.join("fonts")).list();
-        let look = choices.look;
+        let look = choices.look.unwrap_or(Look::Light);
         let home_for_profile = home.clone();
         let home_for_notes = home.clone();
-        let step = choices.units.jog_steps()[2];
+        let step = choices.units.jog_steps()[1];
         let mut app = Self {
             home,
             lang: choices.lang,
             look,
+            system_look: Look::Light,
             editor: text_editor::Content::with_text(&text),
             history: History::default(),
             format,
@@ -482,6 +526,7 @@ impl App {
             tour: None,
             welcome: false,
             question: None,
+            sleep_typed: None,
             paper: None,
             stats: start.stats,
             stats_allowed,
@@ -503,6 +548,7 @@ impl App {
             hovering: false,
             told: None,
             picture: start.picture,
+            taking_picture: false,
             plotter: Arc::new(Plotter::new(Arc::new(ProfileStore::new(home_for_profile.join("profile.json"))))),
             ports: Vec::new(),
             port: None,
@@ -536,9 +582,12 @@ impl App {
             toast_undo: None,
             facts: None,
             totals: None,
+            timed: None,
             timed_run: Arc::default(),
         };
         app.profile = app.plotter.profile();
+        app.plotter.sleep_after(Duration::from_secs(u64::from(app.choices.sleep_minutes) * 60));
+        app.plotter.watch_idle();
         let saved =
             vecscribe_machine::profile::ProfileStore::new(app.home.join("profile.json")).get().ok().map(|p| p.link.port.clone());
         app.port = saved.filter(|p| !p.is_empty());
@@ -574,7 +623,8 @@ impl App {
         } else {
             Task::none()
         };
-        (app, Task::batch([first, picture, ports, calibrate, notes, releases, told]))
+        let system = iced::system::theme().map(Message::SystemLook);
+        (app, Task::batch([first, picture, ports, calibrate, notes, releases, told, system]))
     }
 
     /// As the page's tab: progress while a job runs, «Готово» after a sheet until the window is looked at.
@@ -588,6 +638,13 @@ impl App {
             return format!("{said} · VecScribe");
         }
         if self.done_unseen { format!("{} · VecScribe", self.lang.t("titleDone")) } else { "VecScribe".to_owned() }
+    }
+
+    /// The window and its sheet in this look.
+    fn put_on(&mut self, look: Look) {
+        self.look = look;
+        self.sheet.look = look;
+        self.sheet.redraw();
     }
 
     pub fn theme(&self) -> Theme {
@@ -898,7 +955,11 @@ impl App {
     /// A kept picture put after the line of the cursor, and its settings opened.
     fn put_picture(&mut self, name: &str) -> Task<Message> {
         let (old, start, _) = self.marked();
-        let line = figures::Figure::new(name).write();
+        let mut figure = figures::Figure::new(name);
+        if !figure.is_drawing() {
+            figure.set("detail", "finest"); // a photo begins as clear as it gets; without the word it is drawn as before
+        }
+        let line = figure.write();
         let new = tabler::put_lines(&old, start, std::slice::from_ref(&line));
         let at = put_at(&old, start, &new, &line);
         let pos = line_offset(&new, at);
@@ -1175,13 +1236,15 @@ impl App {
     /// What «Написать» writes: the sheet on screen, or the part of it chosen.
     fn writing(&self) -> Option<Writing> {
         let laid = self.laid.as_ref()?;
-        let strokes = laid.exact.get(self.page)?;
-        let strokes = match self.part_box() {
-            Some(b) => strokes.iter().filter(|s| sheet::is_inside(&work::to_mm(s), b)).cloned().collect(),
-            None => strokes.clone(),
-        };
-        // as the page names it, so that the next run of either says which sheet was left
-        Some(Writing { strokes, width: f64::from(laid.width), height: f64::from(laid.height), label: self.sheet_label() })
+        laid.sheets.get(self.page)?;
+        Some(Writing {
+            sheets: Arc::clone(&laid.sheets),
+            page: self.page,
+            part: self.part_box(),
+            width: f64::from(laid.width),
+            height: f64::from(laid.height),
+            label: self.sheet_label(),
+        })
     }
 
     /// The box of a part, if one was chosen on the sheet on screen.
@@ -1215,6 +1278,24 @@ impl App {
         (job.running() && self.look_job && ours && job.label == self.sheet_label()).then_some(job.drawn)
     }
 
+    /// Where the pen is on the sheet in view, from the plotter's own position. Not known before the zero is set; and
+    /// while a sheet is written the view may be of another one, or of a newer version of the text: the pen is not there.
+    fn pen_on_sheet(&self) -> Option<Mm> {
+        let s = &self.plotter_status;
+        let zero = s.readiness.iter().any(|(what, ok)| *what == "origin" && *ok);
+        let shown = self.laid.is_some() || self.rest.is_some();
+        let written = s.job.label.strip_prefix("sheet ").and_then(|l| l.split(' ').next()).and_then(|n| n.parse().ok());
+        let elsewhere = s.job.running() && (!self.look_job || written.is_some_and(|n: usize| n != self.page + 1));
+        if !s.connected || !zero || !shown || elsewhere {
+            return None;
+        }
+        let &[x, y, ..] = s.machine.wpos.as_deref()? else { return None };
+        let (width, height) = self.sheet.size();
+        let sheet = Orientation::new(&self.profile, f64::from(width), f64::from(height)).ok()?;
+        let at = sheet.to_sheet((x, y).into());
+        (at.x.is_finite() && at.y.is_finite()).then_some(Mm { x: at.x as f32, y: at.y as f32 })
+    }
+
     /// A new job brings its strokes; the sheet view keeps up with the pen.
     fn follow_job(&mut self) {
         let job = &self.plotter_status.job;
@@ -1222,7 +1303,7 @@ impl App {
             let (id, strokes) = self.plotter.job_ink();
             let strokes = strokes.iter().map(work::to_mm).collect();
             self.ink = Some((id, strokes));
-            self.job_note = self.laid.as_ref().map(|l| (self.shown_run, l.sheets.clone()));
+            self.job_note = self.laid.as_ref().map(|l| (self.shown_run, Arc::clone(&l.sheets)));
             self.look_job = true;
         }
         let now = self.follows();
@@ -1275,7 +1356,7 @@ impl App {
             self.sheet.pencil_from(Some(drawn), false);
             return;
         }
-        let strokes = laid.sheets.get(self.page).cloned().unwrap_or_default();
+        let strokes = laid.sheets.get(self.page).map(|sheet| sheet.iter().map(work::to_mm).collect()).unwrap_or_default();
         self.sheet.show((laid.width, laid.height), laid.reach, laid.grid, strokes);
         let part = self.part_box();
         self.sheet.set_part(part);
@@ -1286,6 +1367,7 @@ impl App {
         let task = self.handle(message);
         let effects: Vec<_> = std::mem::take(&mut self.effects).into_iter().map(|e| self.apply(e)).collect();
         let facts = self.facts_due();
+        self.sheet.set_pen(self.pen_on_sheet(), Instant::now());
         Task::batch([task, Task::batch(effects), facts])
     }
 
@@ -1318,17 +1400,24 @@ impl App {
         self.facts = None;
         let (w, h) = (f64::from(laid.width), f64::from(laid.height));
         let mut tasks = Vec::new();
-        if let Some(Writing { strokes, .. }) = self.writing() {
+        if let Some(job) = self.writing() {
             let home = self.home.clone();
-            tasks.push(Task::perform(smol::unblock(move || work::facts(&home, &strokes, w, h)), move |f| Message::Facts(key, f)));
+            tasks.push(Task::perform(smol::unblock(move || work::facts(&home, &job.strokes(), w, h)), move |f| {
+                Message::Facts(key, f)
+            }));
         }
         let run = self.shown_run;
         self.timed_run.store(run, Ordering::Relaxed);
-        let sheets = laid.exact.len();
-        if (2..=MOST_SHEETS_TIMED).contains(&sheets) && self.totals.is_none_or(|(of, _)| of != run) {
+        let sheets = laid.sheets.len();
+        if !(2..=MOST_SHEETS_TIMED).contains(&sheets) {
+            self.timed = None;
+            self.totals = None;
+        } else if self.totals.is_none_or(|(of, _)| of != run) {
             self.totals = Some((run, None));
-            let (home, exact, latest) = (self.home.clone(), laid.exact.clone(), Arc::clone(&self.timed_run));
-            let time = move || work::total(&home, &exact, w, h, || latest.load(Ordering::Relaxed) == run);
+            let (home, exact, latest) = (self.home.clone(), Arc::clone(&laid.sheets), Arc::clone(&self.timed_run));
+            let before = self.timed.clone();
+            let wanted = move || latest.load(Ordering::Relaxed) == run;
+            let time = move || work::total(&home, &exact, (w, h), before.as_deref(), wanted).map(Arc::new);
             tasks.push(Task::perform(smol::unblock(time), move |t| Message::Totals(run, t)));
         }
         Task::batch(tasks)
@@ -1492,12 +1581,8 @@ impl App {
                 return self.chosen();
             }
             Message::Tune(msg) => {
-                let opens = matches!(msg, tuning::Msg::Open(_));
                 if self.tuning.update(msg, &mut self.choices) {
                     return self.tuned();
-                }
-                if opens && self.tuning.is_open() {
-                    return iced::widget::operation::snap_to_end(TUNING);
                 }
             }
             Message::FromZero(on) => {
@@ -1514,7 +1599,7 @@ impl App {
                     {
                         if self.settings_run != Some(run) {
                             self.look_job = false; // who changes the text wants to see it
-                        } else if *sheets == laid.sheets {
+                        } else if work::look_alike(sheets, &laid.sheets) {
                             *note = run; // the same strokes with another pen or speed: no other version
                         }
                     }
@@ -1523,7 +1608,7 @@ impl App {
                     self.drop_part();
                     self.show_page(self.page);
                     if let (Some(port), Some(laid)) = (self.auto_plot.take(), &self.laid) {
-                        let strokes = laid.exact.first().cloned().unwrap_or_default();
+                        let strokes = laid.sheets.first().cloned().unwrap_or_default();
                         let (w, h) = (f64::from(laid.width), f64::from(laid.height));
                         return self.act(move |p| {
                             p.connect(&port, 115_200, true)?;
@@ -1540,12 +1625,15 @@ impl App {
             Message::Laid(..) => {} // something newer is on its way
             Message::Facts(key, facts) if self.facts_key == Some(key) => self.facts = facts,
             Message::Facts(..) => {}
-            Message::Totals(run, seconds) if self.totals.is_some_and(|(of, _)| of == run) => self.totals = Some((run, seconds)),
+            Message::Totals(run, timed) if self.totals.is_some_and(|(of, _)| of == run) => {
+                self.totals = Some((run, timed.as_ref().and_then(|t| t.total())));
+                self.timed = timed;
+            }
             Message::Totals(..) => {}
             Message::SaveGcode => {
-                let Some(Writing { strokes, width, height, .. }) = self.writing() else { return Task::none() };
-                let (home, page) = (self.home.clone(), self.page);
-                let save = move || work::save_gcode(&home, &work::downloads(), &strokes, (width, height), page);
+                let Some(job) = self.writing() else { return Task::none() };
+                let home = self.home.clone();
+                let save = move || work::save_gcode(&home, &work::downloads(), &job.strokes(), (job.width, job.height), job.page);
                 return Task::perform(smol::unblock(save), Message::Saved);
             }
             Message::Notes(msg) => {
@@ -1643,7 +1731,19 @@ impl App {
                 Err(why) => self.told = Some(why.message),
             },
             Message::OpenSettings => self.settings = true,
-            Message::CloseSettings => self.settings = false,
+            Message::CloseSettings => {
+                self.settings = false;
+                self.sleep_typed = None; // what was not a number of minutes is not kept
+            }
+            Message::SleepMinutes(typed) => {
+                if let Some(n) = kept::sleep_minutes(&typed) {
+                    self.choices.sleep_minutes = n;
+                    self.plotter.sleep_after(Duration::from_secs(u64::from(n) * 60));
+                    self.keep_settings();
+                }
+                self.sleep_typed = Some(typed);
+            }
+            Message::Here => self.plotter.touch(),
             Message::SetLang(lang) => {
                 self.lang = lang;
                 self.sheet.lang = lang;
@@ -1651,11 +1751,15 @@ impl App {
                 self.keep_settings();
             }
             Message::SetLook(look) => {
-                self.look = look;
                 self.choices.look = look;
-                self.sheet.look = look;
-                self.sheet.redraw();
+                self.put_on(look.unwrap_or(self.system_look));
                 self.keep_settings();
+            }
+            Message::SystemLook(mode) => {
+                self.system_look = if mode == iced::theme::Mode::Dark { Look::Dark } else { Look::Light };
+                if self.choices.look.is_none() {
+                    self.put_on(self.system_look);
+                }
             }
             Message::SetUnits(chosen) => {
                 let was = self.choices.units;
@@ -1683,17 +1787,15 @@ impl App {
             }
             Message::Closed => return iced::exit(),
             Message::PlotterTick => {
+                // the first of them comes right after the start, with a window in front or without
+                #[cfg(target_os = "macos")]
+                crate::menu::give_up_quit_key();
                 let mut tasks = vec![self.take_status()];
                 if let Some(w) = &mut self.wizard {
                     if w.status(&self.plotter_status) {
                         tasks.push(self.close_wizard());
                     }
                     self.settle();
-                }
-                if !self.plotter_status.connected && !self.acting {
-                    // the list updates by itself, as on the page
-                    let plotter = Arc::clone(&self.plotter);
-                    tasks.push(Task::perform(smol::unblock(move || plotter.ports()), Message::Ports));
                 }
                 return Task::batch(tasks);
             }
@@ -1715,7 +1817,7 @@ impl App {
                 self.port_chosen = true;
             }
             Message::Address(address) => self.address = address,
-            Message::Step(choice) => self.step = choice.key.parse().unwrap_or(10.0),
+            Message::Step(choice) => self.step = choice.key.parse().unwrap_or(1.0),
             Message::Connect => {
                 let Some(port) = self.port_to_open() else { return Task::none() };
                 return self.act(move |p| p.connect(&port, 115_200, true));
@@ -1723,11 +1825,31 @@ impl App {
             Message::Disconnect => return self.act(Plotter::disconnect),
             Message::Plot(command) => return self.act(move |p| p.command(command)),
             Message::WriteSheet => {
-                let Some(Writing { strokes, width, height, label }) = self.writing() else { return Task::none() };
+                let Some(job) = self.writing() else { return Task::none() };
                 self.written_from = Some(self.made_from());
-                return self.act(move |p| p.draw_sheet(&strokes, width, height, &label));
+                return self.act(move |p| p.draw_sheet(&job.strokes(), job.width, job.height, &job.label));
             }
             Message::Rest(said) => return self.rest_said(said),
+            Message::Zoom(step) => self.sheet.zoom_by(step),
+            Message::Chose(Chose::Zoomed) => {}
+            Message::Quit if self.plotter_status.connected => {
+                let (question, yes, no) =
+                    (self.lang.t("quitConfirm"), self.lang.t("quit"), self.lang.own("Отмена", "Cancel").to_owned());
+                self.asking = Some(Asking { question, yes, no, then: Box::new(Message::QuitNow) });
+            }
+            Message::Quit | Message::QuitNow => {
+                return window::latest().and_then(|id| Task::done(Message::CloseAsked(id)));
+            }
+            Message::Scribble => {
+                let (question, yes, no) =
+                    (self.lang.t("scribbleConfirm"), self.lang.t("scribble"), self.lang.own("Отмена", "Cancel").to_owned());
+                self.asking = Some(Asking { question, yes, no, then: Box::new(Message::ScribbleNow) });
+            }
+            Message::ScribbleNow => {
+                let Some(laid) = &self.laid else { return Task::none() };
+                let (reach, w, h) = (laid.reach.map(f64::from), f64::from(laid.width), f64::from(laid.height));
+                return self.act(move |p| p.scribble(reach, w, h));
+            }
             Message::Outline => {
                 let Some(laid) = &self.laid else { return Task::none() };
                 let (w, h) = (f64::from(laid.width), f64::from(laid.height));
@@ -1958,7 +2080,7 @@ impl App {
                     self.laid
                         .as_ref()
                         .and_then(|l| l.sheets.get(self.page))
-                        .is_some_and(|s| s.iter().any(|s| sheet::is_inside(s, b)))
+                        .is_some_and(|s| s.iter().any(|s| sheet::selected(s, b)))
                 });
                 if chosen {
                     self.sheet.choosing = false;
@@ -2052,6 +2174,9 @@ impl App {
             // Each new layout gives a text editor a new body and the frame drawn before it no longer shows its text,
             // so the picture is of a frame drawn after this message, not of the one before it.
             Message::Tick => {
+                // During a demo the next status arrives in 250 ms, before the screenshot.
+                // Keep the rendered editor alive until the frame is copied.
+                self.taking_picture = true;
                 return window::latest()
                     .and_then(|id| {
                         Task::future(smol::Timer::after(Duration::from_millis(300))).then(move |_| window::screenshot(id))
@@ -2386,7 +2511,19 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let files = event::listen_with(|event, _status, _id| match event {
+        if self.taking_picture {
+            return window::close_requests().map(Message::CloseAsked);
+        }
+        let files = event::listen_with(|event, _status, id| match event {
+            // the menu gave it up (`menu`)
+            Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers: m, .. })
+                if cfg!(target_os = "macos")
+                    && m.logo()
+                    && !(m.shift() || m.alt() || m.control())
+                    && key.to_latin(physical_key) == Some('q') =>
+            {
+                Some(Message::CloseAsked(id))
+            }
             Event::Window(window::Event::FileHovered(_)) => Some(Message::Hovered),
             Event::Window(window::Event::FilesHoveredLeft) => Some(Message::HoverLeft),
             Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
@@ -2398,1030 +2535,30 @@ impl App {
         let s = &self.plotter_status;
         let watching = s.connected || s.job.running() || self.acting;
         let every = if watching { Duration::from_millis(250) } else { Duration::from_secs(2) };
-        let plotter = iced::time::every(every).map(|_| Message::PlotterTick);
+        // the wizard and the tour go on by what they themselves did too, so they are told each time
+        let always = self.wizard.is_some() || self.tour.is_some();
+        let plotter = watch::plotter(&self.plotter, every, always).map(|()| Message::PlotterTick);
+        // the list updates by itself, as on the page
+        let ports =
+            if s.connected || self.acting { Subscription::none() } else { watch::ports(&self.plotter).map(Message::Ports) };
         // as the page asks the server every ten minutes; a check is made only when one is due
         let releases = if self.checks_updates() {
             iced::time::every(Duration::from_secs(600)).map(|_| Message::UpdateDue)
         } else {
             Subscription::none()
         };
-        Subscription::batch([files, window::close_requests().map(Message::CloseAsked), plotter, releases])
-    }
-
-    pub fn view(&self) -> Element<'_, Message> {
-        let sheet = Element::from(canvas(&self.sheet).width(Fill).height(Fill)).map(Message::Chose);
-        let sheet = tour::ring(self.tour.as_ref(), Target::Sheet, sheet);
-        let middle = column![sheet, self.foot()];
-        let window = column![self.news(), self.crashed(), row![self.compose(), middle, self.plotter()]];
-        let lang = self.lang;
-        let mut layers: Vec<Element<'_, Message>> = vec![window.into()];
-        if let Some(tour) = &self.tour {
-            let card = tour.view(lang, self.look, &self.seen()).map(Message::Tour);
-            // above the foot of the sheet, its counts and the words that come and go there
-            layers.push(container(card).center_x(Fill).align_bottom(Fill).padding(iced::Padding::new(16.0).bottom(112.0)).into());
-        }
-        if self.welcome && self.question.is_none() {
-            layers.push(veil(self.welcome_view()));
-        }
-        if self.settings {
-            layers.push(veil(self.settings_view()));
-        }
-        if let Some(table) = &self.table {
-            layers.push(veil(table.view(lang, self.look).map(Message::Table)));
-        }
-        if let Some(figure) = &self.figure {
-            layers.push(veil(figure.view(lang, self.look).map(Message::Figure)));
-        }
-        if let Some(samples) = &self.samples {
-            let current = self.choices.font.as_deref().unwrap_or(DEFAULT_FONT);
-            layers.push(veil(samples.view(lang, self.look, current).map(Message::Samples)));
-        }
-        if let Some(notes) = self.notebook.view(lang, self.look) {
-            layers.push(veil(notes.map(Message::Notes)));
-        }
-        if let Some(c) = &self.calibration {
-            let seen = calibration::Seen {
-                lang,
-                look: self.look,
-                status: &self.plotter_status,
-                profile: &self.profile,
-                acting: self.acting,
-            };
-            layers.push(veil(c.view(&seen).map(Message::Calibrate)));
-        }
-        if let Some(w) = &self.wizard {
-            let seen = wizard::Seen {
-                lang,
-                look: self.look,
-                status: &self.plotter_status,
-                profile: &self.profile,
-                sheet: self.sheet_size(),
-            };
-            layers.push(veil(w.view(&seen).map(Message::Wizard)));
-        }
-        let quiet = |label: &'static str, message: Message| {
-            button(text(label).size(14)).padding([9, 18]).style(look::quiet(self.look)).on_press(message)
-        };
-        if let Some(asking) = &self.asking {
-            let ask = container(
-                column![
-                    text(asking.question.as_str()).size(15),
-                    row![
-                        Space::new().width(Fill),
-                        button(text(asking.no.as_str()).size(14))
-                            .padding([9, 18])
-                            .style(look::quiet(self.look))
-                            .on_press(Message::Answer(false)),
-                        button(text(asking.yes.as_str()).size(14)).padding([9, 18]).on_press(Message::Answer(true)),
-                    ]
-                    .spacing(10),
-                ]
-                .spacing(18),
-            )
-            .padding(24)
-            .max_width(460)
-            .style(look::dialog(self.look));
-            layers.push(veil(ask.into()));
-        }
-        if let Some(dialog) = &self.report {
-            layers.push(veil(dialog.view(lang, self.look).map(Message::Report)));
-        }
-        if let Some(question) = self.question {
-            layers.push(veil(legal::ask(question, lang, self.look).map(Message::Legal)));
-        }
-        if let Some(paper) = &self.paper {
-            layers.push(veil(paper.view(lang, self.look, self.stats).map(Message::Legal)));
-        }
-        if self.closing.is_some() {
-            let question = container(
-                column![
-                    text(lang.own("Лист ещё пишется", "The sheet is still being written")).size(18),
-                    text(lang.own(
-                        "Если закрыть программу, лист будет отменён: перо поднимется, моторы отпустятся.",
-                        "Closing the program cancels the sheet: the pen is lifted and the motors are let go."
-                    ))
-                    .size(14),
-                    row![
-                        quiet(lang.own("Пусть дописывает", "Let it finish"), Message::Stay),
-                        quiet(lang.own("Отменить и закрыть", "Cancel and close"), Message::CloseAnyway),
-                    ]
-                    .spacing(10),
-                ]
-                .spacing(14),
-            )
-            .padding(24)
-            .max_width(460)
-            .style(look::dialog(self.look));
-            layers.push(veil(question.into()));
-        }
-        if self.hovering {
-            let note = container(text(self.lang.t("dropHere")).size(22)).padding(28).style(look::dialog(self.look));
-            layers.push(veil(note.into()));
-        }
-        if let Some((words, bad, n)) = &self.toast {
-            let colour = if *bad { iced::color!(0xc0271f) } else { iced::color!(0x1d7044) };
-            let mut said = row![text(words.as_str()).size(14).color(iced::color!(0xffffff))].spacing(12).align_y(Center);
-            if let Some((_, id)) = self.toast_undo.as_ref().filter(|(of, _)| of == n) {
-                said = said.push(
-                    button(text(lang.t("noteUndo")).size(13))
-                        .padding([4, 10])
-                        .style(button::secondary)
-                        .on_press(Message::Notes(notebook::Msg::Undo(id.clone()))),
-                );
-            }
-            let toast = container(said).padding([10, 16]).max_width(520).style(move |_| container::Style {
-                background: Some(colour.into()),
-                border: iced::Border::default().rounded(8.0),
-                ..container::Style::default()
-            });
-            layers.push(container(toast).center_x(Fill).align_bottom(Fill).padding(28).into());
-        }
-        stack(layers).into()
-    }
-
-    /// The settings of the window: how it looks and speaks.
-    fn settings_view(&self) -> Element<'_, Message> {
-        let lang = self.lang;
-        // one of two, the chosen one stands out
-        let pair = |a: (&'static str, Message, bool), b: (&'static str, Message, bool)| {
-            let side = |(label, message, on): (&'static str, Message, bool)| {
-                button(text(label).size(14).center())
-                    .padding([8, 16])
-                    .width(130)
-                    .style(if on { button::primary } else { look::quiet_button(self.look) })
-                    .on_press(message)
-            };
-            row![side(a), side(b)].spacing(8)
-        };
-        let line = |label: &'static str, choice| row![text(label).size(14).width(Fill), choice].spacing(16).align_y(Center);
-        let dark = self.look == Look::Dark;
-        let ru = lang == Lang::Ru;
-        let mm = self.choices.units == Units::Mm;
-        container(
-            column![
-                row![
-                    text(lang.own("Настройки", "Settings")).size(19).width(Fill),
-                    button(text(lang.t("close")).size(14))
-                        .padding([8, 16])
-                        .style(look::quiet(self.look))
-                        .on_press(Message::CloseSettings),
-                ]
-                .align_y(Center),
-                line(
-                    lang.own("Оформление", "Look"),
-                    pair(
-                        (lang.own("Светлое", "Light"), Message::SetLook(Look::Light), !dark),
-                        (lang.own("Тёмное", "Dark"), Message::SetLook(Look::Dark), dark),
-                    ),
-                ),
-                line(
-                    lang.own("Язык", "Language"),
-                    pair(("Русский", Message::SetLang(Lang::Ru), ru), ("English", Message::SetLang(Lang::En), !ru)),
-                ),
-                line(
-                    lang.own("Единицы", "Units"),
-                    pair(
-                        (lang.own("Миллиметры", "Millimetres"), Message::SetUnits(Units::Mm), mm),
-                        (lang.own("Дюймы", "Inches"), Message::SetUnits(Units::Inches), !mm),
-                    ),
-                ),
-                self.updates_view(),
-                self.about_view(),
-            ]
-            .spacing(20),
-        )
-        .padding(22)
-        .max_width(520)
-        .style(look::dialog(self.look))
-        .into()
-    }
-
-    /// «Вышла версия …» across the top of the window, with the way to its page.
-    fn news(&self) -> Element<'_, Message> {
-        let Some(release) = self.updates.news() else { return Space::new().into() };
-        let lang = self.lang;
-        container(
-            row![
-                text(lang.tf("newVersion", &[("v", release.version.clone())])).size(14),
-                button(text(lang.t("getIt")).size(13)).padding([5, 14]).style(button::primary).on_press(Message::OpenRelease),
-                Space::new().width(Fill),
-                button(text(lang.own("Не сейчас", "Not now")).size(13))
-                    .padding([5, 12])
-                    .style(look::quiet(self.look))
-                    .on_press(Message::HideNews),
-            ]
-            .spacing(14)
-            .align_y(Center),
-        )
-        .padding([7, 18])
-        .width(Fill)
-        .style(look::news(self.look))
-        .into()
-    }
-
-    /// The version, what is known of newer ones and how they are looked for, as the page's «Обновления».
-    fn updates_view(&self) -> Element<'_, Message> {
-        let (lang, look) = (self.lang, self.look);
-        let (key, version) = self.updates.said();
-        let said = match version {
-            Some(v) => lang.tf(key, &[("v", v.to_owned())]),
-            None => lang.t(key),
-        };
-        let checking = self.updates.checking();
-        let check = if checking { lang.own("Проверяю…", "Checking…").to_owned() } else { lang.t("checkUpdate") };
-        let mut buttons = row![
-            button(text(check).size(13))
-                .padding([6, 14])
-                .style(look::quiet(look))
-                .on_press_maybe((!checking).then_some(Message::CheckUpdate))
-        ]
-        .spacing(8);
-        if self.updates.newer().is_some() {
-            buttons = buttons.push(button(text(lang.t("getIt")).size(13)).padding([6, 14]).on_press(Message::OpenRelease));
-        }
-        column![
-            row![
-                text(lang.t("updates")).size(14).width(Fill),
-                text(format!("{} {}", lang.own("версия", "version"), update::VERSION)).size(13).color(look.soft()),
-            ]
-            .align_y(Center),
-            text(said).size(13).color(look.soft()),
-            buttons,
-            checkbox(self.choices.check_updates).label(lang.t("autoCheck")).text_size(13).on_toggle(Message::AutoCheck),
-        ]
-        .spacing(8)
-        .into()
-    }
-
-    /// The terms, the policy and the licences; the statistics, if there are any; a way to tell of a problem.
-    fn about_view(&self) -> Element<'_, Message> {
-        let (lang, look) = (self.lang, self.look);
-        let small = |label: &'static str, message: Message| {
-            button(text(label).size(13)).padding([6, 14]).style(look::quiet(look)).on_press(message)
-        };
-        let read = |paper| Message::Legal(legal::Msg::Open(paper));
-        let mut about = column![
-            text(lang.own("О программе", "About")).size(14),
-            row![
-                small(lang.own("Соглашение", "Terms of use"), read(Paper::Terms)),
-                small(lang.own("Конфиденциальность", "Privacy"), read(Paper::Privacy)),
-                small(lang.own("Лицензии", "Licences"), Message::Licences),
-            ]
-            .spacing(8),
-        ]
-        .spacing(8);
-        if self.stats.is_some() {
-            let allowed = self.stats_allowed == Some(true);
-            about = about.push(
-                row![
-                    checkbox(allowed)
-                        .label(lang.own("Отправлять статистику", "Send statistics"))
-                        .text_size(13)
-                        .on_toggle(|on| Message::Legal(legal::Msg::Stats(on))),
-                    Space::new().width(Fill),
-                    small(lang.own("Что отправляется", "What is sent"), Message::WhatIsSent),
-                ]
-                .align_y(Center),
-            );
-        }
-        about.push(small(lang.own("Сообщить о проблеме", "Report a problem"), Message::OpenReport)).into()
-    }
-
-    /// The program ended with an error the last time: told across the top of the window until it is answered.
-    fn crashed(&self) -> Element<'_, Message> {
-        if self.crash.is_none() {
-            return Space::new().into();
-        }
-        let lang = self.lang;
-        container(
-            row![
-                text(lang.own("В прошлый раз в программе случилась ошибка", "The program ran into an error last time")).size(14),
-                button(text(lang.own("Сообщить", "Report it")).size(13))
-                    .padding([5, 14])
-                    .style(button::primary)
-                    .on_press(Message::OpenReport),
-                Space::new().width(Fill),
-                button(text(lang.own("Не нужно", "No need")).size(13))
-                    .padding([5, 12])
-                    .style(look::quiet(self.look))
-                    .on_press(Message::ForgetCrash),
-            ]
-            .spacing(14)
-            .align_y(Center),
-        )
-        .padding([7, 18])
-        .width(Fill)
-        .style(look::news(self.look))
-        .into()
-    }
-
-    /// A label, with its unit if it has one.
-    fn label(&self, key: &str) -> Element<'_, Message> {
-        text(self.choices.units.t(self.lang, key)).size(12).color(self.look.soft()).into()
-    }
-
-    /// The tour offered at the first start, once the terms are accepted.
-    fn welcome_view(&self) -> Element<'_, Message> {
-        let lang = self.lang;
-        container(
-            column![
-                text(lang.t("tWelcome")).size(20),
-                text(lang.t("tWelcomeText")).size(14),
-                row![
-                    Space::new().width(Fill),
-                    button(text(lang.t("tWelcomeSkip")).size(14))
-                        .padding([8, 16])
-                        .style(look::quiet(self.look))
-                        .on_press(Message::NoTour),
-                    button(text(lang.t("tWelcomeStart")).size(14))
-                        .padding([8, 16])
-                        .style(button::primary)
-                        .on_press(Message::StartTour),
-                ]
-                .spacing(8),
-            ]
-            .spacing(16),
-        )
-        .padding(24)
-        .width(460)
-        .style(look::dialog(self.look))
-        .into()
-    }
-
-    fn compose(&self) -> Element<'_, Message> {
-        let lang = self.lang;
-        let tools = self.tools_on();
-        let editor = text_editor(&self.editor)
-            .id(EDITOR)
-            .placeholder(lang.t("notePlaceholder"))
-            .on_action(Message::Edited)
-            .key_binding(move |press| {
-                let m = press.modifiers;
-                let command = m.command();
-                let custom = |message| Some(text_editor::Binding::Custom(message));
-                // the keys of the page's bar; Ctrl+M on every system, as Cmd+M hides a window of macOS
-                let plain = command && !m.shift() && !m.alt();
-                match press.key.to_latin(press.physical_key) {
-                    Some('z') if command && m.shift() => custom(Message::Redo),
-                    Some('z') if command => custom(Message::Undo),
-                    Some('y') if command => custom(Message::Redo),
-                    Some('b') if tools && plain => custom(Message::Mark(Tool::Bold)),
-                    Some('i') if tools && plain => custom(Message::Mark(Tool::Italic)),
-                    Some('e') if tools && plain => custom(Message::Mark(Tool::Centre)),
-                    Some('x') if tools && command && m.shift() && !m.alt() => custom(Message::Mark(Tool::Strike)),
-                    Some('8') if tools && command && m.shift() && !m.alt() => custom(Message::Mark(Tool::Bullets)),
-                    Some('7') if tools && command && m.shift() && !m.alt() => custom(Message::Mark(Tool::Numbers)),
-                    Some('m') if tools && m.control() && !m.shift() && !m.alt() => custom(Message::Mark(Tool::Formula)),
-                    Some('1') if tools && command && m.alt() && !m.shift() => custom(Message::MarkKey(MarkKey::Heading(1))),
-                    Some('2') if tools && command && m.alt() && !m.shift() => custom(Message::MarkKey(MarkKey::Heading(2))),
-                    _ if press.key == Key::Named(keyboard::key::Named::Tab) => (tools && !command && !m.alt())
-                        .then(|| text_editor::Binding::Custom(Message::MarkKey(MarkKey::Tab(m.shift())))),
-                    _ if tools && press.key == Key::Named(keyboard::key::Named::Enter) && !command && !m.shift() && !m.alt() => {
-                        custom(Message::MarkKey(MarkKey::Enter))
-                    }
-                    _ => text_editor::Binding::from_key_press(press),
+        let look = iced::system::theme_changes().map(Message::SystemLook);
+        let here = if matches!(s.motors, "held" | "always") {
+            event::listen_with(|event, _status, _id| match event {
+                Event::Keyboard(keyboard::Event::KeyPressed { .. }) | Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+                    Some(Message::Here)
                 }
+                _ => None,
             })
-            .padding(12)
-            .size(15)
-            .height(Fill);
-        let formats = vec![
-            Choice { key: "markdown".to_owned(), label: "Markdown".to_owned() },
-            Choice { key: "plain".to_owned(), label: lang.t("plainText") },
-        ];
-        let format = formats.iter().find(|f| f.key == kept::format_name(self.format)).cloned();
-        let font_key = self.choices.font.clone().unwrap_or_else(|| DEFAULT_FONT.to_owned());
-        let fonts: Vec<Choice> = self
-            .fonts
-            .iter()
-            .map(|f| {
-                let label =
-                    if f.origin == FontOrigin::User { format!("{} ({})", f.name, lang.t("mine")) } else { f.name.clone() };
-                Choice::new(f.id.clone(), label)
-            })
-            .collect();
-        let font = fonts.iter().find(|f| f.key == font_key).cloned();
-        let mine = self.fonts.iter().any(|f| f.id == font_key && f.origin == FontOrigin::User);
-        let papers: Vec<Choice> =
-            SheetSpec::NAMES.iter().map(|n| Choice { key: (*n).to_owned(), label: lang.t(&format!("s.{n}")) }).collect();
-        let paper = papers.iter().find(|p| p.key == self.choices.sheet).cloned();
-        let shown_file: Element<'_, Message> = match &self.file {
-            Some(f) => {
-                let mut rows = column![
-                    row![
-                        text(f.name.as_str()).size(13).width(Fill),
-                        button(text(lang.own("К тексту", "Back to the text")).size(13))
-                            .padding([6, 12])
-                            .style(look::quiet(self.look))
-                            .on_press(Message::BackToText),
-                    ]
-                    .spacing(8)
-                    .align_y(Center)
-                ]
-                .spacing(8);
-                if let Some(pages) = work::has_pages(&f.name) {
-                    let name = if pages == work::Pages::Book { "bookSheets" } else { "pdfPages" };
-                    rows = rows.push(
-                        column![
-                            self.label(name),
-                            text_input(&lang.t("pdfPagesHint"), &f.pages).on_input(Message::FilePages).size(13).padding(6),
-                        ]
-                        .spacing(4),
-                    );
-                }
-                if work::has_pages(&f.name) == Some(work::Pages::Pdf) {
-                    let modes: Vec<Choice> =
-                        PdfMode::ALL.iter().map(|m| Choice::new(m.key().to_owned(), lang.t(m.key()))).collect();
-                    let chosen = modes.iter().find(|c| c.key == f.mode.key()).cloned();
-                    rows = rows.push(
-                        column![self.label("pdfMode"), pick_list(modes, chosen, Message::FileMode).width(Fill).text_size(13)]
-                            .spacing(4),
-                    );
-                }
-                if work::has_pictures(&f.name, f.mode) {
-                    rows = rows
-                        .push(checkbox(f.pictures).label(lang.t("filePictures")).text_size(13).on_toggle(Message::FilePictures));
-                }
-                if work::has_text(&f.name, f.mode) {
-                    rows = rows.push(
-                        button(text(lang.t("editFile")).size(13))
-                            .padding([6, 12])
-                            .style(look::quiet(self.look))
-                            .on_press(Message::EditFile),
-                    );
-                }
-                if work::is_photo(&f.name) {
-                    let chosen = self.laid.as_ref().and_then(|laid| laid.mode);
-                    rows = rows.push(self.opened.photo_view(lang, self.look, chosen).map(Message::Opened));
-                    let read = lang.t(if self.reading { "readingText" } else { "readText" });
-                    rows = rows.push(
-                        column![
-                            button(text(read).size(13).width(Fill).center())
-                                .padding([7, 12])
-                                .width(Fill)
-                                .style(look::quiet(self.look))
-                                .on_press_maybe((!self.reading).then_some(Message::ReadText)),
-                            text(lang.t("readTextHint")).size(12).color(self.look.soft()),
-                        ]
-                        .spacing(4),
-                    );
-                } else if work::is_drawn(&f.name, f.mode) {
-                    rows = rows.push(self.opened.drawing_view(lang, self.look).map(Message::Opened));
-                }
-                container(rows).padding(8).style(look::panel(self.look)).into()
-            }
-            None => Space::new().into(),
-        };
-        let (look, c) = (self.look, &self.choices);
-        let tuning = column![
-            row![
-                column![self.label("format"), pick_list(formats, format, Message::Format).width(Fill).text_size(14)].spacing(4),
-                column![self.label("font"), pick_list(fonts, font, Message::Font).width(Fill).text_size(14)].spacing(4),
-            ]
-            .spacing(10),
-            row![
-                Space::new().width(Fill),
-                mine.then(|| {
-                    button(text(lang.t("removeFont")).size(12))
-                        .padding([4, 10])
-                        .style(look::quiet(look))
-                        .on_press(Message::RemoveFont)
-                }),
-                button(text(lang.t("ownFont")).size(12))
-                    .padding([4, 10])
-                    .style(look::quiet(look))
-                    .on_press_maybe((!self.choosing && !self.adding_font).then_some(Message::Choose(Wanted::Font))),
-                button(text(lang.t("fontSamples")).size(12))
-                    .padding([4, 10])
-                    .style(look::quiet(look))
-                    .on_press(Message::OpenSamples),
-            ]
-            .spacing(8),
-            tour::ring(
-                self.tour.as_ref(),
-                Target::Paper,
-                column![self.label("sheet"), pick_list(papers, paper, Message::Paper).width(Fill).text_size(14)].spacing(4)
-            ),
-            self.tuning.sheet(c, lang, look).map(Message::Tune),
-            checkbox(c.from_zero).label(lang.t("fromZero")).text_size(14).on_toggle(Message::FromZero),
-            self.tuning.skip(c, lang).map(Message::Tune),
-            self.tuning.groups(c, lang, look).map(Message::Tune),
-        ]
-        .spacing(12);
-        let bar = scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4).spacing(6));
-        let middle: Element<'_, Message> = if self.file.is_some() {
-            // the settings of the file and of the sheet scroll together; the text comes back with «К тексту»
-            scrollable(column![shown_file, tuning].spacing(12)).id(TUNING).direction(bar).height(Fill).into()
         } else {
-            // an open group takes half of the height, and the editor the other half
-            let tuning: Element<'_, Message> = if self.tuning.is_open() {
-                scrollable(tuning).id(TUNING).direction(bar).height(Fill).into()
-            } else {
-                tuning.into()
-            };
-            column![self.tool_bar(), tour::ring(self.tour.as_ref(), Target::Text, editor), self.inserts(), tuning]
-                .spacing(12)
-                .into()
+            Subscription::none()
         };
-        let drop_hint = if self.tools_on() && !self.editor.is_empty() {
-            lang.own(
-                "Можно и перетащить в окно: фото и чертежи встанут в текст, файлы и шрифты TTF откроются",
-                "Or drop it on the window: photos and drawings go into the text, files and TTF fonts open",
-            )
-        } else {
-            lang.own(
-                "Файл, фото, чертёж или шрифт TTF можно и перетащить в окно",
-                "A file, photo, drawing or TTF font can be dropped on the window too",
-            )
-        };
-        container(
-            column![
-                self.notebook.head(lang, self.look).map(Message::Notes),
-                middle,
-                row![
-                    tooltip(
-                        button(text(lang.t("openFile")).size(12))
-                            .padding([5, 10])
-                            .style(look::quiet(self.look))
-                            .on_press_maybe((!self.choosing).then_some(Message::Choose(Wanted::File))),
-                        container(text(drop_hint).size(12)).padding([4, 8]).max_width(300).style(look::dialog(self.look)),
-                        tooltip::Position::Top,
-                    )
-                    .gap(4),
-                    Space::new().width(Fill),
-                    button(text(lang.own("Настройки", "Settings")).size(12))
-                        .padding([5, 10])
-                        .style(look::quiet(self.look))
-                        .on_press(Message::OpenSettings),
-                ]
-                .spacing(8)
-                .align_y(Center),
-            ]
-            .spacing(12),
-        )
-        .padding(16)
-        .width(340)
-        .height(Fill)
-        .style(look::panel(self.look))
-        .into()
-    }
-
-    /// The formatting bar above the editor and the formula palette under it, for Markdown typed here.
-    fn tool_bar(&self) -> Element<'_, Message> {
-        if !self.tools_on() {
-            return Space::new().into();
-        }
-        let (lang, look) = (self.lang, self.look);
-        let mod_name = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
-        let tip = |words: String| container(text(words).size(12)).padding([4, 8]).style(look::dialog(look));
-        let bar = Tool::ALL.iter().map(|&tool| {
-            let (face, key, keys) = tool.face();
-            let name = match keys {
-                "" => lang.t(key),
-                _ => format!("{} ({}+{keys})", lang.t(key), if tool == Tool::Formula { "Ctrl" } else { mod_name }),
-            };
-            let pressed = tool == Tool::Formula && self.palette.is_some();
-            let b = button(text(face).size(13).center())
-                .padding([3, 0])
-                .width(Fill)
-                .style(if pressed { button::primary } else { look::quiet_button(look) })
-                .on_press(Message::Mark(tool));
-            Element::from(tooltip(b, tip(name), tooltip::Position::Bottom).gap(4))
-        });
-        let mut all = column![row(bar).spacing(3)].spacing(6);
-        if let Some(shown) = self.palette {
-            let groups = marks::formula_groups();
-            let tabs = groups.iter().enumerate().map(|(i, (key, _))| {
-                Element::from(
-                    button(text(lang.t(key)).size(11))
-                        .padding([3, 6])
-                        .style(if i == shown { button::primary } else { look::quiet_button(look) })
-                        .on_press(Message::Palette(Some(i))),
-                )
-            });
-            let close = button(text("×").size(13)).padding([1, 7]).style(look::quiet(look)).on_press(Message::Palette(None));
-            let close = tooltip(close, tip(lang.t("fmClose")), tooltip::Position::Bottom).gap(4);
-            let items = groups.get(shown).map(|g| g.1.clone()).unwrap_or_default();
-            let buttons = items.into_iter().enumerate().map(|(i, t)| {
-                let b =
-                    button(text(t.face).size(13)).padding([3, 7]).style(look::quiet(look)).on_press(Message::Template(shown, i));
-                let name = t.name.map_or_else(|| t.tex.trim().to_owned(), |key| lang.t(key));
-                Element::from(tooltip(b, tip(name), tooltip::Position::Bottom).gap(4))
-            });
-            all = all.push(
-                container(
-                    column![
-                        row![row(tabs).spacing(3).width(Fill).wrap().vertical_spacing(3), close].spacing(4),
-                        row(buttons).spacing(3).wrap().vertical_spacing(3),
-                    ]
-                    .spacing(6),
-                )
-                .padding(6)
-                .style(look::panel(look)),
-            );
-        }
-        all.into()
-    }
-
-    /// Under the editor of Markdown: a new table, and the tables and pictures of the text to change.
-    fn inserts(&self) -> Element<'_, Message> {
-        if !self.tools_on() {
-            return Space::new().into();
-        }
-        let (lang, look) = (self.lang, self.look);
-        let (written, _, _) = self.marked();
-        let small = |label: String, message: Message| {
-            button(text(label).size(12)).padding([4, 9]).style(look::quiet(look)).on_press(message)
-        };
-        let tip = |words: String| container(text(words).size(12)).padding([4, 8]).style(look::dialog(look));
-        let mut items: Vec<Element<'_, Message>> = vec![
-            small(lang.t("tableNew"), Message::OpenTable(None)).into(),
-            button(text(lang.t("pictureAdd")).size(12))
-                .padding([4, 9])
-                .style(look::quiet(look))
-                .on_press_maybe((!self.choosing).then_some(Message::Choose(Wanted::Pictures)))
-                .into(),
-        ];
-        for (n, found) in tabler::tables_of(&written).iter().enumerate() {
-            let m = &found.model;
-            let size = format!("{}×{}", m.rows.len(), m.columns());
-            let mut label = lang.tf("tableName", &[("n", (n + 1).to_string()), ("size", size)]);
-            let name: String = m.first_text().chars().take(18).collect();
-            if !name.is_empty() {
-                label = format!("{label} · {name}");
-            }
-            let b = small(label, Message::OpenTable(Some(n)));
-            items.push(tooltip(b, tip(lang.t("tableEdit")), tooltip::Position::Bottom).gap(4).into());
-        }
-        for (n, (at, figure)) in figures::pictures_of(&written).iter().enumerate() {
-            let name = if figure.caption.is_empty() { &figure.name } else { &figure.caption };
-            let label: String =
-                lang.tf("pictureName", &[("n", (n + 1).to_string()), ("name", name.clone())]).chars().take(40).collect();
-            let b = small(label, Message::OpenFigure(*at));
-            items.push(tooltip(b, tip(lang.t("pictureEdit")), tooltip::Position::Bottom).gap(4).into());
-        }
-        row(items).spacing(4).wrap().vertical_spacing(4).into()
-    }
-
-    /// The pages, and what the sheet cannot show.
-    fn foot(&self) -> Element<'_, Message> {
-        let lang = self.lang;
-        let mut said: Vec<Element<'_, Message>> = Vec::new();
-        let soft = self.look.soft();
-        if self.shown_run != self.run {
-            said.push(text(lang.own("Раскладываю…", "Laying out…")).size(13).color(soft).into());
-        }
-        if let Some(laid) = &self.laid {
-            let n = laid.sheets.len();
-            if n > 1 {
-                let go = |label: &'static str, to: Option<usize>| {
-                    button(text(label).size(14))
-                        .padding([5, 12])
-                        .style(look::quiet(self.look))
-                        .on_press_maybe(to.map(Message::Page))
-                };
-                said.push(
-                    row![
-                        go("‹", self.page.checked_sub(1)),
-                        text(lang.tf("sheetOf", &[("i", (self.page + 1).to_string()), ("n", n.to_string())])).size(13),
-                        go("›", (self.page + 1 < n).then_some(self.page + 1)),
-                    ]
-                    .spacing(10)
-                    .align_y(Center)
-                    .into(),
-                );
-            }
-            if self.sheet.is_empty() && self.file.is_none() {
-                said.push(text(lang.t("empty")).size(13).color(soft).into());
-            }
-            let strokes = laid.sheets.get(self.page).is_some_and(|s| !s.is_empty());
-            if !strokes && self.page + 1 < n {
-                said.push(text(lang.tf("sheetFull", &[("i", (self.page + 2).to_string())])).size(13).into());
-            }
-            if let (Some(facts), true, None) = (self.facts, strokes, &self.rest) {
-                let mut words = lang.tf("facts", &[("strokes", facts.strokes.to_string()), ("time", clock(facts.seconds))]);
-                if let Some((run, Some(total))) = self.totals
-                    && run == self.shown_run
-                {
-                    words += " · ";
-                    words += &lang.tf("factsTotal", &[("n", n.to_string()), ("time", clock(total))]);
-                }
-                said.push(
-                    row![
-                        text(words).size(13).width(Fill),
-                        button(text(lang.own("Сохранить G-code", "Save G-code")).size(12))
-                            .padding([4, 10])
-                            .style(look::quiet(self.look))
-                            .on_press(Message::SaveGcode),
-                    ]
-                    .spacing(8)
-                    .align_y(Center)
-                    .into(),
-                );
-            }
-            if strokes && self.rest.is_none() && !self.plotter_status.job.running() {
-                let active = self.sheet.choosing || self.part_box().is_some();
-                let hint = if self.sheet.choosing {
-                    text(lang.t("partHint")).size(13)
-                } else {
-                    text(lang.own(
-                        "Колесо меняет масштаб, правая кнопка возвращает лист",
-                        "The wheel zooms, the right button brings the sheet back",
-                    ))
-                    .size(12)
-                    .color(soft)
-                };
-                said.push(
-                    row![
-                        hint.width(Fill),
-                        button(text(lang.t(if active { "partWhole" } else { "partChoose" })).size(12))
-                            .padding([4, 10])
-                            .style(look::quiet(self.look))
-                            .on_press(Message::Part),
-                    ]
-                    .spacing(8)
-                    .align_y(Center)
-                    .into(),
-                );
-            }
-            if let Some(scale) = laid.scale {
-                said.push(text(format!("{}: {}", lang.t("drawingScale"), ratio(scale))).size(13).into());
-            }
-            if let Some((said_now, other)) = self.look_note() {
-                said.push(
-                    row![
-                        text(said_now).size(13).width(Fill),
-                        button(text(other).size(12)).padding([4, 10]).style(look::quiet(self.look)).on_press(Message::LookOther),
-                    ]
-                    .spacing(8)
-                    .align_y(Center)
-                    .into(),
-                );
-            }
-            if !laid.missing.is_empty() {
-                let list = laid.missing.iter().take(30).cloned().collect::<Vec<_>>().join(" ");
-                said.push(text(lang.tf("missing", &[("list", list)])).size(13).into());
-            }
-            for (what, n) in &laid.left_out {
-                said.push(text(lang.tf(&format!("leftOut.{what}"), &[("n", n.to_string())])).size(13).into());
-            }
-            for problem in &laid.problems {
-                said.push(text(explain(lang, problem)).size(13).into());
-            }
-        }
-        if let Some(refused) = &self.refused {
-            said.push(text(explain(lang, refused)).size(13).color(iced::color!(0xc0271f)).into());
-        }
-        if let Some(told) = &self.told {
-            said.push(text(told.as_str()).size(13).color(iced::color!(0xc0271f)).into());
-        }
-        if said.is_empty() {
-            said.push(
-                text(lang.own(
-                    "Колесо меняет масштаб, правая кнопка возвращает лист",
-                    "The wheel zooms, the right button brings the sheet back",
-                ))
-                .size(12)
-                .color(soft)
-                .into(),
-            );
-        }
-        container(scrollable(column(said).spacing(6)).height(iced::Shrink))
-            .padding([8, 14])
-            .width(Fill)
-            .max_height(160)
-            .style(look::panel(self.look))
-            .into()
-    }
-
-    fn plotter(&self) -> Element<'_, Message> {
-        let lang = self.lang;
-        let s = &self.plotter_status;
-        let soft = self.look.soft();
-        let quiet = |label: String, message: Option<Message>| {
-            button(text(label).size(13).width(Fill).center())
-                .padding([7, 6])
-                .width(Fill)
-                .style(look::quiet(self.look))
-                .on_press_maybe(message)
-        };
-        let free = !self.acting && !s.job.running();
-        let lit = self.tour.as_ref();
-        let teach =
-            button(text(lang.t("tour")).size(12)).padding([4, 10]).style(look::quiet(self.look)).on_press(Message::StartTour);
-        let title = row![text(lang.t("plotter")).size(16).width(Fill), tour::ring(lit, Target::Tour, teach)].align_y(Center);
-        let mut parts: Vec<Element<'_, Message>> = vec![title.into()];
-        let mut ports: Vec<Choice> = self.ports.iter().map(|p| Choice::new(p.port.clone(), port_label(lang, p))).collect();
-        ports.push(Choice::new(OTHER.to_owned(), lang.t("otherPort")));
-        let shown = if s.connected && !s.port.is_empty() { Some(&s.port) } else { self.port.as_ref() };
-        // a typed port is shown by itself
-        let chosen =
-            shown.map(|k| {
-                ports.iter().find(|c| &c.key == k).cloned().unwrap_or_else(|| {
-                    Choice::new(k.clone(), port_label(lang, &PortInfo { port: k.clone(), ..PortInfo::default() }))
-                })
-            });
-        let link = if s.connected {
-            quiet(lang.t("disconnect"), free.then_some(Message::Disconnect))
-        } else {
-            quiet(lang.t("connect"), (free && self.port_to_open().is_some()).then_some(Message::Connect))
-        };
-        let port = column![
-            self.label("port"),
-            row![
-                pick_list(ports, chosen, Message::Port)
-                    .placeholder(lang.own("Выберите порт", "Choose a port"))
-                    .width(Fill)
-                    .text_size(13),
-                link.width(120)
-            ]
-            .spacing(8)
-        ]
-        .spacing(4);
-        parts.push(tour::ring(lit, Target::Connect, port));
-        if !s.connected && self.port.as_deref() == Some(OTHER) {
-            parts.push(
-                column![
-                    self.label("address"),
-                    text_input("COM3 · /dev/ttyUSB0 · socket://host:7000", &self.address)
-                        .on_input(Message::Address)
-                        .on_submit(Message::Connect)
-                        .size(13)
-                        .padding(7),
-                ]
-                .spacing(4)
-                .into(),
-            );
-        }
-        if s.connected {
-            let state = if s.machine.state.is_empty() { "…".to_owned() } else { s.machine.state.clone() };
-            let at = s
-                .machine
-                .wpos
-                .as_ref()
-                .filter(|w| w.len() >= 2)
-                .map(|w| format!(" · X{} Y{}", self.choices.units.readout(w[0]), self.choices.units.readout(w[1])))
-                .unwrap_or_default();
-            parts.push(text(format!("{state}{at}")).size(13).into());
-            // the three steps before writing, each with what sets it up
-            for (what, ok) in s.readiness {
-                let (key, button_key, action, target) = match what {
-                    "pen" => ("readyPen", "setUp", Message::OpenWizard(Stage::Pen), Target::Pen),
-                    "axes" => ("readyAxes", "setUp", Message::OpenWizard(Stage::Axes), Target::Axes),
-                    _ => ("readyOrigin", "setZero", Message::Plot(Command::Zero), Target::Origin),
-                };
-                let mark = text(if ok { "✓" } else { "○" }).size(14).color(if ok { iced::color!(0x1d7044) } else { soft });
-                let mut line = row![mark.width(18), text(lang.t(key)).size(13).width(Fill)].spacing(4).align_y(Center);
-                if !ok {
-                    line = line.push(
-                        button(text(lang.t(button_key)).size(12))
-                            .padding([4, 10])
-                            .style(look::quiet(self.look))
-                            .on_press_maybe(free.then_some(action)),
-                    );
-                }
-                parts.push(tour::ring(lit, target, line));
-            }
-            parts.push(
-                button(text(lang.t("stop")).size(16).width(Fill).center())
-                    .padding(10)
-                    .width(Fill)
-                    .style(|theme: &Theme, status| {
-                        let mut style = button::primary(theme, status);
-                        style.background = Some(iced::color!(0xc0271f).into());
-                        style.text_color = iced::color!(0xffffff);
-                        style.border = iced::Border::default().rounded(8.0);
-                        style
-                    })
-                    .on_press(Message::Stop)
-                    .into(),
-            );
-            if s.stopped || s.machine.state == "Alarm" {
-                parts.push(quiet(lang.t("unlock"), free.then_some(Message::Plot(Command::Unlock))).into());
-            }
-            let shown = self.choices.units;
-            let steps: Vec<Choice> =
-                shown.jog_steps().iter().map(|v| Choice { key: js_number(*v), label: shown.number(*v) }).collect();
-            let step = steps.iter().find(|c| c.key == js_number(self.step)).cloned();
-            let jog = |label: &'static str, direction: Direction| {
-                quiet(label.to_owned(), free.then_some(Message::Plot(Command::JogPage { direction, distance: self.step })))
-            };
-            parts.push(
-                row![
-                    column![
-                        row![Space::new().width(Fill), jog("↑", Direction::Up), Space::new().width(Fill)].spacing(4),
-                        row![jog("←", Direction::Left), jog("↓", Direction::Down), jog("→", Direction::Right)].spacing(4),
-                    ]
-                    .spacing(4)
-                    .width(Fill),
-                    column![self.label("step"), pick_list(steps, step, Message::Step).text_size(13)].spacing(4).width(90),
-                ]
-                .spacing(8)
-                .align_y(Center)
-                .into(),
-            );
-            parts.push(
-                row![
-                    quiet(lang.t("penUp"), free.then_some(Message::Plot(Command::PenUp))),
-                    quiet(lang.t("penDown"), free.then_some(Message::Plot(Command::PenDown))),
-                ]
-                .spacing(6)
-                .into(),
-            );
-            parts.push(
-                row![
-                    quiet(format!("{} 0", lang.t("setZero")), free.then_some(Message::Plot(Command::Zero))),
-                    quiet(lang.t("goZero"), free.then_some(Message::Plot(Command::GoHome))),
-                ]
-                .spacing(6)
-                .into(),
-            );
-            let sheet_there = self.laid.as_ref().is_some_and(|l| l.exact.get(self.page).is_some_and(|s| !s.is_empty()));
-            parts.push(
-                row![
-                    tour::ring(
-                        lit,
-                        Target::Outline,
-                        quiet(lang.t("outline"), (free && self.laid.is_some()).then_some(Message::Outline))
-                    ),
-                    quiet(lang.t("calibrate"), Some(Message::OpenCalibration)),
-                ]
-                .spacing(6)
-                .into(),
-            );
-            if self.rest.is_none() {
-                parts.push(tour::ring(
-                    lit,
-                    Target::Write,
-                    button(
-                        text(lang.tf(
-                            if self.part_box().is_some() { "writePart" } else { "writeSheet" },
-                            &[("i", (self.page + 1).to_string())],
-                        ))
-                        .size(14)
-                        .width(Fill)
-                        .center(),
-                    )
-                    .padding(10)
-                    .width(Fill)
-                    .style(button::primary)
-                    .on_press_maybe((free && sheet_there).then_some(Message::WriteSheet)),
-                ));
-            }
-            if let Some(left) = &s.unfinished {
-                parts.push(rest::view(lang, self.look, left, self.rest.as_ref(), free).map(Message::Rest));
-            }
-        }
-        let job = &s.job;
-        if job.running() || matches!(job.state, "done" | "cancelled" | "stopped" | "failed") {
-            let share = if job.total > 0 { job.sent as f32 / job.total as f32 } else { 0.0 };
-            // the words of the page: lines, time and the estimate while it runs, how it ended after
-            let stays = job.state == "finishing" && job.label != "outline" && !self.profile.go_home;
-            let mut key: String =
-                job.state.chars().take(1).flat_map(char::to_uppercase).chain(job.state.chars().skip(1)).collect();
-            key = format!("job{key}{}", if stays { "Here" } else { "" });
-            let mut lines: Vec<Element<'_, Message>> = Vec::new();
-            if job.running() {
-                lines.push(iced::widget::progress_bar(0.0..=1.0, share).girth(6).into());
-            }
-            lines.push(text(lang.tf(&key, &job_values(job))).size(13).color(soft).into());
-            parts.push(column(lines).spacing(4).into());
-            if job.running() {
-                let resume = (job.state == "paused" || job.state == "held").then_some(Message::Resume);
-                let pause = (job.state == "running").then_some(Message::Pause);
-                let buttons = row![
-                    if resume.is_some() { quiet(lang.t("resume"), resume) } else { quiet(lang.t("pause"), pause) },
-                    quiet(lang.t("cancel"), Some(Message::Cancel)),
-                ]
-                .spacing(6);
-                parts.push(tour::ring(lit, Target::Job, buttons));
-                if matches!(job.state, "paused" | "held") {
-                    // speeds, pen and axes may be changed while a sheet waits
-                    parts.push(quiet(lang.t("pausedSettings"), Some(Message::OpenCalibration)).into());
-                }
-            }
-            for said in [&job.warning].into_iter().flatten() {
-                parts.push(text(said.as_str()).size(12).color(iced::color!(0xc0271f)).into());
-            }
-        }
-        if s.connected {
-            let changeable = !s.job.running() || s.job.state == "paused";
-            let home = checkbox(self.profile.go_home).label(lang.t("goHome")).text_size(13);
-            parts.push(if changeable && !self.acting { home.on_toggle(Message::GoHome) } else { home }.into());
-            if !self.profile.go_home {
-                parts.push(text(lang.t("stayHint")).size(12).color(soft).into());
-            }
-            parts.push(checkbox(self.choices.notify).label(lang.t("notify")).text_size(13).on_toggle(Message::Notify).into());
-        }
-        if !s.connected {
-            parts.push(text(lang.t("notConnected")).size(13).color(soft).into());
-        }
-        if let Some(said) = &self.plotter_said {
-            parts.push(text(said.as_str()).size(12).color(iced::color!(0xc0271f)).into());
-        } else if !s.message.is_empty() && s.connected {
-            parts.push(text(s.message.as_str()).size(12).color(soft).into());
-        }
-        container(scrollable(column(parts).spacing(10))).padding(16).width(300).height(Fill).style(look::panel(self.look)).into()
+        Subscription::batch([files, here, look, window::close_requests().map(Message::CloseAsked), plotter, ports, releases])
     }
 }
 
@@ -3450,7 +2587,7 @@ fn put_at(old: &str, cursor: usize, new: &str, first: &str) -> usize {
 }
 
 fn veil(inner: Element<'_, Message>) -> Element<'_, Message> {
-    opaque(center(inner).style(|_| container::background(iced::color!(0x0a1e18, 0.55))))
+    opaque(center(inner).padding(16).style(|_| container::background(iced::color!(0x0a1e18, 0.55))))
 }
 
 /// A picture of the window as a PNG file.
@@ -3620,6 +2757,22 @@ mod tests {
     }
 
     #[test]
+    fn the_minutes_till_the_sleep_are_kept_when_they_are_allowed() {
+        let home = home("sleep");
+        let (mut app, _) = App::with_home(home.clone(), Start::default());
+        let _ = app.update(Message::OpenSettings);
+        for (typed, kept) in [("4", 4), ("45", 45), ("450", 45), ("", 45)] {
+            let _ = app.update(Message::SleepMinutes(typed.to_owned()));
+            assert_eq!((app.choices.sleep_minutes, app.sleep_typed.as_deref()), (kept, Some(typed)));
+            let _ = app.view();
+        }
+        let _ = app.update(Message::CloseSettings);
+        assert!(app.sleep_typed.is_none(), "the field shows what is kept");
+        assert_eq!(kept::choices(&home).sleep_minutes, 45);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn a_table_is_made_changed_and_taken_away_in_its_dialog() {
         let home = home("table");
         let (mut app, _) = App::with_home(home.clone(), Start::default());
@@ -3694,7 +2847,7 @@ mod tests {
         assert!(app.file.is_none(), "not opened as a file of its own");
         let kept = PictureStore::new(&home).add("Схема 1.png", &std::fs::read(&photo).expect("read"));
         let _ = app.update(Message::PictureKept(kept.map_err(|e| e.to_string())));
-        assert_eq!(app.text(), "Схема:\n\n![](Схема-1.png)");
+        assert_eq!(app.text(), "Схема:\n\n![](Схема-1.png){detail=finest}");
         assert_eq!(app.figure.as_ref().map(|f| f.at), Some(2), "its settings are open");
         // chosen with «Открыть файл», the same picture is opened on its own
         let mut chosen = App::with_home(home.clone(), Start::default()).0;
@@ -3705,7 +2858,7 @@ mod tests {
         let _ = app.update(Message::Figure(figures::Msg::Width("50".into())));
         let _ = app.update(Message::Figure(figures::Msg::Caption("Опыт".into())));
         let _ = app.update(Message::Figure(figures::Msg::Save));
-        assert_eq!(app.text(), "Схема:\n\n![Опыт](Схема-1.png){width=50}");
+        assert_eq!(app.text(), "Схема:\n\n![Опыт](Схема-1.png){width=50 detail=finest}");
         let _ = app.update(Message::OpenFigure(2));
         let _ = app.update(Message::Figure(figures::Msg::Alone));
         assert_eq!(app.text(), "Схема:");
@@ -3859,7 +3012,7 @@ mod tests {
         assert!(!app.choosing && app.text() == "Опыт", "a closed dialog changes nothing");
         let kept = vec![Ok("a.png".to_owned()), Err("b.gif: broken".to_owned()), Ok("c.svg".to_owned())];
         let _ = app.update(Message::PicturesKept(kept));
-        assert_eq!(app.text(), "Опыт\n\n![](a.png)\n\n![](c.svg)");
+        assert_eq!(app.text(), "Опыт\n\n![](a.png){detail=finest}\n\n![](c.svg)");
         assert!(app.figure.is_none(), "several are only told");
         assert!(app.toast.as_ref().is_some_and(|t| t.0 == "b.gif: broken" && t.1), "{:?}", app.toast);
         let _ = app.update(Message::PicturesKept(vec![Ok("d.png".to_owned())]));
@@ -4057,9 +3210,10 @@ mod tests {
     #[test]
     fn a_part_of_the_sheet_is_chosen_with_a_box_and_written_alone() {
         let (mut app, home) = laid_out("part", "Первая строка листа.\n\nВторая строка, совсем другая.");
-        let sheet: Vec<work::Stroke> = app.laid.as_ref().expect("laid").sheets[0].clone();
+        let sheet: Vec<work::Stroke> = app.laid.as_ref().expect("laid").sheets[0].iter().map(work::to_mm).collect();
         let whole = app.writing().expect("a sheet");
-        assert_eq!((whole.label.as_str(), whole.strokes.len()), ("sheet 1", sheet.len()));
+        assert!(matches!(whole.strokes(), Cow::Borrowed(_)));
+        assert_eq!((whole.label.as_str(), whole.strokes().len()), ("sheet 1", sheet.len()));
         let _ = app.update(Message::Part);
         assert!(app.sheet.choosing);
         // a box around the upper half of what is written
@@ -4071,7 +3225,7 @@ mod tests {
         assert_eq!(app.part_box(), Some(b));
         let part = app.writing().expect("a part");
         let inside = sheet.iter().filter(|s| sheet::is_inside(s, b)).count();
-        assert_eq!((part.label.as_str(), part.strokes.len()), ("sheet 1 part", inside));
+        assert_eq!((part.label.as_str(), part.strokes().len()), ("sheet 1 part", inside));
         assert!(0 < inside && inside < sheet.len(), "{inside} of {}", sheet.len());
         // «Весь лист» goes back to the whole
         let _ = app.update(Message::Part);
@@ -4085,20 +3239,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    /// Where the ring is once it has got there, mm of the sheet.
+    fn ring(app: &App) -> Option<(f32, f32)> {
+        app.sheet.pen_at(Instant::now() + Duration::from_secs(5)).map(|p| (p.x, p.y))
+    }
+
+    #[test]
+    fn a_ring_shows_where_the_pen_is_on_the_sheet() {
+        let (mut app, home) = laid_out("ring", "Где перо?");
+        let p = Arc::clone(&app.plotter);
+        assert_eq!(ring(&app), None);
+        p.connect("demo", 115_200, false).expect("connected");
+        let _ = app.update(Message::PlotterTick);
+        assert_eq!(ring(&app), None, "not before the zero is set");
+        p.command(Command::Zero).expect("zero");
+        let (width, height) = app.sheet.size();
+        let mut wait_for = |what: &str, x: f32, y: f32| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let _ = app.update(Message::PlotterTick);
+                let at = ring(&app);
+                if at.is_some_and(|(a, b)| (a - x).abs() < 0.02 && (b - y).abs() < 0.02) {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "{what}: {at:?}, not {x}, {y}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let corner = p.profile().axes.corner;
+        let (x, y) = (if corner.is_right() { width } else { 0.0 }, if corner.is_bottom() { height } else { 0.0 });
+        wait_for("the corner of the zero", x, y);
+        // into the sheet from whichever corner, as it is seen
+        let (across, dx) = if corner.is_right() { (Direction::Left, -10.0) } else { (Direction::Right, 10.0) };
+        let (along, dy) = if corner.is_bottom() { (Direction::Up, -20.0) } else { (Direction::Down, 20.0) };
+        p.command(Command::JogPage { direction: across, distance: 10.0 }).expect("a jog");
+        wait_for("across", x + dx, y);
+        p.command(Command::JogPage { direction: along, distance: 20.0 }).expect("a jog");
+        wait_for("along", x + dx, y + dy);
+        p.disconnect().expect("let go");
+        let _ = app.update(Message::PlotterTick);
+        assert_eq!(ring(&app), None, "not without a plotter");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[test]
     fn the_sheet_follows_the_pen_and_who_changes_the_text_sees_the_new_version() {
         let (mut app, home) = laid_out("follow", "Пишет плоттер, а окно смотрит.");
         let p = Arc::clone(&app.plotter);
         p.connect("demo", 115_200, false).expect("connected");
         p.command(Command::Zero).expect("zero");
-        let Writing { strokes, width, height, label } = app.writing().expect("a sheet");
-        p.draw_sheet(&strokes, width, height, &label).expect("writing");
+        let writing = app.writing().expect("a sheet");
+        let strokes = writing.strokes();
+        p.draw_sheet(&strokes, writing.width, writing.height, &writing.label).expect("writing");
         let _ = app.update(Message::PlotterTick);
         let job = app.plotter_status.job.clone();
         assert!(job.running());
         assert_eq!(app.following, Some(job.drawn));
         assert_eq!(app.ink.as_ref().map(|(id, s)| (*id, s.len())), Some((job.id, strokes.len())));
         assert!(app.look_note().is_none());
+        assert!(ring(&app).is_some(), "the ring is on the sheet that is written");
         p.pause(); // a paused job still has the sheet, and it waits for the test
         // a new version of the text: the window shows it and says so
         typed(&mut app, " Ещё.");
@@ -4107,9 +3306,14 @@ mod tests {
         let _ = app.update(Message::Laid(app.run, Box::new(Ok(laid))));
         assert!(!app.look_job);
         assert_eq!(app.following, None);
+        assert_eq!(ring(&app), None, "the pen is not on the new version");
         assert_eq!(app.look_note().map(|(said, _)| said), Some(app.lang.t("lookNew")));
         let _ = app.update(Message::LookOther);
         assert!(app.look_job && app.following.is_some());
+        assert!(ring(&app).is_some());
+        app.page = 1; // another sheet than the one that is written
+        assert_eq!(app.pen_on_sheet(), None);
+        app.page = 0;
         p.cancel();
         let deadline = Instant::now() + Duration::from_secs(20);
         while p.drawing() && Instant::now() < deadline {

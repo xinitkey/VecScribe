@@ -84,13 +84,13 @@ impl Dialog {
                 ))
                 .size(14),
                 text(format!("{}: {MAIL}", lang.own("Почта проекта", "Mail of the project"))).size(13).color(look.soft()),
-                text_editor(&self.editor).on_action(Msg::Edited).padding(12).size(14).height(300),
+                text_editor(&self.editor).on_action(Msg::Edited).style(look::editor(look)).padding(12).size(14).height(300),
                 row![
                     quiet(lang.own("Закрыть", "Close"), Msg::Close),
                     Space::new().width(Fill),
                     quiet(lang.own("Скопировать", "Copy"), Msg::Copy),
                     quiet(lang.own("На GitHub", "On GitHub"), Msg::Open(Way::GitHub)),
-                    button(text(lang.own("Письмом", "By mail")).size(14)).padding([8, 16]).on_press(Msg::Open(Way::Letter)),
+                    button(text(lang.own("Письмом", "By mail")).size(14)).padding([8, 16]).style(look::main).on_press(Msg::Open(Way::Letter)),
                 ]
                 .spacing(8),
             ]

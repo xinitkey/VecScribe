@@ -3,7 +3,8 @@
 To be run by a Python that has pypdfium2: the PDF library it ships goes into the programs. In OUT (packaging/out) are
 then, under the names the Python versions look for when they update themselves:
 
-    Windows   VecScribe-windows-x64.exe, VecScribe-cli-windows-x64.exe, VecScribe-bridge-windows-x64.exe
+    Windows   VecScribe-windows-x64.exe, VecScribe-cli-windows-x64.exe, VecScribe-bridge-windows-x64.exe,
+              and with Inno Setup 6 also VecScribe-setup-windows-x64.exe, which installs the first one
     macOS     VecScribe-macos-arm64.app.zip and VecScribe-macos-arm64.tar.gz with VecScribe and VecScribe-bridge
     Linux     VecScribe-linux-x64.tar.gz with the same two
 
@@ -16,6 +17,7 @@ import os
 import platform
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -46,6 +48,28 @@ def pdfium() -> Path:
     return library
 
 
+def imports(library: bytes) -> list[str]:
+    """The DLLs a program or a library of Windows asks for at its start."""
+    pe = struct.unpack_from("<I", library, 0x3C)[0]
+    assert library[:2] == b"MZ" and library[pe:pe + 4] == b"PE\0\0"
+    sections, optional = struct.unpack_from("<H", library, pe + 6)[0], struct.unpack_from("<H", library, pe + 20)[0]
+    wide = struct.unpack_from("<H", library, pe + 24)[0] == 0x20B
+
+    def place(address: int) -> int:
+        for n in range(sections):
+            size, start, raw_size, raw = struct.unpack_from("<IIII", library, pe + 24 + optional + 40 * n + 8)
+            if start <= address < start + max(size, raw_size):
+                return address - start + raw
+        raise ValueError(hex(address))
+    entry = place(struct.unpack_from("<I", library, pe + 24 + (112 if wide else 96) + 8)[0])
+    names = []
+    while (name := struct.unpack_from("<I", library, entry + 12)[0]) != 0:
+        at = place(name)
+        names.append(library[at:library.index(b"\0", at)].decode("ascii"))
+        entry += 20
+    return names
+
+
 def build() -> dict[str, Path]:
     env = {**os.environ, "VECSCRIBE_EMBED_PDFIUM": str(pdfium()), "MACOSX_DEPLOYMENT_TARGET": OLDEST_MACOS}
     stats = PACKAGING / "stats.json"
@@ -55,6 +79,8 @@ def build() -> dict[str, Path]:
     # the messages of a crash name the files of the code: without the folders of whoever builds it
     cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
     flags = [f"--remap-path-prefix={folder}={name}" for folder, name in ((cargo_home, "cargo"), (ROOT, "vecscribe"))]
+    if SYSTEM == "windows":         # without the runtime of Visual C++, which a computer may not have
+        flags.append("-Ctarget-feature=+crt-static")
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [env.get("CARGO_ENCODED_RUSTFLAGS"), *flags]))
     run("cargo", "build", "--locked", "--profile", "dist", "--bins", "-p", "vecscribe-app", "-p", "vecscribe-cli",
         "-p", "vecscribe-bridge", cwd=ROOT, env=env)
@@ -71,7 +97,14 @@ def build() -> dict[str, Path]:
             run("strip", programs[name])
         if SYSTEM == "macos":
             run("codesign", "--force", "--sign", "-", programs[name])
-        assert str(Path.home()).encode() not in programs[name].read_bytes(), f"{name} names the home folder"
+        # pdfium inside names the folders of whoever built it, on GitHub the same as here
+        ours = programs[name].read_bytes().replace(pdfium().read_bytes(), b"")
+        assert str(Path.home()).encode() not in ours, f"{name} names the home folder"
+    for name, file in ({**programs, "pdfium": pdfium()} if SYSTEM == "windows" else {}).items():
+        wanted = imports(file.read_bytes())
+        print(f"{name} asks Windows for", *wanted)
+        foreign = [d for d in wanted if d.lower().startswith(("vcruntime", "msvcp", "concrt"))]
+        assert wanted and not foreign, f"{name} needs {foreign}, which Windows does not have by itself"
     return programs
 
 
@@ -105,6 +138,21 @@ def mac_app(program: Path, version: str, archive: Path) -> None:
     run("ditto", "-c", "-k", "--keepParent", app, archive)
 
 
+def inno_setup() -> Path | None:
+    """The compiler of Inno Setup 6.6 or newer, if it is installed."""
+    places = [Path(os.environ.get(v, "C:/")) / "Inno Setup 6" / "ISCC.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
+    return next(filter(Path.is_file, places), None)
+
+
+def installer(compiler: Path, program: Path, version: str, out: Path) -> Path:
+    made = out / f"VecScribe-setup-{SYSTEM}-{ARCH}.exe"
+    made.unlink(missing_ok=True)
+    run(compiler, f"/DVersion={version}", f"/DProgramFile={program}", f"/O{out}", f"/F{made.stem}",
+        PACKAGING / "windows" / "vecscribe.iss")
+    assert made.is_file(), made
+    return made
+
+
 def tar(programs: dict[str, Path], archive: Path) -> None:
     def plain(info: tarfile.TarInfo) -> tarfile.TarInfo:
         info.uid = info.gid = 0
@@ -129,6 +177,10 @@ def main() -> None:
     if SYSTEM == "windows":
         for name, program in programs.items():
             made.append(Path(shutil.copy2(program, out / f"{name}-{SYSTEM}-{ARCH}.exe")))
+        if compiler := inno_setup():
+            made.append(installer(compiler, window, version, out))
+        else:
+            print("the installer is left out: there is no Inno Setup 6 here")
     else:
         made.append(out / f"VecScribe-{SYSTEM}-{ARCH}.tar.gz")
         made[-1].unlink(missing_ok=True)

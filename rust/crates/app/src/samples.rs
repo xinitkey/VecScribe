@@ -2,7 +2,7 @@
 //! a strip takes its font.
 
 use iced::widget::canvas::{self, Cache, Geometry, Path, Program, Stroke as Pencil};
-use iced::widget::{Canvas, Row, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Canvas, Row, button, column, container, row, text, text_input};
 use iced::{Border, Center, Element, Fill, Point, Rectangle, Renderer, Theme, mouse};
 use vecscribe_fonts::{FontInfo, FontOrigin};
 
@@ -101,7 +101,7 @@ impl Dialog {
         .align_y(Center);
         let field = column![
             text(lang.t("fontText")).size(12).color(soft),
-            text_input(&lang.t("fontSample"), &self.text).on_input(Msg::Text).size(14).padding(7),
+            text_input(&lang.t("fontSample"), &self.text).on_input(Msg::Text).style(look::input(look)).size(14).padding(7),
         ]
         .spacing(4);
         let cards = self.cards.iter().map(|card| {
@@ -120,7 +120,7 @@ impl Dialog {
                 .into()
         });
         let grid = Row::with_children(cards).spacing(12).wrap().vertical_spacing(12);
-        let body = column![head, field, scrollable(grid).spacing(6)].spacing(14);
+        let body = column![head, field, look::scrolled(grid, look).spacing(6)].spacing(14);
         container(body).padding(22).width(WIDTH).max_height(640.0).style(look::dialog(look)).into()
     }
 }

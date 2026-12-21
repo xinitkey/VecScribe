@@ -12,6 +12,7 @@ cargo test --workspace --release                     # checks itself against ../
 - `crates/app` is the window, `crates/cli` the command line, `crates/bridge` the program beside a plotter on another computer; the other crates are the parts they share.
 - What is laid out must be the same as in the Python version, stroke for stroke: the tests read `../golden`. For PDF files they need pdfium, whose path goes into `VECSCRIBE_PDFIUM`; the library in the Python package `pypdfium2` will do.
 - `tools/package.py` builds the programs as they are given to people. Only these ask about voluntary statistics, see `packaging/legal` and `server`. If you build your own, remove `packaging/stats.json` or write your own server and name there.
+- On Windows with Inno Setup 6 it also makes an installer (`packaging/windows`); `tools/try_setup.py` installs, updates and removes the program with it. The single file that needs no installing stays beside it: the Python versions update themselves with that one.
 - The folder `tools` also has the scripts that compared both versions on random input.
 
 MIT licence, as the Python version; the licences of everything inside are in `packaging/THIRD-PARTY-LICENSES.txt`.

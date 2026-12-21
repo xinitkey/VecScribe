@@ -205,7 +205,7 @@ impl Tour {
         let last = self.step == n - 1;
         let finished = l.done.is_none() || l.reading || self.is_done(now, now);
         let quiet = |label: String, msg| button(text(label).size(13)).padding([6, 12]).style(look::quiet(look)).on_press(msg);
-        let strong = |label: String, msg| button(text(label).size(13)).padding([6, 12]).style(button::primary).on_press(msg);
+        let strong = |label: String, msg| button(text(label).size(13)).padding([6, 12]).style(look::main).on_press(msg);
         let next_label = lang.t(if last {
             "tFinish"
         } else if finished {
@@ -218,10 +218,10 @@ impl Tour {
             .extra
             .map(|(key, _)| if !finished && l.way { strong(lang.t(key), Msg::Extra) } else { quiet(lang.t(key), Msg::Extra) });
         let back = (self.step > 0)
-            .then(|| button(text(lang.t("tBack")).size(13)).padding([6, 0]).style(button::text).on_press(Msg::Back));
+            .then(|| button(text(lang.t("tBack")).size(13)).padding([6, 0]).style(look::plain).on_press(Msg::Back));
         let count = lang.tf("tCount", &[("i", (self.step + 1).to_string()), ("n", n.to_string())]);
         let close =
-            button(text(lang.t("tClose")).size(12).color(look.soft())).padding([2, 4]).style(button::text).on_press(Msg::Close);
+            button(text(lang.t("tClose")).size(12).color(look.soft())).padding([2, 4]).style(look::plain).on_press(Msg::Close);
         let body = column![
             row![text(count).size(12).color(look.soft()).width(Fill), close].align_y(Center),
             text(lang.t(&format!("t.{}", l.id))).size(18),
@@ -233,7 +233,8 @@ impl Tour {
         let share = (self.step + 1) as f32 / n as f32;
         let card = column![progress_bar(0.0..=1.0, share).girth(4), body];
         container(card)
-            .width(480)
+            .width(Fill)
+            .max_width(480)
             .clip(true)
             .style(move |theme: &Theme| container::Style {
                 background: Some(theme.palette().background.into()),

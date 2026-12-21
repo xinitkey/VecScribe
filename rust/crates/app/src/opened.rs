@@ -12,7 +12,7 @@ use vecscribe_photos::{Mode, PhotoOptions, Setting};
 use crate::app::Choice;
 use crate::figures::{DETAILS, MODES, TURNS};
 use crate::i18n::Lang;
-use crate::look::Look;
+use crate::look::{self, Look};
 
 const FITS: [(&str, &str); 3] = [("whole", "fitWhole"), ("fill", "fitFill"), ("stretch", "fitStretch")];
 /// The scales of a drawing the page offers, as 10:1 … 1:100; nought is as large as the sheet allows.
@@ -40,7 +40,7 @@ impl Default for Settings {
         let own = str::to_owned;
         Self {
             mode: own("auto"),
-            detail: own("normal"),
+            detail: own("finest"),
             rotate: own("0"),
             fit: own("whole"),
             dark: 0,
@@ -142,7 +142,7 @@ impl Settings {
     pub fn photo_view(&self, lang: Lang, look: Look, chosen: Option<Mode>) -> Element<'_, Set> {
         let soft = look.soft();
         let label = |key: &str| text(lang.t(key)).size(12).color(soft);
-        let mut mode = column![label("photoMode"), pick(lang, &MODES, &self.mode, Set::Mode)].spacing(4);
+        let mut mode = column![label("photoMode"), pick(lang, look, &MODES, &self.mode, Set::Mode)].spacing(4);
         if let (Some(chosen), "auto") = (chosen, self.mode.as_str()) {
             let name = MODES.iter().find(|(key, _)| *key == chosen.as_str()).map_or(chosen.as_str().to_owned(), |(_, name)| {
                 let name = lang.t(name);
@@ -155,13 +155,16 @@ impl Settings {
         column![
             mode,
             row![
-                column![label("photoDetail"), pick(lang, &DETAILS, &self.detail, Set::Detail)].spacing(4).width(Fill),
-                column![label("photoRotate"), pick_list(turns, turned, Set::Rotate).width(Fill).text_size(13)]
-                    .spacing(4)
-                    .width(Fill),
+                column![label("photoDetail"), pick(lang, look, &DETAILS, &self.detail, Set::Detail)].spacing(4).width(Fill),
+                column![
+                    label("photoRotate"),
+                    pick_list(turns, turned, Set::Rotate).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                ]
+                .spacing(4)
+                .width(Fill),
             ]
             .spacing(10),
-            column![label("photoFit"), pick(lang, &FITS, &self.fit, Set::Fit)].spacing(4),
+            column![label("photoFit"), pick(lang, look, &FITS, &self.fit, Set::Fit)].spacing(4),
             row![
                 column![
                     row![label("photoDark").width(Fill), text(format!("{:+}", self.dark)).size(12).color(soft)],
@@ -195,15 +198,21 @@ impl Settings {
         let turned = turns.iter().find(|c| c.key == self.turn).cloned();
         column![
             row![
-                column![label("drawingScale"), pick_list(scales, scale, Set::Scale).width(Fill).text_size(13)]
-                    .spacing(4)
-                    .width(Fill),
-                column![label("photoRotate"), pick_list(turns, turned, Set::Turn).width(Fill).text_size(13)]
-                    .spacing(4)
-                    .width(Fill),
+                column![
+                    label("drawingScale"),
+                    pick_list(scales, scale, Set::Scale).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                ]
+                .spacing(4)
+                .width(Fill),
+                column![
+                    label("photoRotate"),
+                    pick_list(turns, turned, Set::Turn).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                ]
+                .spacing(4)
+                .width(Fill),
             ]
             .spacing(10),
-            column![label("drawingLettering"), pick(lang, &LETTERINGS, &self.lettering, Set::Lettering)].spacing(4),
+            column![label("drawingLettering"), pick(lang, look, &LETTERINGS, &self.lettering, Set::Lettering)].spacing(4),
             checkbox(self.thick).label(lang.t("drawingThick")).text_size(13).on_toggle(Set::Thick),
             text(lang.t("drawingHint")).size(12).color(soft),
         ]
@@ -213,10 +222,10 @@ impl Settings {
 }
 
 /// A list of named choices with `key` chosen.
-fn pick<'a>(lang: Lang, list: &[(&str, &str)], key: &str, on: fn(Choice) -> Set) -> Element<'a, Set> {
+fn pick<'a>(lang: Lang, look: Look, list: &[(&str, &str)], key: &str, on: fn(Choice) -> Set) -> Element<'a, Set> {
     let choices: Vec<Choice> = list.iter().map(|(key, name)| Choice::new((*key).to_owned(), lang.t(name))).collect();
     let chosen = choices.iter().find(|c| c.key == key).cloned();
-    pick_list(choices, chosen, on).width(Fill).text_size(13).into()
+    pick_list(choices, chosen, on).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look)).into()
 }
 
 /// A scale as the page names it: 2.5:1 or 1:4.
@@ -235,7 +244,7 @@ mod tests {
     #[test]
     fn the_fields_become_the_settings_the_layout_reads() {
         let mut s = Settings::default();
-        assert_eq!(s.photo(), PhotoOptions::default());
+        assert_eq!(s.photo(), PhotoOptions { detail: vecscribe_photos::Detail::Finest, ..PhotoOptions::default() });
         assert_eq!(s.drawing(), DrawingOptions::default());
         let choice = |key: &str| Choice::new(key.to_owned(), String::new());
         assert_eq!(s.set(Set::Mode(choice("waves"))), Then::Now);

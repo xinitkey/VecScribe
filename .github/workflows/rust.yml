@@ -57,18 +57,34 @@ jobs:
       - name: Test
         run: |
           export VECSCRIBE_PDFIUM=$(python -c "import pathlib, pypdfium2_raw as r; print(next(p for p in pathlib.Path(r.__file__).parent.iterdir() if p.suffix in ('.dll', '.dylib', '.so')))")
-          cargo test --locked --workspace --release
-      - name: The server of the statistics
-        run: python -m unittest
+          cargo test --locked --workspace --release --no-fail-fast
+      - name: Statistics receiver and private dashboard
         working-directory: rust/server
+        run: |
+          python -m pip install -r requirements-dashboard.txt
+          python -m unittest
+          sh -n install-dashboard.sh
       # the window is drawn by the processor: the machines have no graphics card
       - name: Build, try and pack
+        if: ${{ !cancelled() }}   # also after a failed test, to learn of everything at once; kept only if all went well
         env:
           ICED_BACKEND: tiny-skia
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/package.py out
+      - name: Install, update and remove
+        if: runner.os == 'Windows'
+        run: python tools/try_setup.py out/VecScribe-setup-windows-x64.exe out/VecScribe-windows-x64.exe
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-setup
+          path: rust/out/VecScribe-setup-windows-x64.exe
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: rust/out/*
+          path: |
+            rust/out/*
+            !rust/out/VecScribe-setup-*
           if-no-files-found: error
           retention-days: 14

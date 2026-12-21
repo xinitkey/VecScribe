@@ -3,7 +3,7 @@
 //! Accepting the terms and allowing statistics are two questions: a no to the second costs nothing. The second is asked
 //! only by a program that was built with an address for the statistics.
 
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Center, Element, Fill};
 
 use crate::i18n::Lang;
@@ -107,7 +107,7 @@ impl Paper {
         }
         container(
             column![
-                scrollable(container(said).padding(iced::Padding::ZERO.right(18))).height(Fill),
+                look::scrolled(container(said).padding(iced::Padding::ZERO.right(18)), look).height(Fill),
                 row![Space::new().width(Fill), quiet(look, lang.t("close"), Msg::Close)],
             ]
             .spacing(16),
@@ -157,7 +157,7 @@ pub fn ask(question: Question, lang: Lang, look: Look) -> Element<'static, Msg> 
     let side = |label: &'static str, to: Lang| {
         button(text(label).size(13))
             .padding([6, 14])
-            .style(if lang == to { button::primary } else { look::quiet_button(look) })
+            .style(if lang == to { look::main } else { look::quiet_button(look) })
             .on_press(Msg::SetLang(to))
     };
     let language = row![
@@ -189,7 +189,7 @@ pub fn ask(question: Question, lang: Lang, look: Look) -> Element<'static, Msg> 
             row![
                 Space::new().width(Fill),
                 quiet(look, lang.own("Выйти", "Quit").to_owned(), Msg::Leave),
-                button(text(lang.own("Принимаю соглашение", "I accept the terms")).size(14)).padding([8, 16]).on_press(Msg::Accept),
+                button(text(lang.own("Принимаю соглашение", "I accept the terms")).size(14)).padding([8, 16]).style(look::main).on_press(Msg::Accept),
             ]
             .spacing(8),
         ],

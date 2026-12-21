@@ -1,8 +1,8 @@
 //! The calibration dialog of the page (`dialog#dialog` and its handlers in `web/app.js`): the pen heights by hand,
 //! the axes and the area, the speeds.
 
-use iced::widget::{Space, button, column, container, pick_list, row, rule, scrollable, text, text_input};
-use iced::{Center, Color, Element, Fill, Theme, color};
+use iced::widget::{Space, button, column, container, pick_list, row, rule, text, text_input};
+use iced::{Center, Color, Element, Fill, Theme};
 use serde_json::{Value, json};
 use vecscribe_device::plotter::{Command, Plotter, PlotterError, PlotterStatus};
 use vecscribe_machine::profile::{Corner, Direction, MachineProfile, PenMechanism};
@@ -365,8 +365,6 @@ fn save(patch: Value) -> Step {
     }))
 }
 
-const AMBER: Color = color!(0x875400);
-
 /// What the dialog is drawn from besides itself.
 pub struct Seen<'a> {
     pub lang: Lang,
@@ -389,12 +387,12 @@ impl Calibration {
             button(text(label).size(13).center()).padding([8, 12]).style(look::quiet(seen.look)).on_press_maybe(msg)
         };
         let primary =
-            |label: String, msg: Msg| button(text(label).size(13).center()).padding([8, 14]).style(button::primary).on_press(msg);
+            |label: String, msg: Msg| button(text(label).size(13).center()).padding([8, 14]).style(look::main).on_press(msg);
         let labelled = |label: String, inner: Element<'a, Msg>| -> Element<'a, Msg> {
             column![text(label).size(12).color(soft), inner].spacing(4).width(Fill).into()
         };
         let input = |value: &str, field: Field| -> Element<'a, Msg> {
-            text_input("", value).on_input(move |v| Msg::Field(field, v)).size(13).padding(7).into()
+            text_input("", value).on_input(move |v| Msg::Field(field, v)).size(13).padding(7).style(look::input(seen.look)).into()
         };
         let hint = |k: &str| text(lang.t(k)).size(12).color(soft);
         let heading = |n: u8, k: &str| text(format!("{n}. {}", lang.t(k))).size(16);
@@ -405,7 +403,9 @@ impl Calibration {
         let mechanism = pick_list(mechanisms, chosen, |c: Choice| {
             Msg::Mechanism(if c.key == "z" { PenMechanism::Z } else { PenMechanism::Spindle })
         })
-        .text_size(13);
+        .text_size(13)
+        .padding([7, 10])
+        .style(look::pick(seen.look));
         let mut mech_row = row![labelled(t("mechanism"), mechanism.into())].spacing(10).align_y(iced::Bottom);
         if self.by_z() {
             mech_row = mech_row.push(quiet(t("zeroZ"), free.then_some(Msg::ZeroZ)));
@@ -426,10 +426,13 @@ impl Calibration {
         let height_label = |k: &str| if on_z { format!("{}, {}", t(k), units.name(lang)) } else { t(k) };
         if seen.status.motors == "released" && on_z {
             pen.push(note(
-                column![text(t("motorsHint")).size(13).color(AMBER), quiet(t("keepMotors"), free.then_some(Msg::KeepMotors))]
-                    .spacing(8)
-                    .into(),
-                AMBER,
+                column![
+                    text(t("motorsHint")).size(13).color(seen.look.warn()),
+                    quiet(t("keepMotors"), free.then_some(Msg::KeepMotors))
+                ]
+                .spacing(8)
+                .into(),
+                seen.look.warn(),
             ));
         }
         if seen.status.motors == "held" && on_z {
@@ -470,11 +473,19 @@ impl Calibration {
             .collect();
         let pick_dir = |d: Direction, to: fn(Direction) -> Msg| {
             let chosen = directions.iter().find(|c| c.key == direction_name(d)).cloned();
-            pick_list(directions.clone(), chosen, move |c: Choice| to(direction_of(&c.key))).text_size(13).width(Fill)
+            pick_list(directions.clone(), chosen, move |c: Choice| to(direction_of(&c.key)))
+                .text_size(13)
+                .padding([7, 10])
+                .style(look::pick(seen.look))
+                .width(Fill)
         };
         let corners: Vec<Choice> = CORNERS.iter().map(|c| Choice::new(corner_name(*c).to_owned(), t(corner_key(*c)))).collect();
         let corner_chosen = corners.iter().find(|c| c.key == corner_name(self.corner)).cloned();
-        let corner = pick_list(corners, corner_chosen, |c: Choice| Msg::Corner(corner_of(&c.key))).text_size(13).width(Fill);
+        let corner = pick_list(corners, corner_chosen, |c: Choice| Msg::Corner(corner_of(&c.key)))
+            .text_size(13)
+            .padding([7, 10])
+            .style(look::pick(seen.look))
+            .width(Fill);
         let axes: Vec<Element<'a, Msg>> = vec![
             heading(2, "calAxes").into(),
             row![
@@ -538,7 +549,7 @@ impl Calibration {
         ]
         .spacing(18)
         .padding([0, 12]);
-        container(column![head, scrollable(sections).height(iced::Shrink)].spacing(16))
+        container(column![head, look::scrolled(sections, seen.look).height(iced::Shrink)].spacing(16))
             .padding(22)
             .max_width(640)
             .max_height(780)
@@ -549,17 +560,7 @@ impl Calibration {
 
 /// The big red button.
 fn stop_button<'a>(lang: Lang) -> Element<'a, Msg> {
-    button(text(lang.t("stop")).size(14))
-        .padding([8, 16])
-        .style(|theme: &Theme, status| {
-            let mut style = button::primary(theme, status);
-            style.background = Some(color!(0xc0271f).into());
-            style.text_color = color!(0xffffff);
-            style.border = iced::Border::default().rounded(8.0);
-            style
-        })
-        .on_press(Msg::Stop)
-        .into()
+    button(text(lang.t("stop")).size(14)).padding([8, 16]).style(look::stop).on_press(Msg::Stop).into()
 }
 
 fn note(inner: Element<'_, Msg>, colour: Color) -> Element<'_, Msg> {

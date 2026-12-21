@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use smol::stream::StreamExt as _;
+use vecscribe_device::guardian;
 use vecscribe_device::plotter::{Command, Plotter};
 use vecscribe_drawings::{DrawingOptions, Lettering, is_drawing};
 use vecscribe_fonts::{FontLibrary, FontOrigin, TECHNICAL_FONT};
@@ -89,7 +90,7 @@ usage: vecscribe-cli write (FILE | --text TEXT) [options]
   --set NAME=VALUE      sheet or style value, e.g. --set line_step=5 --set x_height=2.2
   --pages PAGES         PDF pages or sheets of a book to read, e.g. 1,3-5
   --trace               copy the look of a PDF page
-  --photo NAME=VALUE    for a photo: mode=auto|pen|contours|lines|waves|hatch|shade, detail=coarse|normal|fine,
+  --photo NAME=VALUE    for a photo: mode=auto|pen|contours|lines|waves|hatch|shade, detail=coarse|normal|fine|finest,
                         dark=-50..50, size=10..100, rotate=0|90|180|270, fit=whole|fill|stretch
   --drawing NAME=VALUE  for a drawing (DXF, SVG; with this option also PDF): scale=0.5 (0: fit the sheet),
                         rotate=0|90|180|270, thick=true|false, lettering=technical|chosen
@@ -133,6 +134,9 @@ fn plain(e: impl Display) -> Failure {
 /// Runs a command; the arguments are those after the program's name. Tells the exit code.
 #[must_use]
 pub fn run(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == guardian::ROLE) {
+        return guardian::stand_by(&args[1..]);
+    }
     let home = home();
     vecscribe_pdfium::keep_in(home.join("lib"));
     run_at(&home, args)
@@ -512,6 +516,11 @@ fn confirm(question: &str, interrupts: &Interrupts) -> Result<(), Failure> {
 fn draw(home: &Path, port: Option<&str>, sheets: &[(usize, &Vec<Stroke>)], size: (f64, f64)) -> Result<i32, Failure> {
     let interrupts = Interrupts::watch();
     let plotter = Plotter::new(Arc::new(ProfileStore::new(home.join("profile.json"))));
+    if !cfg!(test)
+        && let Ok(me) = std::env::current_exe()
+    {
+        plotter.leave_guard_to(me);
+    }
     connect(&plotter, port, true)?;
     let drawn = (|| {
         confirm("Is the carriage parked at the sheet corner with the pen UP?", &interrupts)?;

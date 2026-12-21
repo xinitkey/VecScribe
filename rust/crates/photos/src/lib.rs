@@ -5,6 +5,7 @@
 //! where it is dark), hatching (crossed parallel lines, more layers where it is dark) and shading (rows as close as
 //! the pen is wide, worked out like a pen drawing).
 
+mod even;
 mod formats;
 mod grid;
 mod lines;
@@ -13,8 +14,10 @@ mod photo;
 mod portrait;
 mod read;
 mod shade;
+mod sharp;
 mod tones;
 
+pub use even::{even_drawing, sharp_contours};
 pub use lines::lines;
 pub use open::{PhotoError, open_photo};
 pub use photo::{DrawnPhoto, Fit, Mode, PhotoOptions, Setting, chosen_mode, draw_photo};
@@ -45,6 +48,8 @@ pub enum Detail {
     Normal,
     /// More, closer lines.
     Fine,
+    /// As clear as a pen can: not in the Python version. Pen drawings and contours are worked out in a way of their own.
+    Finest,
 }
 
 impl Detail {
@@ -54,6 +59,7 @@ impl Detail {
             Self::Coarse => 2.8,
             Self::Normal => 2.0,
             Self::Fine => 1.4,
+            Self::Finest => 1.1,
         }
     }
 
@@ -63,6 +69,7 @@ impl Detail {
             Self::Coarse => 1.8,
             Self::Normal => 1.3,
             Self::Fine => 0.9,
+            Self::Finest => 0.7,
         }
     }
 }

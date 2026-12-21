@@ -12,8 +12,8 @@ use vecscribe_drawings::{DrawingOptions, draw_drawing, is_drawing, load_document
 use vecscribe_fonts::{FontError, StrokeFont, Typeface};
 use vecscribe_geometry::{Point, Stroke};
 use vecscribe_layout::{
-    Element, ElementKind, HandStyle, LayoutError, PictureStrokes, Problem, Reach, SheetError, SheetSpec, WrittenWord, is_fenced,
-    layout_note,
+    Element, ElementKind, HandStyle, LayoutError, NotePage, PictureStrokes, Problem, Reach, SheetError, SheetSpec, WrittenWord,
+    is_fenced, layout_note,
 };
 use vecscribe_machine::geometry::{Orientation, OutOfBoundsError};
 use vecscribe_machine::profile::MachineProfile;
@@ -189,7 +189,7 @@ pub fn note_from_blocks(
     };
     let result = layout_note(&blocks, &options.sheet, typeface, &options.style, Some(&mut draw))?;
     Ok(Note {
-        sheets: result.pages.iter().map(|page| page.strokes()).collect(),
+        sheets: result.pages.into_iter().map(NotePage::into_strokes).collect(),
         missing: result.missing,
         spec: options.sheet.clone(),
         left_out: result.left_out.into_iter().collect(),

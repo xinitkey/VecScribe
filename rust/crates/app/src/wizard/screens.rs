@@ -1,7 +1,7 @@
 //! The screens of the wizard, as `SCREENS` of `web/wizard.js` builds them.
 
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::widget::{Space, button, canvas as picture, checkbox, column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{Space, button, canvas as picture, checkbox, column, container, pick_list, row, text, text_input};
 use iced::{Center, Color, Element, Fill, Point, Rectangle, Renderer, Theme, Vector, color, mouse};
 use vecscribe_device::plotter::PlotterStatus;
 use vecscribe_machine::profile::{Corner, Direction, MachineProfile, PenMechanism};
@@ -35,8 +35,6 @@ pub struct Seen<'a> {
 
 const RED: Color = color!(0xc0271f);
 const BLUE: Color = color!(0x1d46c4);
-const AMBER: Color = color!(0x875400);
-const GREEN: Color = color!(0x1d7044);
 
 type Part<'a> = Element<'a, Msg>;
 
@@ -89,7 +87,11 @@ impl<'a> Draw<'a, '_> {
 
     fn todo(&mut self, keys: &[&str]) {
         let items = keys.iter().enumerate().map(|(i, k)| {
-            row![text(format!("{}.", i + 1)).size(14).color(BLUE).width(22), text(self.t(k)).size(14).width(Fill)].into()
+            row![
+                text(format!("{}.", i + 1)).size(14).color(self.seen.look.theme().palette().primary).width(22),
+                text(self.t(k)).size(14).width(Fill)
+            ]
+            .into()
         });
         self.body.push(column(items).spacing(6).into());
     }
@@ -109,7 +111,7 @@ impl<'a> Draw<'a, '_> {
     fn primary(&self, label: String, act: Option<Act>) -> Part<'a> {
         button(text(label).size(14).center())
             .padding([9, 16])
-            .style(button::primary)
+            .style(look::main)
             .on_press_maybe(act.filter(|_| self.free()).map(Msg::Press))
             .into()
     }
@@ -159,7 +161,10 @@ impl<'a> Draw<'a, '_> {
         let steps: Vec<Choice> =
             self.w.units.wizard_steps().iter().map(|n| Choice::new(js_number(*n), self.length(*n))).collect();
         let chosen = steps.iter().find(|c| c.key == js_number(self.w.step)).cloned();
-        let list = pick_list(steps, chosen, |c: Choice| Msg::Edit(Edit::Step(c.key.parse().unwrap_or(10.0)))).text_size(13);
+        let list = pick_list(steps, chosen, |c: Choice| Msg::Edit(Edit::Step(c.key.parse().unwrap_or(10.0))))
+            .text_size(13)
+            .padding([7, 10])
+            .style(look::pick(self.seen.look));
         self.body.push(row![text(self.t("step")).size(13), list].spacing(8).align_y(Center).into());
     }
 
@@ -169,7 +174,7 @@ impl<'a> Draw<'a, '_> {
             button(text(self.t(corner_key(c))).size(13).width(Fill).center())
                 .padding([10, 6])
                 .width(Fill)
-                .style(if on { button::primary } else { look::paper_button })
+                .style(if on { look::main } else { look::paper_button })
                 .on_press_maybe(self.free().then_some(Msg::Edit(Edit::Corner(c))))
         };
         let [a, b, c, d] = CORNERS;
@@ -200,7 +205,7 @@ impl<'a> Draw<'a, '_> {
                         .on_press(Msg::Edit(Edit::AskMotors(false))),
                     button(text(self.t("keepMotors")).size(13))
                         .padding([6, 12])
-                        .style(button::primary)
+                        .style(look::main)
                         .on_press_maybe(self.free().then_some(Msg::Press(Act::KeepMotors))),
                 ]
                 .spacing(8)
@@ -208,7 +213,7 @@ impl<'a> Draw<'a, '_> {
             ]
         } else {
             vec![
-                text(self.t("motorsHint")).size(13).color(AMBER).into(),
+                text(self.t("motorsHint")).size(13).color(self.seen.look.warn()).into(),
                 button(text(self.t("keepMotors")).size(13))
                     .padding([6, 12])
                     .style(look::quiet(self.seen.look))
@@ -216,7 +221,7 @@ impl<'a> Draw<'a, '_> {
                     .into(),
             ]
         };
-        self.body.push(boxed(column(parts).spacing(8).into(), AMBER));
+        self.body.push(boxed(column(parts).spacing(8).into(), self.seen.look.warn()));
     }
 
     /// The pen's way of moving: `−0.5 −0.1 [depth] +0.1 +0.5`.
@@ -246,21 +251,17 @@ impl Wizard {
         let lang = seen.lang;
         let head = row![
             text(lang.t(self.title())).size(19).width(Fill),
-            button(text(lang.t("stop")).size(14))
-                .padding([8, 16])
-                .style(|theme: &Theme, status| {
-                    let mut style = button::primary(theme, status);
-                    style.background = Some(RED.into());
-                    style.text_color = color!(0xffffff);
-                    style.border = iced::Border::default().rounded(8.0);
-                    style
-                })
-                .on_press(Msg::Stop),
+            button(text(lang.t("stop")).size(14)).padding([8, 16]).style(look::stop).on_press(Msg::Stop),
             button(text(lang.t("close")).size(14)).padding([8, 16]).style(look::quiet(seen.look)).on_press(Msg::Close),
         ]
         .spacing(10)
         .align_y(Center);
-        let mut all = vec![head.into(), scrollable(column(d.body).spacing(14).padding([0, 4])).height(iced::Shrink).into()];
+        let mut all = vec![
+            head.into(),
+            look::scrolled(column(d.body).spacing(14).padding(iced::Padding::new(4.0).right(14.0)), seen.look)
+                .height(iced::Shrink)
+                .into(),
+        ];
         if !d.foot.is_empty() {
             all.push(row![Space::new().width(Fill), row(d.foot).spacing(8)].into());
         }
@@ -370,7 +371,7 @@ impl Draw<'_, '_> {
                 self.count(self.tf("wCount", &[("i", (w.at + 1).to_string()), ("n", TESTS.len().to_string())]));
                 if w.phase == Phase::Problem {
                     if let Some(problem) = &w.problem {
-                        self.note(problem.text(self.seen.lang), AMBER);
+                        self.note(problem.text(self.seen.lang), self.seen.look.warn());
                     }
                     self.foot.push(self.button(self.t("wFromMiddle"), Act::FromMiddle));
                     self.foot.push(self.primary(self.t("wRepeatPair"), Some(Act::RepeatPair)));
@@ -427,7 +428,11 @@ impl Draw<'_, '_> {
                 let field = |label: String, value: &str, edit: fn(String) -> Edit| {
                     column![
                         text(label).size(12).color(self.seen.look.soft()),
-                        text_input("", value).on_input(move |t| Msg::Edit(edit(t))).size(14).padding(8),
+                        text_input("", value)
+                            .on_input(move |t| Msg::Edit(edit(t)))
+                            .size(14)
+                            .padding(8)
+                            .style(look::input(self.seen.look)),
                     ]
                     .spacing(4)
                     .width(Fill)
@@ -447,7 +452,14 @@ impl Draw<'_, '_> {
                 self.ask(self.tf("wPark", &[("corner", corner.clone())]));
                 self.compass(Act::Nudge, true, Some(w.corner));
                 let said = w.field_text(field).text(self.seen.lang);
-                self.body.push(text(said).size(14).color(if field.ok { GREEN } else { AMBER }).width(Fill).center().into());
+                self.body.push(
+                    text(said)
+                        .size(14)
+                        .color(if field.ok { self.seen.look.theme().palette().success } else { self.seen.look.warn() })
+                        .width(Fill)
+                        .center()
+                        .into(),
+                );
                 self.step_picker();
                 self.hint(self.tf("wParkHint", &[("corner", corner)]));
                 self.foot.push(self.button(self.t("wToFar"), Act::ToFar));
@@ -511,7 +523,9 @@ impl Draw<'_, '_> {
             row![
                 text(self.t("wDistance")).size(13),
                 pick_list(distances, chosen, move |c: Choice| Msg::Edit(Edit::Distance(c.key.parse().unwrap_or(60.0))))
-                    .text_size(13),
+                    .text_size(13)
+                    .padding([7, 10])
+                    .style(look::pick(self.seen.look)),
             ]
             .spacing(8)
             .align_y(Center)

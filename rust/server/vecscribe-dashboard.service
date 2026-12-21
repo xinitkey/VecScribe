@@ -1,0 +1,45 @@
+[Unit]
+Description=Private dashboard for VecScribe statistics
+Requires=vecscribe-stats.service
+After=vecscribe-stats.service network.target
+
+[Service]
+# Same dynamically allocated identity as the collector. Only this unit's view of the directory is read-only.
+DynamicUser=yes
+User=vecscribe-stats
+StateDirectory=vecscribe-stats::ro
+StateDirectoryMode=0700
+LoadCredential=access.json:/etc/vecscribe-dashboard.json
+ExecStart=/usr/bin/python3 -I -B /opt/vecscribe-stats/dashboard.py --data ${STATE_DIRECTORY}/stats.sqlite3 --config %d/access.json
+Restart=on-failure
+RestartSec=10
+UMask=0077
+# The listener is loopback-only. The verifier also needs DNS and outbound HTTPS to the team's JWKS.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivatePIDs=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+MemoryMax=128M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

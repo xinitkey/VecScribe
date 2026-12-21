@@ -3295,6 +3295,9 @@ name = "vecscribe-app"
 version = "0.3.12"
 dependencies = [
  "iced",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "png",
  "serde_json",
  "smol",
@@ -3303,6 +3306,7 @@ dependencies = [
  "vecscribe-drawings",
  "vecscribe-fonts",
  "vecscribe-geometry",
+ "vecscribe-graphics",
  "vecscribe-layout",
  "vecscribe-machine",
  "vecscribe-notes",
@@ -3397,6 +3401,13 @@ dependencies = [
 [[package]]
 name = "vecscribe-geometry"
 version = "0.3.12"
+
+[[package]]
+name = "vecscribe-graphics"
+version = "0.3.12"
+dependencies = [
+ "wgpu",
+]
 
 [[package]]
 name = "vecscribe-imaging"

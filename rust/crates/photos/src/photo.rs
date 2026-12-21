@@ -5,7 +5,9 @@ use vecscribe_imaging::{Grey, Turn};
 use vecscribe_geometry::python::{python_float, python_int};
 
 use crate::open::{PhotoError, open_photo};
-use crate::{Detail, Stroke, contours, hatch, is_line_art, lines, pen_drawing, py_max, py_min, shade, waves};
+use crate::{
+    Detail, Stroke, contours, even_drawing, hatch, is_line_art, lines, pen_drawing, py_max, py_min, shade, sharp_contours, waves,
+};
 
 /// How a photo is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -140,6 +142,7 @@ impl PhotoOptions {
             "coarse" => Some(Detail::Coarse),
             "normal" => Some(Detail::Normal),
             "fine" => Some(Detail::Fine),
+            "finest" => Some(Detail::Finest),
             _ => None,
         };
         let fit = match fit.as_str() {
@@ -213,6 +216,8 @@ pub fn draw_photo(data: &[u8], options: &PhotoOptions, width: f64, height: f64) 
         Mode::Waves => waves(&image, detail, dark, w, h),
         Mode::Hatch => hatch(&image, detail, dark, w, h),
         Mode::Shade => shade(&image, detail, dark, w, h),
+        Mode::Contours if detail == Detail::Finest => sharp_contours(&image, dark, w, h),
+        Mode::Pen | Mode::Auto if detail == Detail::Finest => even_drawing(&image, dark, w, h),
         Mode::Contours => contours(&image, detail, dark, w, h),
         Mode::Pen | Mode::Auto => pen_drawing(&image, detail, dark, w, h),
     };

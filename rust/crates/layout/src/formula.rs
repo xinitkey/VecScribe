@@ -4,16 +4,16 @@
 //! lean like those of the text, the bars and brackets stay straight.
 
 use std::f64::consts::PI;
-use std::sync::Arc;
+use std::rc::Rc;
 
-use vecscribe_fonts::{GlyphShape, kern, subscript, superscript, written_out};
+use vecscribe_fonts::{kern, subscript, superscript, written_out};
 use vecscribe_geometry::Point;
 use vecscribe_parts::random::PythonRandom;
 use vecscribe_text::formula::{Arrow, Big, Fence, Frac, FracSize, Grid, Limits, Mark, MarkKind, Node, Root, Row, Sym, SymKind};
 use vecscribe_text::model::Align;
 use vecscribe_text::{is_alnum, is_space};
 
-use crate::face::Face;
+use crate::face::{Face, Shape};
 use crate::hand::Bend;
 use crate::python::{cos_sin, largest, max, min, smallest, sum};
 
@@ -252,7 +252,7 @@ impl FormulaWriter<'_> {
             SymKind::Ord | SymKind::Text => Class::Ord,
         };
         let mut out = FormulaBox::of(class);
-        let mut before: Option<Arc<GlyphShape>> = None;
+        let mut before: Option<Rc<Shape>> = None;
         let expanded = node.text.chars().flat_map(|c| match written_out(c) {
             Some(text) => text.chars().collect::<Vec<_>>(),
             None => vec![c],
@@ -290,14 +290,16 @@ impl FormulaWriter<'_> {
         let alnum = !ch.is_empty() && ch.chars().all(is_alnum);
         let bent = Bend::new(self.random, shape.width, self.style.variety * if alnum && size > 0.5 { 0.7 } else { 0.2 });
         let lean = self.style.lean;
+        let mut waves = shape.waves().iter();
         let mark: Strokes = shape
             .strokes
             .iter()
             .map(|stroke| {
                 stroke
                     .iter()
-                    .map(|&p| {
-                        let p = bent.at(p);
+                    .zip(&mut waves)
+                    .map(|(&p, &wave)| {
+                        let p = bent.at_wave(p, wave);
                         let (x, y) = ((p.x - p.y * lean) * k, p.y * k);
                         point(x * cos_a - y * sin_a, dy + x * sin_a + y * cos_a)
                     })

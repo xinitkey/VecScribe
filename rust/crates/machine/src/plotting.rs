@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::gcode::{InkStroke, ProgramReport, UnsafeProgramError, build_program, require_safe, trace_program};
-use crate::geometry::{Order, Orientation, OutOfBoundsError, Stroke, prepare_strokes};
+use crate::geometry::{Order, Orientation, OutOfBoundsError, Stroke, prepare};
 use crate::profile::MachineProfile;
 
 /// A program that passed the safety check; there is no other way to get one.
@@ -86,7 +86,7 @@ pub fn make_program(
 ) -> Result<Program, PlotError> {
     let orientation = Orientation::new(profile, width, height)?;
     let on_machine = orientation.strokes_to_machine(strokes)?;
-    let ready = prepare_strokes(&on_machine, profile.motion.simplify, profile.motion.join, order);
+    let ready = prepare(on_machine, profile.motion.simplify, profile.motion.join, order);
     Program::checked(build_program(&ready, profile), profile, &orientation)
 }
 

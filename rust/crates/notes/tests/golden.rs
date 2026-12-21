@@ -16,8 +16,7 @@ use vecscribe_notes::{
     parse_page_list,
 };
 use vecscribe_photos::{PhotoOptions, Setting};
-use vecscribe_text::model::{Figure, Kind};
-use vecscribe_text::{Format, parse_text};
+use vecscribe_text::Format;
 
 fn golden() -> PathBuf {
     env::var_os("VECSCRIBE_GOLDEN").map_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../../golden").into(), PathBuf::from)
@@ -158,6 +157,13 @@ fn laid_out(case: &Case, library: &FontLibrary, profile: &MachineProfile) -> Res
 }
 
 /// Where two sets of sheets first differ.
+/// To the last bit where the golden files were made. Elsewhere Python and its numpy take sines and products from other
+/// libraries than Rust does, and the last digit of a double may differ: a millionth of a micrometre is let pass.
+fn same(a: f64, b: f64) -> bool {
+    let exact = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    a.to_bits() == b.to_bits() || (!exact && (a - b).abs() < 1e-9)
+}
+
 fn difference(ours: &[Vec<Stroke>], theirs: &[Vec<Stroke>]) -> Option<String> {
     if ours.len() != theirs.len() {
         return Some(format!("{} sheets, Python {}", ours.len(), theirs.len()));
@@ -168,7 +174,7 @@ fn difference(ours: &[Vec<Stroke>], theirs: &[Vec<Stroke>]) -> Option<String> {
                 return Some(format!("sheet {n} stroke {k}: {} points, Python {}", s.len(), t.len()));
             }
             for (i, (p, q)) in s.iter().zip(t).enumerate() {
-                if p.x.to_bits() != q.x.to_bits() || p.y.to_bits() != q.y.to_bits() {
+                if !same(p.x, q.x) || !same(p.y, q.y) {
                     return Some(format!("sheet {n} stroke {k} point {i}: ({}, {}), Python ({}, {})", p.x, p.y, q.x, q.y));
                 }
             }
@@ -191,33 +197,6 @@ fn problems(note: &Note) -> Value {
     Value::Array(found.collect())
 }
 
-/// So far Rust draws QR codes, graphs, photos, DXF and SVG drawings; a photo file is a note of its own, a document is laid
-/// out unless its pages are to be traced.
-fn drawn_by_rust(case: &Case) -> bool {
-    let q = &case.question;
-    if let Some(file) = q["source"]["file"].as_str().or_else(|| q["source"]["name"].as_str()) {
-        if is_drawing(file, q.get("drawing").is_some()) {
-            // the strokes are those before the machine: what becomes of them later does not matter here
-            return q.get("trace").is_none();
-        }
-        if !is_photo(file) {
-            return true;
-        }
-        let plain = ["drawing", "trace", "pages", "rest", "draw_pictures", "optimize"].iter().all(|k| q.get(*k).is_none());
-        return plain;
-    }
-    let Some(text) = q["source"]["text"].as_str() else { return false };
-    let format: Format = q["source"]["format"].as_str().unwrap_or("markdown").parse().unwrap_or_default();
-    let Ok(blocks) = parse_text(text, format) else { return true };
-    let drawn = |name: &str| {
-        name.ends_with(".qr")
-            || name.ends_with(".graph")
-            || is_photo(name)
-            || [".svg", ".dxf"].iter().any(|e| name.to_lowercase().ends_with(e))
-    };
-    !blocks.iter().any(|b| matches!(&b.kind, Kind::Picture(Figure::Picture(p)) if !drawn(&p.name)))
-}
-
 /// Whether the source is a file or a text Rust reads.
 fn is_note(case: &Case) -> bool {
     let source = &case.question["source"];
@@ -230,14 +209,10 @@ fn is_note(case: &Case) -> bool {
 fn notes_are_laid_out_as_python_does() {
     let home = env::temp_dir().join(format!("vecscribe-notes-{}", std::process::id()));
     let library = FontLibrary::new(home.join("fonts"));
-    let (mut same, mut skipped, mut wrong) = (0, 0, Vec::new());
+    let (mut same, mut wrong) = (0, Vec::new());
     let mut slowest: Vec<(std::time::Duration, String)> = Vec::new();
     for case in cases() {
         if !is_note(&case) {
-            continue;
-        }
-        if !drawn_by_rust(&case) {
-            skipped += 1;
             continue;
         }
         let began = std::time::Instant::now();
@@ -281,7 +256,7 @@ fn notes_are_laid_out_as_python_does() {
     slowest.sort_by_key(|s| std::cmp::Reverse(s.0));
     let shown: Vec<String> = slowest.iter().take(8).map(|(t, id)| format!("{id} {:.0} ms", t.as_secs_f64() * 1000.0)).collect();
     println!("slowest: {}", shown.join(", "));
-    println!("{same} notes as in Python, {skipped} with pictures or files Rust does not draw yet");
+    println!("{same} notes as in Python");
     assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(same > 300, "only {same} notes were compared");
+    assert!(same >= 702, "only {same} notes were compared");
 }
