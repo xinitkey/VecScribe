@@ -220,6 +220,10 @@ pub enum Message {
     /// What the system has now.
     SystemLook(iced::theme::Mode),
     SetUnits(Units),
+    /// The minutes till the plotter's sleep are typed.
+    SleepMinutes(String),
+    /// A key or a button of the mouse in the window: somebody is here.
+    Here,
     CloseAsked(window::Id),
     /// «Выключить программу»: asked about first while a plotter is connected.
     Quit,
@@ -378,6 +382,8 @@ pub struct App {
     welcome: bool,
     /// The question of the first start that is to be answered before anything else.
     question: Option<Question>,
+    /// The minutes till the plotter's sleep as they are being typed.
+    sleep_typed: Option<String>,
     /// The terms, the policy or another text being read.
     paper: Option<Paper>,
     /// Where the statistics go, and whether the person has allowed them.
@@ -478,7 +484,11 @@ impl App {
             start.lang = Some(Lang::of_system(system::place().language.as_deref()));
         }
         start.stats = stats::BUILT_IN;
-        Self::with_home(home, start)
+        let (app, first) = Self::with_home(home, start);
+        if let Ok(me) = std::env::current_exe() {
+            app.plotter.leave_guard_to(me);
+        }
+        (app, first)
     }
 
     /// The window over the files of a folder of its own.
@@ -516,6 +526,7 @@ impl App {
             tour: None,
             welcome: false,
             question: None,
+            sleep_typed: None,
             paper: None,
             stats: start.stats,
             stats_allowed,
@@ -575,6 +586,8 @@ impl App {
             timed_run: Arc::default(),
         };
         app.profile = app.plotter.profile();
+        app.plotter.sleep_after(Duration::from_secs(u64::from(app.choices.sleep_minutes) * 60));
+        app.plotter.watch_idle();
         let saved =
             vecscribe_machine::profile::ProfileStore::new(app.home.join("profile.json")).get().ok().map(|p| p.link.port.clone());
         app.port = saved.filter(|p| !p.is_empty());
@@ -1718,7 +1731,19 @@ impl App {
                 Err(why) => self.told = Some(why.message),
             },
             Message::OpenSettings => self.settings = true,
-            Message::CloseSettings => self.settings = false,
+            Message::CloseSettings => {
+                self.settings = false;
+                self.sleep_typed = None; // what was not a number of minutes is not kept
+            }
+            Message::SleepMinutes(typed) => {
+                if let Some(n) = kept::sleep_minutes(&typed) {
+                    self.choices.sleep_minutes = n;
+                    self.plotter.sleep_after(Duration::from_secs(u64::from(n) * 60));
+                    self.keep_settings();
+                }
+                self.sleep_typed = Some(typed);
+            }
+            Message::Here => self.plotter.touch(),
             Message::SetLang(lang) => {
                 self.lang = lang;
                 self.sheet.lang = lang;
@@ -1762,6 +1787,9 @@ impl App {
             }
             Message::Closed => return iced::exit(),
             Message::PlotterTick => {
+                // the first of them comes right after the start, with a window in front or without
+                #[cfg(target_os = "macos")]
+                crate::menu::give_up_quit_key();
                 let mut tasks = vec![self.take_status()];
                 if let Some(w) = &mut self.wizard {
                     if w.status(&self.plotter_status) {
@@ -1805,14 +1833,16 @@ impl App {
             Message::Zoom(step) => self.sheet.zoom_by(step),
             Message::Chose(Chose::Zoomed) => {}
             Message::Quit if self.plotter_status.connected => {
-                let (question, yes, no) = (self.lang.t("quitConfirm"), self.lang.t("quit"), self.lang.t("tableCancel"));
+                let (question, yes, no) =
+                    (self.lang.t("quitConfirm"), self.lang.t("quit"), self.lang.own("Отмена", "Cancel").to_owned());
                 self.asking = Some(Asking { question, yes, no, then: Box::new(Message::QuitNow) });
             }
             Message::Quit | Message::QuitNow => {
                 return window::latest().and_then(|id| Task::done(Message::CloseAsked(id)));
             }
             Message::Scribble => {
-                let (question, yes, no) = (self.lang.t("scribbleConfirm"), self.lang.t("scribble"), self.lang.t("tableCancel"));
+                let (question, yes, no) =
+                    (self.lang.t("scribbleConfirm"), self.lang.t("scribble"), self.lang.own("Отмена", "Cancel").to_owned());
                 self.asking = Some(Asking { question, yes, no, then: Box::new(Message::ScribbleNow) });
             }
             Message::ScribbleNow => {
@@ -2484,7 +2514,16 @@ impl App {
         if self.taking_picture {
             return window::close_requests().map(Message::CloseAsked);
         }
-        let files = event::listen_with(|event, _status, _id| match event {
+        let files = event::listen_with(|event, _status, id| match event {
+            // the menu gave it up (`menu`)
+            Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers: m, .. })
+                if cfg!(target_os = "macos")
+                    && m.logo()
+                    && !(m.shift() || m.alt() || m.control())
+                    && key.to_latin(physical_key) == Some('q') =>
+            {
+                Some(Message::CloseAsked(id))
+            }
             Event::Window(window::Event::FileHovered(_)) => Some(Message::Hovered),
             Event::Window(window::Event::FilesHoveredLeft) => Some(Message::HoverLeft),
             Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
@@ -2509,7 +2548,17 @@ impl App {
             Subscription::none()
         };
         let look = iced::system::theme_changes().map(Message::SystemLook);
-        Subscription::batch([files, look, window::close_requests().map(Message::CloseAsked), plotter, ports, releases])
+        let here = if matches!(s.motors, "held" | "always") {
+            event::listen_with(|event, _status, _id| match event {
+                Event::Keyboard(keyboard::Event::KeyPressed { .. }) | Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+                    Some(Message::Here)
+                }
+                _ => None,
+            })
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([files, here, look, window::close_requests().map(Message::CloseAsked), plotter, ports, releases])
     }
 }
 
@@ -2538,7 +2587,7 @@ fn put_at(old: &str, cursor: usize, new: &str, first: &str) -> usize {
 }
 
 fn veil(inner: Element<'_, Message>) -> Element<'_, Message> {
-    opaque(center(inner).style(|_| container::background(iced::color!(0x0a1e18, 0.55))))
+    opaque(center(inner).padding(16).style(|_| container::background(iced::color!(0x0a1e18, 0.55))))
 }
 
 /// A picture of the window as a PNG file.
@@ -2705,6 +2754,22 @@ mod tests {
             let edit = text_editor::Action::Edit(text_editor::Edit::Insert(ch));
             let _ = app.update(Message::Table(tabler::Msg::Cell(r, c, edit)));
         }
+    }
+
+    #[test]
+    fn the_minutes_till_the_sleep_are_kept_when_they_are_allowed() {
+        let home = home("sleep");
+        let (mut app, _) = App::with_home(home.clone(), Start::default());
+        let _ = app.update(Message::OpenSettings);
+        for (typed, kept) in [("4", 4), ("45", 45), ("450", 45), ("", 45)] {
+            let _ = app.update(Message::SleepMinutes(typed.to_owned()));
+            assert_eq!((app.choices.sleep_minutes, app.sleep_typed.as_deref()), (kept, Some(typed)));
+            let _ = app.view();
+        }
+        let _ = app.update(Message::CloseSettings);
+        assert!(app.sleep_typed.is_none(), "the field shows what is kept");
+        assert_eq!(kept::choices(&home).sleep_minutes, 45);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

@@ -105,6 +105,8 @@ struct Marks {
     z_resets: Option<u32>,
     /// The motors, until `let_go`.
     holding: bool,
+    /// Let go because nobody used the plotter; whether they were held by us till then.
+    asleep: Option<bool>,
 }
 
 /// The rules, over one controller and the profile. Its copies share what it has learnt, so one of them can tell the
@@ -650,8 +652,51 @@ impl Guard {
         Ok(())
     }
 
+    /// Nobody uses the plotter: motors off until [`Guard::wake`], and nothing moves. The board restarts for it, so the
+    /// zero and the height of the pen are forgotten; with the motors off the carriage may be moved anyway.
+    ///
+    /// # Errors
+    ///
+    /// When the board does not do it: the motors may still be on.
+    pub fn sleep(&mut self) -> Result<(), GuardError> {
+        if self.motors() == "released" || self.asleep() {
+            return Ok(());
+        }
+        let held = self.holding();
+        self.c.rest(&format!("$1={}", self.idle_delay()))?;
+        {
+            let mut marks = self.marks.lock();
+            (marks.holding, marks.asleep) = (false, Some(held));
+        }
+        let _ = self.run(&["$$".to_owned()]); // only to show it
+        Ok(())
+    }
+
+    /// Whether the motors were let go by [`Guard::sleep`].
+    pub fn asleep(&self) -> bool {
+        self.marks.lock().asleep.is_some()
+    }
+
+    /// The motors hold again from the next move on, as before the sleep.
+    ///
+    /// # Errors
+    ///
+    /// When the setting is refused; it still sleeps then.
+    pub fn wake(&mut self) -> Result<(), GuardError> {
+        let Some(held) = self.marks.lock().asleep else { return Ok(()) };
+        self.require_unlocked()?;
+        self.write_delay(255)?;
+        let mut marks = self.marks.lock();
+        (marks.holding, marks.asleep) = (held, None);
+        Ok(())
+    }
+
     /// Before disconnecting: the old setting, motors off. False if they may still be on.
     pub fn let_go(&mut self) -> bool {
+        if self.marks.lock().asleep.take() == Some(false) {
+            // the board held them by itself: so it does again after the next move
+            let _ = self.write_delay(255);
+        }
         if !self.holding() {
             return true;
         }
@@ -662,7 +707,8 @@ impl Guard {
         true
     }
 
-    fn idle_delay(&self) -> i64 {
+    /// The `$1` that lets the motors go after a move, as the board had it.
+    pub fn idle_delay(&self) -> i64 {
         match self.profile().original_idle_delay {
             Some(original) if original < 255 => original,
             _ => USUAL_IDLE_DELAY,
@@ -673,8 +719,11 @@ impl Guard {
         self.run(&[format!("$1={value}"), "$$".to_owned()])
     }
 
-    /// "released" after each move, "held" until disconnecting, or "always" on.
+    /// "released" after each move, "held" until disconnecting, "always" on, or "asleep".
     pub fn motors(&self) -> &'static str {
+        if self.asleep() {
+            return "asleep";
+        }
         if self.c.info().settings.get(&1).copied().unwrap_or(ALWAYS_ON) < ALWAYS_ON {
             return "released";
         }

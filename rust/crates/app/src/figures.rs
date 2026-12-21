@@ -310,7 +310,7 @@ impl Dialog {
                 quiet(lang.own("Рисовать отдельно", "Draw it on its own").to_owned(), Msg::Alone),
                 Space::new().width(Fill),
                 quiet(lang.t("tableCancel"), Msg::Cancel),
-                button(text(lang.t("tableSave")).size(13)).padding([7, 18]).on_press(Msg::Save),
+                button(text(lang.t("tableSave")).size(13)).padding([7, 18]).style(look::main).on_press(Msg::Save),
             ]
             .spacing(8)
             .align_y(Center),

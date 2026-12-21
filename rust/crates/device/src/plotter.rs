@@ -4,6 +4,7 @@
 //! A sheet that ends early is kept (`unfinished.rs`) and can be gone on with; a buffering bridge is told before a job
 //! what lifts the pen should the window vanish (`Guard`, `;vecscribe:safe=`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -15,8 +16,10 @@ use vecscribe_machine::geometry::{Order, Point, Stroke, travel_envelope};
 use vecscribe_machine::plotting::{make_program, program_to_sheet, rest_of_sheet};
 use vecscribe_machine::profile::{Direction, MachineProfile, PenMechanism, ProfileStore};
 
+use crate::awake::KeepAwake;
 use crate::grbl::{Grbl, Info, Status};
 use crate::guard::{Guard, GuardError};
+use crate::guardian::Guardian;
 use crate::job::{Job, JobPart, JobSpec, JobStatus};
 use crate::ports::{PortInfo, listed};
 use crate::transport::is_simulator;
@@ -49,6 +52,25 @@ impl From<GuardError> for PlotterError {
         };
         Self { message: e.to_string(), code }
     }
+}
+
+/// The motors are not held longer than this with nobody at the plotter, whatever was chosen. A paused sheet gets all of
+/// it: without the motors it loses its place.
+pub const LONGEST_REST: Duration = Duration::from_secs(90 * 60);
+
+/// The plotter falls asleep after so long, unless told otherwise.
+pub const USUAL_REST: Duration = Duration::from_secs(15 * 60);
+
+/// After a refusal it is told to sleep again so much later.
+const TRY_AGAIN: Duration = Duration::from_secs(60);
+
+/// When the motors are let go by themselves.
+struct Rest {
+    after: Duration,
+    /// Used last, by hand or by a job.
+    used: Instant,
+    /// It refused: not before then.
+    not_before: Option<Instant>,
 }
 
 fn busy() -> PlotterError {
@@ -141,7 +163,7 @@ pub struct PlotterStatus {
     pub stopped: bool,
     /// The simulated plotter.
     pub simulated: bool,
-    /// "released", "held" or "always".
+    /// "released", "held", "always" or "asleep".
     pub motors: &'static str,
     /// Of its firmware.
     pub version: String,
@@ -157,8 +179,18 @@ struct Device {
     controller: Option<Grbl>,
     guard: Option<Guard>,
     port: String,
+    baudrate: u32,
     motors_left: bool,
     closing: bool,
+}
+
+/// Who lets the motors go should this program vanish.
+#[derive(Default)]
+struct Post {
+    /// The program that can; without one nobody stands there.
+    program: Option<PathBuf>,
+    /// At which port.
+    at: Option<(Guardian, String)>,
 }
 
 /// Copies of what the device has, for the window: it never waits for a command that waits for the machine.
@@ -181,6 +213,8 @@ pub struct Plotter {
     plan: Mutex<Option<SheetPlan>>,
     unfinished: Arc<Unfinished>,
     jobs: AtomicU64,
+    rest: Mutex<Rest>,
+    post: Mutex<Post>,
 }
 
 /// The controller and its guard of a plotter that answers.
@@ -210,12 +244,128 @@ impl Plotter {
         Self {
             unfinished: Arc::new(Unfinished::new(&folder)),
             profiles,
-            device: Mutex::new(Device { controller: None, guard: None, port: String::new(), motors_left: false, closing: false }),
+            device: Mutex::new(Device {
+                controller: None,
+                guard: None,
+                port: String::new(),
+                baudrate: 0,
+                motors_left: false,
+                closing: false,
+            }),
+            post: Mutex::default(),
             seen: Mutex::default(),
             job: Mutex::new(None),
             plan: Mutex::new(None),
             jobs: AtomicU64::new(0),
+            rest: Mutex::new(Rest { after: USUAL_REST, used: Instant::now(), not_before: None }),
         }
+    }
+
+    /// While the motors are held, `program` waits beside this one to let them go should it vanish (see
+    /// [`crate::guardian`]).
+    pub fn leave_guard_to(&self, program: PathBuf) {
+        self.post.lock().program = Some(program);
+    }
+
+    /// Posts the guardian when the motors are held, and dismisses it when they are not.
+    fn keep_post(&self, device: &Device) {
+        let mut post = self.post.lock();
+        let held = device.guard.as_ref().filter(|g| g.holding() && !is_simulator(&device.port));
+        // those that could not be let go are still tried at the end of the program
+        let needed = held.is_some() || device.motors_left;
+        if post.at.as_ref().is_some_and(|(_, port)| !needed || *port != device.port)
+            && let Some((guardian, _)) = post.at.take()
+        {
+            guardian.dismiss();
+        }
+        if let (Some(g), None, Some(program)) = (held, &post.at, &post.program) {
+            let guardian = Guardian::begin(program, &device.port, device.baudrate, g.idle_delay());
+            post.at = guardian.map(|g| (g, device.port.clone()));
+        }
+    }
+
+    /// The motors are let go when the plotter is not used for so long: from a minute to [`LONGEST_REST`].
+    pub fn sleep_after(&self, limit: Duration) {
+        self.rest.lock().after = limit.clamp(Duration::from_secs(60), LONGEST_REST);
+    }
+
+    /// Somebody is here: the time till the sleep begins anew.
+    pub fn touch(&self) {
+        self.used_at(Instant::now());
+    }
+
+    fn used_at(&self, now: Instant) {
+        let mut rest = self.rest.lock();
+        (rest.used, rest.not_before) = (now, None);
+    }
+
+    /// Puts the plotter to sleep when its time has come, from a thread of its own that ends with this plotter. Until
+    /// then the computer does not fall asleep by itself: the board would go on holding the motors, with nobody left to
+    /// tell it.
+    pub fn watch_idle(self: &Arc<Self>) {
+        let me = Arc::downgrade(self);
+        let _ = std::thread::Builder::new().name("plotter-idle".to_owned()).spawn(move || {
+            let mut awake: Option<KeepAwake> = None;
+            while let Some(plotter) = me.upgrade() {
+                plotter.sleep_if_idle(Instant::now());
+                match (plotter.motors_wait(), awake.is_some()) {
+                    (true, false) => awake = Some(KeepAwake::begin()),
+                    (false, true) => awake = None,
+                    _ => {}
+                }
+                drop(plotter);
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+    }
+
+    /// Whether a real plotter holds its motors with no job that keeps the computer awake itself.
+    fn motors_wait(&self) -> bool {
+        if self.drawing() {
+            return false;
+        }
+        let seen = self.seen.lock();
+        !is_simulator(&seen.port)
+            && seen.controller.as_ref().is_some_and(Grbl::connected)
+            && seen.guard.as_ref().is_some_and(|g| matches!(g.motors(), "held" | "always"))
+    }
+
+    /// Whether the plotter was put to sleep now. A paused sheet is ended first, without a move, and can be gone on with
+    /// later.
+    fn sleep_if_idle(&self, now: Instant) -> bool {
+        let job = self.job.lock().clone().filter(|j| j.running());
+        if job.as_ref().is_some_and(|j| !j.waiting()) {
+            self.used_at(now);
+            return false;
+        }
+        let due = || {
+            let rest = self.rest.lock();
+            let limit = if job.is_some() { LONGEST_REST } else { rest.after };
+            now.saturating_duration_since(rest.used) >= limit && rest.not_before.is_none_or(|t| now >= t)
+        };
+        if !due() {
+            return false;
+        }
+        // what holds the lock uses the plotter
+        let Some(mut device) = self.device.try_lock() else { return false };
+        let connected = device.controller.as_ref().is_some_and(Grbl::connected);
+        let Some(g) = device.guard.as_mut().filter(|_| connected) else { return false };
+        // it may have been used, or a sheet begun or gone on with, while this waited
+        let changed =
+            self.job.lock().as_ref().is_some_and(|j| j.running()) != job.is_some() || job.as_ref().is_some_and(|j| !j.waiting());
+        if matches!(g.motors(), "released" | "asleep") || changed || !due() {
+            return false;
+        }
+        if let Some(job) = job {
+            job.stop();
+            job.join(Duration::from_secs(5));
+        }
+        let asleep = g.sleep().is_ok();
+        self.keep_post(&device);
+        if !asleep {
+            self.rest.lock().not_before = Some(now + TRY_AGAIN);
+        }
+        asleep
     }
 
     /// The profile as it is now.
@@ -323,6 +473,8 @@ impl Plotter {
         controller.connect(port, baudrate).map_err(|e| PlotterError { message: e.message, code: e.code.map(str::to_owned) })?;
         let mut guard = Guard::new(controller.clone(), Arc::clone(&self.profiles), is_simulator(port));
         device.port = port.to_owned();
+        device.baudrate = baudrate;
+        device.motors_left = false;
         if hold {
             guard.hold_motors()?;
         }
@@ -331,6 +483,7 @@ impl Plotter {
         }
         device.controller = Some(controller);
         device.guard = Some(guard);
+        self.touch();
         self.publish(&device);
         Ok(())
     }
@@ -352,6 +505,7 @@ impl Plotter {
 
     /// What the window sees changes with the device.
     fn publish(&self, device: &Device) {
+        self.keep_post(device);
         *self.seen.lock() = Seen {
             controller: device.controller.clone(),
             guard: device.guard.clone(),
@@ -382,7 +536,11 @@ impl Plotter {
         }
         let connected = device.controller.as_ref().is_some_and(Grbl::connected);
         let g = device.guard.as_mut().filter(|_| connected).ok_or_else(no_device)?;
-        match command {
+        self.touch();
+        if command != Command::Unlock {
+            g.wake()?;
+        }
+        let done = match command {
             Command::Jog { dx, dy, dz } => g.jog(dx, dy, dz),
             Command::JogPage { direction, distance } => g.jog_page(direction, distance),
             Command::AxisTest { dx, dy } => g.axis_test(dx, dy),
@@ -398,8 +556,10 @@ impl Plotter {
             Command::KeepMotorsOn => g.keep_motors_on(),
             Command::FreeMotors => g.free_motors(),
             Command::RestoreG54 => g.restore_g54(),
-        }?;
-        Ok(())
+        };
+        self.touch();
+        self.keep_post(&device);
+        Ok(done?)
     }
 
     /// Works in any state, also in the middle of a job, and waits for nobody.
@@ -738,6 +898,101 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(p.status().job.state, "done");
+        p.disconnect().expect("disconnected");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A plotter whose motors are held between moves, with its zero set.
+    fn held(port: &str) -> (Plotter, std::path::PathBuf) {
+        let (p, home) = plotter();
+        p.connect(port, 115_200, true).expect("connected");
+        p.command(Command::KeepMotorsOn).expect("held");
+        p.command(Command::Zero).expect("zero");
+        assert_eq!(p.status().motors, "held");
+        (p, home)
+    }
+
+    fn minutes(n: u64) -> Instant {
+        Instant::now() + Duration::from_secs(n * 60)
+    }
+
+    fn origin(p: &Plotter) -> bool {
+        p.status().readiness.iter().any(|(what, done)| *what == "origin" && *done)
+    }
+
+    fn until(what: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !what() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(what());
+    }
+
+    #[test]
+    fn a_plotter_nobody_uses_lets_its_motors_go_and_the_next_command_wakes_it() {
+        let (p, home) = held("mock");
+        assert!(!p.sleep_if_idle(minutes(14)));
+        assert!(origin(&p));
+        assert!(p.sleep_if_idle(minutes(16)));
+        let s = p.status();
+        assert!(s.connected && s.motors == "asleep" && !s.motors_left_on);
+        assert!(!origin(&p), "the carriage may have been moved by hand");
+        assert!(!p.sleep_if_idle(minutes(40)), "it sleeps already");
+        assert_eq!(p.info().and_then(|i| i.settings.get(&1).copied()), Some(25.0));
+
+        p.command(Command::Jog { dx: 1.0, dy: 0.0, dz: 0.0 }).expect("it wakes");
+        assert_eq!(p.status().motors, "held");
+        assert!(!p.sleep_if_idle(minutes(14)), "its time begins anew");
+        p.command(Command::Zero).expect("zero");
+        assert!(origin(&p));
+        assert!(p.sleep_if_idle(minutes(16)), "it falls asleep again");
+        p.disconnect().expect("disconnected");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_time_till_the_sleep_is_the_chosen_one_but_never_too_long() {
+        let (p, home) = held("mock");
+        p.sleep_after(Duration::from_secs(5 * 60));
+        assert!(!p.sleep_if_idle(minutes(4)));
+        p.sleep_after(Duration::from_secs(24 * 3600));
+        assert!(!p.sleep_if_idle(minutes(89)));
+        assert!(p.sleep_if_idle(minutes(91)));
+        p.command(Command::FreeMotors).expect("released after every move");
+        assert!(!p.sleep_if_idle(minutes(91)), "nothing is held");
+        p.disconnect().expect("disconnected");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_paused_sheet_waits_longer_and_can_be_gone_on_with_after_the_sleep() {
+        let (p, home) = held("demo");
+        let line = |y: f64| vec![Point::new(10.0, y), Point::new(16.0, y)];
+        let strokes: Vec<Stroke> = (1..40).map(|n| line(f64::from(n) * 3.0)).collect();
+        p.draw_sheet(&strokes, 165.0, 205.0, "1").expect("drawing");
+        until(|| p.status().job.drawn > 0);
+        assert!(!p.sleep_if_idle(minutes(200)), "a sheet being drawn is not left");
+        p.touch();
+        p.pause();
+        until(|| p.status().job.state == "paused");
+        assert!(!p.sleep_if_idle(minutes(89)));
+        assert!(p.sleep_if_idle(minutes(91)));
+        let s = p.status();
+        assert!(!s.job.running() && s.motors == "asleep" && !s.stopped);
+        assert!(s.unfinished.is_some(), "the rest of the sheet is offered");
+        p.disconnect().expect("disconnected");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_stop_while_it_sleeps_can_be_unlocked() {
+        let (p, home) = held("mock");
+        assert!(p.sleep_if_idle(minutes(16)));
+        p.emergency_stop().expect("stopped");
+        assert!(p.command(Command::Jog { dx: 1.0, dy: 0.0, dz: 0.0 }).is_err());
+        p.command(Command::Unlock).expect("unlocked");
+        p.command(Command::Jog { dx: 1.0, dy: 0.0, dz: 0.0 }).expect("it wakes");
+        assert_eq!(p.status().motors, "held");
         p.disconnect().expect("disconnected");
         let _ = std::fs::remove_dir_all(&home);
     }

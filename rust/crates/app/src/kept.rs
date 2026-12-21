@@ -2,6 +2,7 @@
 //! `draft.json`, the choices in `preferences.json`. Values the window does not know yet are kept as they are.
 
 use std::path::Path;
+use vecscribe_device::plotter::{LONGEST_REST, USUAL_REST};
 
 use serde_json::{Map, Value};
 use vecscribe_store::Preferences;
@@ -37,6 +38,16 @@ pub struct Choices {
     pub notify: bool,
     /// GitHub is asked by itself whether a newer version is out, as the page's «checkUpdates».
     pub check_updates: bool,
+    /// The plotter lets its motors go when nobody has used it for so many minutes.
+    pub sleep_minutes: u32,
+}
+
+/// The minutes till the plotter's sleep that may be chosen.
+pub const SLEEP_MINUTES: std::ops::RangeInclusive<u32> = 1..=(LONGEST_REST.as_secs() / 60) as u32;
+
+/// Those minutes as they are typed; none for anything that may not be chosen.
+pub fn sleep_minutes(typed: &str) -> Option<u32> {
+    typed.trim().parse().ok().filter(|n| SLEEP_MINUTES.contains(n))
 }
 
 fn format_named(name: Option<&str>) -> Format {
@@ -80,6 +91,12 @@ pub fn choices(home: &Path) -> Choices {
         notify: kept.get("notify") == Some(&Value::Bool(true)),
         // as the page: on unless it was turned off
         check_updates: kept.get("checkUpdates") != Some(&Value::Bool(false)),
+        sleep_minutes: kept
+            .get("sleepMinutes")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| SLEEP_MINUTES.contains(n))
+            .unwrap_or((USUAL_REST.as_secs() / 60) as u32),
     }
 }
 
@@ -163,12 +180,33 @@ pub fn keep_choices(home: &Path, c: &Choices) -> Result<(), String> {
     patch.insert("units".to_owned(), c.units.code().into());
     patch.insert("notify".to_owned(), c.notify.into());
     patch.insert("checkUpdates".to_owned(), c.check_updates.into());
+    patch.insert("sleepMinutes".to_owned(), c.sleep_minutes.into());
     Preferences::new(home).update(patch).map(drop).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_plotter_sleeps_after_a_quarter_of_an_hour_unless_up_to_ninety_minutes_were_chosen() {
+        let home = std::env::temp_dir().join(format!("vecscribe-kept-sleep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let mut c = choices(&home);
+        assert_eq!(c.sleep_minutes, 15);
+        c.sleep_minutes = 90;
+        keep_choices(&home, &c).expect("kept");
+        assert_eq!(choices(&home).sleep_minutes, 90);
+        for wrong in [serde_json::json!(0), serde_json::json!(91), serde_json::json!("never"), serde_json::json!(-5)] {
+            let mut patch = Map::new();
+            patch.insert("sleepMinutes".to_owned(), wrong);
+            Preferences::new(&home).update(patch).expect("written");
+            assert_eq!(choices(&home).sleep_minutes, 15);
+        }
+        assert_eq!((sleep_minutes(" 45 "), sleep_minutes("1"), sleep_minutes("90")), (Some(45), Some(1), Some(90)));
+        assert!(["", "0", "91", "1.5", "-3", "ten"].iter().all(|t| sleep_minutes(t).is_none()));
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn what_is_kept_comes_back_and_the_rest_stays() {

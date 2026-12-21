@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use smol::stream::StreamExt as _;
+use vecscribe_device::guardian;
 use vecscribe_device::plotter::{Command, Plotter};
 use vecscribe_drawings::{DrawingOptions, Lettering, is_drawing};
 use vecscribe_fonts::{FontLibrary, FontOrigin, TECHNICAL_FONT};
@@ -133,6 +134,9 @@ fn plain(e: impl Display) -> Failure {
 /// Runs a command; the arguments are those after the program's name. Tells the exit code.
 #[must_use]
 pub fn run(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == guardian::ROLE) {
+        return guardian::stand_by(&args[1..]);
+    }
     let home = home();
     vecscribe_pdfium::keep_in(home.join("lib"));
     run_at(&home, args)
@@ -512,6 +516,11 @@ fn confirm(question: &str, interrupts: &Interrupts) -> Result<(), Failure> {
 fn draw(home: &Path, port: Option<&str>, sheets: &[(usize, &Vec<Stroke>)], size: (f64, f64)) -> Result<i32, Failure> {
     let interrupts = Interrupts::watch();
     let plotter = Plotter::new(Arc::new(ProfileStore::new(home.join("profile.json"))));
+    if !cfg!(test)
+        && let Ok(me) = std::env::current_exe()
+    {
+        plotter.leave_guard_to(me);
+    }
     connect(&plotter, port, true)?;
     let drawn = (|| {
         confirm("Is the carriage parked at the sheet corner with the pen UP?", &interrupts)?;

@@ -13,6 +13,8 @@ mod kept;
 mod legal;
 mod look;
 mod marks;
+#[cfg(target_os = "macos")]
+mod menu;
 mod notebook;
 mod notice;
 mod opened;
@@ -38,6 +40,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use app::{App, Start};
+use vecscribe_device::guardian::ROLE;
 use vecscribe_machine::profile::home_dir;
 
 /// `vecscribe [FILE]`: a document, a photo, a drawing or a text to open; `--picture FILE.png` takes a picture of the window a
@@ -96,7 +99,10 @@ fn main() -> iced::Result {
     // `vecscribe write|query|profile|fonts|licenses ...` is the command line, as with the Python program; on Windows the
     // window's program has no console, and `vecscribe-cli` is the one to use there
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| ["write", "query", "profile", "fonts", "licenses", "-h", "--help"].contains(&a.as_str())) {
+    if args
+        .first()
+        .is_some_and(|a| ["write", "query", "profile", "fonts", "licenses", "-h", "--help", ROLE].contains(&a.as_str()))
+    {
         std::process::exit(vecscribe_cli::run(&args));
     }
     #[cfg(windows)]

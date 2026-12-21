@@ -1,8 +1,8 @@
 //! The calibration dialog of the page (`dialog#dialog` and its handlers in `web/app.js`): the pen heights by hand,
 //! the axes and the area, the speeds.
 
-use iced::widget::{Space, button, column, container, pick_list, row, rule, scrollable, text, text_input};
-use iced::{Center, Color, Element, Fill, Theme, color};
+use iced::widget::{Space, button, column, container, pick_list, row, rule, text, text_input};
+use iced::{Center, Color, Element, Fill, Theme};
 use serde_json::{Value, json};
 use vecscribe_device::plotter::{Command, Plotter, PlotterError, PlotterStatus};
 use vecscribe_machine::profile::{Corner, Direction, MachineProfile, PenMechanism};
@@ -365,8 +365,6 @@ fn save(patch: Value) -> Step {
     }))
 }
 
-const AMBER: Color = color!(0x875400);
-
 /// What the dialog is drawn from besides itself.
 pub struct Seen<'a> {
     pub lang: Lang,
@@ -428,10 +426,13 @@ impl Calibration {
         let height_label = |k: &str| if on_z { format!("{}, {}", t(k), units.name(lang)) } else { t(k) };
         if seen.status.motors == "released" && on_z {
             pen.push(note(
-                column![text(t("motorsHint")).size(13).color(AMBER), quiet(t("keepMotors"), free.then_some(Msg::KeepMotors))]
-                    .spacing(8)
-                    .into(),
-                AMBER,
+                column![
+                    text(t("motorsHint")).size(13).color(seen.look.warn()),
+                    quiet(t("keepMotors"), free.then_some(Msg::KeepMotors))
+                ]
+                .spacing(8)
+                .into(),
+                seen.look.warn(),
             ));
         }
         if seen.status.motors == "held" && on_z {
@@ -548,7 +549,7 @@ impl Calibration {
         ]
         .spacing(18)
         .padding([0, 12]);
-        container(column![head, scrollable(sections).height(iced::Shrink)].spacing(16))
+        container(column![head, look::scrolled(sections, seen.look).height(iced::Shrink)].spacing(16))
             .padding(22)
             .max_width(640)
             .max_height(780)
@@ -559,17 +560,7 @@ impl Calibration {
 
 /// The big red button.
 fn stop_button<'a>(lang: Lang) -> Element<'a, Msg> {
-    button(text(lang.t("stop")).size(14))
-        .padding([8, 16])
-        .style(|theme: &Theme, status| {
-            let mut style = look::main(theme, status);
-            style.background = Some(color!(0xc0271f).into());
-            style.text_color = color!(0xffffff);
-            style.border = iced::Border::default().rounded(8.0);
-            style
-        })
-        .on_press(Msg::Stop)
-        .into()
+    button(text(lang.t("stop")).size(14)).padding([8, 16]).style(look::stop).on_press(Msg::Stop).into()
 }
 
 fn note(inner: Element<'_, Msg>, colour: Color) -> Element<'_, Msg> {

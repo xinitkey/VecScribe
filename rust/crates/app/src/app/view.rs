@@ -10,6 +10,10 @@ use vecscribe_machine::profile::Corner;
 const SIDE: f32 = 17.0;
 const LEFT: f32 = 360.0 - 2.0 * SIDE;
 const RIGHT: f32 = 306.0;
+/// What the panels at the left and at the right take of the window, with the room around them.
+const PANELS: (f32, f32) = (LEFT + 2.0 * SIDE, RIGHT + 2.0 * SIDE);
+/// The card of the tour is no narrower.
+const CARD: f32 = 300.0;
 /// The words on buttons and in fields, and the room around them.
 const BUTTON: f32 = 13.5;
 const PAD: [u16; 2] = [8, 12];
@@ -59,13 +63,20 @@ impl<'a> From<Side<'a>> for Element<'a, Message> {
 
 impl App {
     pub fn view(&self) -> Element<'_, Message> {
-        let mut sheet: Element<'_, Message> = Element::from(canvas(&self.sheet).width(Fill).height(Fill)).map(Message::Chose);
-        if self.sheet.is_empty() && self.file.is_none() && self.laid.is_some() {
-            // on the sheet itself, as on the page
+        let sheet: Element<'_, Message> = Element::from(canvas(&self.sheet).width(Fill).height(Fill)).map(Message::Chose);
+        let empty = self.sheet.is_empty() && self.file.is_none() && self.laid.is_some();
+        // on the sheet itself, as on the page
+        let words = empty.then(|| {
             let words = text(self.lang.t("empty")).size(14).color(iced::color!(0x5c6a75)).center();
-            sheet = stack![sheet, container(words).center(Fill).padding(60)].into();
-        }
-        let sheet = tour::ring(self.tour.as_ref(), Target::Sheet, sheet);
+            container(words).center(Fill).padding(60)
+        });
+        // a message lies on the sheet, where it hides no button; over a dialog it lies on the window
+        let on_sheet = (!self.asks()).then(|| self.message()).flatten().map(|m| {
+            let m = container(m).center_x(Fill).padding(16);
+            // the card of the tour is at the bottom
+            if self.tour.is_some() { m.align_top(Fill).padding(iced::Padding::new(16.0).top(40.0)) } else { m.align_bottom(Fill) }
+        });
+        let sheet = tour::ring(self.tour.as_ref(), Target::Sheet, stack![sheet, words, on_sheet]);
         let middle = column![sheet, self.foot()];
         let desk = row![self.compose(), middle, self.plotter()].spacing(SIDE).padding([0.0, SIDE]).height(Fill);
         let desk = stack![canvas(sheet::Mat(self.look)).width(Fill).height(Fill), desk];
@@ -73,9 +84,19 @@ impl App {
         let lang = self.lang;
         let mut layers: Vec<Element<'_, Message>> = vec![window.into()];
         if let Some(tour) = &self.tour {
-            let card = tour.view(lang, self.look, &self.seen()).map(Message::Tour);
-            // above the foot of the sheet, its counts and the words that come and go there
-            layers.push(container(card).center_x(Fill).align_bottom(Fill).padding(iced::Padding::new(16.0).bottom(84.0)).into());
+            let now = self.seen();
+            // over the sheet, above its foot, so that it hides no button of the panels; a sheet too narrow for it does not
+            // hold it
+            layers.push(
+                iced::widget::responsive(move |window| {
+                    let card = tour.view(lang, self.look, &now).map(Message::Tour);
+                    let room = window.width - PANELS.0 - PANELS.1 >= CARD;
+                    let (left, right) = if room { PANELS } else { (16.0, 16.0) };
+                    let around = iced::Padding { top: 16.0, right, bottom: 84.0, left };
+                    container(card).center_x(Fill).align_bottom(Fill).padding(around).into()
+                })
+                .into(),
+            );
         }
         if self.welcome && self.question.is_none() {
             layers.push(veil(self.welcome_view()));
@@ -129,7 +150,10 @@ impl App {
                             .padding([9, 18])
                             .style(look::quiet(self.look))
                             .on_press(Message::Answer(false)),
-                        button(text(asking.yes.as_str()).size(14)).padding([9, 18]).on_press(Message::Answer(true)),
+                        button(text(asking.yes.as_str()).size(14))
+                            .padding([9, 18])
+                            .style(look::main)
+                            .on_press(Message::Answer(true)),
                     ]
                     .spacing(10),
                 ]
@@ -175,25 +199,48 @@ impl App {
             let note = container(text(self.lang.t("dropHere")).size(22)).padding(28).style(look::dialog(self.look));
             layers.push(veil(note.into()));
         }
-        if let Some((words, bad, n)) = &self.toast {
-            let colour = if *bad { iced::color!(0xc0271f) } else { iced::color!(0x1d7044) };
-            let mut said = row![text(words.as_str()).size(14).color(iced::color!(0xffffff))].spacing(12).align_y(Center);
-            if let Some((_, id)) = self.toast_undo.as_ref().filter(|(of, _)| of == n) {
-                said = said.push(
-                    button(text(lang.t("noteUndo")).size(13))
-                        .padding([4, 10])
-                        .style(button::secondary)
-                        .on_press(Message::Notes(notebook::Msg::Undo(id.clone()))),
-                );
-            }
-            let toast = container(said).padding([10, 16]).max_width(520).style(move |_| container::Style {
-                background: Some(colour.into()),
-                border: iced::Border::default().rounded(8.0),
-                ..container::Style::default()
-            });
-            layers.push(container(toast).center_x(Fill).align_bottom(Fill).padding(iced::Padding::new(28.0).bottom(62.0)).into());
+        if let Some(message) = self.asks().then(|| self.message()).flatten() {
+            layers.push(container(message).center_x(Fill).align_bottom(Fill).padding(28).into());
         }
         stack(layers).into()
+    }
+
+    /// Whether a dialog lies over the window.
+    fn asks(&self) -> bool {
+        self.welcome
+            || self.settings
+            || self.table.is_some()
+            || self.figure.is_some()
+            || self.samples.is_some()
+            || self.notebook.dialog.is_some()
+            || self.calibration.is_some()
+            || self.wizard.is_some()
+            || self.asking.is_some()
+            || self.report.is_some()
+            || self.question.is_some()
+            || self.paper.is_some()
+            || self.closing.is_some()
+    }
+
+    /// The words that come and go.
+    fn message(&self) -> Option<Element<'_, Message>> {
+        let (words, bad, n) = self.toast.as_ref()?;
+        let colour = if *bad { iced::color!(0xc0271f) } else { iced::color!(0x1d7044) };
+        let mut said = row![text(words.as_str()).size(14).color(iced::Color::WHITE)].spacing(12).align_y(Center);
+        if let Some((_, id)) = self.toast_undo.as_ref().filter(|(of, _)| of == n) {
+            said = said.push(
+                button(text(self.lang.t("noteUndo")).size(13))
+                    .padding([4, 10])
+                    .style(look::on_colour)
+                    .on_press(Message::Notes(notebook::Msg::Undo(id.clone()))),
+            );
+        }
+        let message = container(said).padding([10, 16]).max_width(520).style(move |_| container::Style {
+            background: Some(colour.into()),
+            border: iced::Border::default().rounded(8.0),
+            ..container::Style::default()
+        });
+        Some(message.into())
     }
 
     /// The settings of the window: how it looks and speaks.
@@ -252,6 +299,7 @@ impl App {
                         (lang.own("Дюймы", "Inches"), Message::SetUnits(Units::Inches), !mm),
                     ),
                 ),
+                self.sleep_view(),
                 self.about_view(),
             ]
             .spacing(20),
@@ -259,6 +307,40 @@ impl App {
         .padding(22)
         .max_width(520)
         .style(look::dialog(self.look))
+        .into()
+    }
+
+    /// When the plotter lets its motors go by itself.
+    fn sleep_view(&self) -> Element<'_, Message> {
+        let (lang, look) = (self.lang, self.look);
+        let kept = self.choices.sleep_minutes.to_string();
+        let typed = self.sleep_typed.as_deref().unwrap_or(&kept);
+        let wrong = kept::sleep_minutes(typed).is_none();
+        let field = text_input("", typed)
+            .on_input(Message::SleepMinutes)
+            .size(14)
+            .padding([7, 10])
+            .width(58)
+            .align_x(Center)
+            .style(look::number(look, wrong));
+        let rule = lang.own("от 1 до 90 минут", "1 to 90 minutes");
+        let how = lang.own(
+            "Если ничего не печатать и не трогать программу, плоттер отпустит моторы. Перед следующей печатью ноль ставится \
+             заново. Лист на паузе ждёт 90 минут, потом его можно дописать.",
+            "With nothing drawn and the program not touched, the plotter lets its motors go. Set the zero again before the \
+             next sheet. A paused sheet waits for 90 minutes and can be finished later.",
+        );
+        column![
+            row![
+                text(lang.own("Сон плоттера через", "The plotter sleeps after")).size(14).width(Fill),
+                field,
+                text(rule).size(13).color(if wrong { look.bad() } else { look.soft() }),
+            ]
+            .spacing(10)
+            .align_y(Center),
+            text(how).size(12).color(look.soft()),
+        ]
+        .spacing(8)
         .into()
     }
 
@@ -846,7 +928,7 @@ impl App {
             .padding(iced::Padding::new(0.0).top(10).bottom(14));
         if !notes.is_empty() {
             let notes = column(notes).spacing(6).align_x(Center).width(Fill);
-            all = all.push(container(scrollable(notes)).max_height(150));
+            all = all.push(container(look::scrolled(notes, self.look)).max_height(150));
         }
         all.into()
     }
@@ -913,6 +995,13 @@ impl App {
                     container(column![said, unlock].spacing(8)).padding([9, 12]).width(Fill).style(look::note(look.bad())).into(),
                 );
             }
+            if s.motors == "asleep" {
+                let said = lang.own(
+                    "Плоттером давно не пользовались, моторы отпущены. Он проснётся от любой команды. Ноль поставьте заново.",
+                    "Nobody has used the plotter for a while, so its motors are off. Any command wakes it. Set the zero again.",
+                );
+                parts.push(container(text(said).size(13)).padding([9, 12]).width(Fill).style(look::note(look.line())).into());
+            }
             parts.push(self.steps(free));
             parts.extend(self.job(free));
             parts.push(text(lang.t("move")).size(13).font(look::BOLD).color(soft).into());
@@ -951,7 +1040,9 @@ impl App {
         let alarm = s.stopped || s.machine.state == "Alarm";
         let said = if s.connected {
             let state = s.machine.state.as_str();
-            let name = if ["Alarm", "Hold", "Idle", "Jog", "Run"].contains(&state) {
+            let name = if s.motors == "asleep" && !alarm {
+                lang.own("спит", "asleep").to_owned()
+            } else if ["Alarm", "Hold", "Idle", "Jog", "Run"].contains(&state) {
                 lang.t(&format!("m.{state}"))
             } else {
                 state.to_owned()
@@ -960,7 +1051,8 @@ impl App {
                 .machine
                 .wpos
                 .as_ref()
-                .filter(|w| w.len() >= 2)
+                // a carriage without motors may be anywhere
+                .filter(|w| w.len() >= 2 && s.motors != "asleep")
                 .map(|w| format!(" · X{} Y{}", self.choices.units.readout(w[0]), self.choices.units.readout(w[1])))
                 .unwrap_or_default();
             format!("{} · {name}{at}", s.port)

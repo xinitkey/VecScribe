@@ -29,6 +29,12 @@ vecscribe-photos = { path = "../photos" }
 vecscribe-store = { path = "../store" }
 vecscribe-text = { path = "../text" }
 
+# all three are there already for the window itself
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+
 [target.'cfg(windows)'.dependencies]
 vecscribe-graphics = { path = "../graphics" }
 

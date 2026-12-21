@@ -2,8 +2,8 @@
 
 use iced::font::{Font, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, pick_list, scrollable, text_editor, text_input};
-use iced::{Border, Color, Shadow, Theme, Vector, color};
+use iced::widget::{Scrollable, button, container, pick_list, scrollable, text_editor, text_input};
+use iced::{Border, Color, Element, Shadow, Theme, Vector, color};
 
 /// The corners of buttons and fields.
 const ROUND: f32 = 10.0;
@@ -346,6 +346,32 @@ pub fn mark(look: Look, done: bool, next: bool) -> impl Fn(&Theme) -> container:
             border: Border::default().color(colour).width(2.0).rounded(9.0),
             ..container::Style::default()
         }
+    }
+}
+
+/// What scrolls down when it is long, with a thin bar at its side.
+pub fn scrolled<'a, M: 'a>(inner: impl Into<Element<'a, M>>, look: Look) -> Scrollable<'a, M> {
+    let bar = scrollable::Scrollbar::new().width(5).scroller_width(5).margin(4);
+    scrollable(inner).direction(scrollable::Direction::Vertical(bar)).style(scroll(look))
+}
+
+/// A line of a list to choose from; `on` is the one chosen.
+pub fn line(look: Look, on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| button::Style {
+        background: (on || pointed(status)).then(|| look.tint().into()),
+        text_color: theme.palette().text,
+        border: Border::default().rounded(8.0),
+        ..button::Style::default()
+    }
+}
+
+/// A button on the colour of a message.
+pub fn on_colour(_theme: &Theme, status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Color::WHITE.scale_alpha(if pointed(status) { 0.34 } else { 0.2 }).into()),
+        text_color: Color::WHITE,
+        border: Border::default().rounded(8.0),
+        ..button::Style::default()
     }
 }
 
