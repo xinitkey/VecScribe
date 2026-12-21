@@ -5,6 +5,7 @@ and removed again; a computer that has VecScribe installed is left alone. Only t
 """
 
 import ctypes
+import json
 import os
 import subprocess
 import sys
@@ -113,10 +114,29 @@ def look_through(language: str, title: str, button: str, expected: list[str]) ->
         time.sleep(1)
 
 
+def check_settings(stage: str) -> None:
+    """Start the installed program with an existing profile and only the simulated plotter."""
+    picture = work / f"{stage}.png"
+    subprocess.run([INSTALLED, "--calibrate", "demo", "settings", "--picture", picture],
+                   cwd=work, env=environment, check=True, timeout=90)
+    data = picture.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) > 1024, stage
+    assert json.loads(preferences.read_text("utf-8"))["sleepMinutes"] == 45, stage
+    assert mine.read_text("utf-8") == "конспект", stage
+    print(f"{stage}: the window opens, the chosen sleep interval and notes are kept")
+
+
 assert not FOLDER.exists() and told("DisplayName") is None, "VecScribe is installed here: not touched"
-mine = Path.home() / ".vecscribe" / "проба установщика.txt"
-mine.parent.mkdir(exist_ok=True)
-mine.write_text("конспект", "utf-8")
+notes = Path.home() / ".vecscribe"
+notes.mkdir(exist_ok=True)
+with tempfile.NamedTemporaryFile(dir=notes, prefix="проба установщика ", suffix=".txt", delete=False) as note:
+    note.write("конспект".encode("utf-8"))
+    mine = Path(note.name)
+home = work / "home"
+home.mkdir()
+preferences = home / "preferences.json"
+preferences.write_text(json.dumps({"sleepMinutes": 45, "stats": False, "checkUpdates": False}), "utf-8")
+environment = os.environ | {"VECSCRIBE_HOME": str(home), "ICED_BACKEND": "tiny-skia"}
 
 look_through("ru", "Установка", "Далее", ["Установить", "Создать значок на Рабочем столе"])
 look_through("en", "Setup", "Next", ["Install", "Create a desktop shortcut"])
@@ -128,13 +148,15 @@ assert all(link.is_file() for link in LINKS), LINKS
 print("installed:", *sorted(f.name for f in FOLDER.iterdir()))
 version = subprocess.run([INSTALLED, "--version"], capture_output=True, text=True, timeout=60).stdout.split()[-1]
 assert (told("DisplayName"), told("DisplayVersion")) == ("VecScribe", version), (told("DisplayName"), told("DisplayVersion"))
+check_settings("installed")
 
 INSTALLED.write_bytes(b"an older version")
 silent(SETUP)
 assert INSTALLED.read_bytes() == WANTED
 print("installed over an older one")
+check_settings("updated")
 
-running = subprocess.Popen([INSTALLED], env=os.environ | {"VECSCRIBE_HOME": str(work / "home"), "ICED_BACKEND": "tiny-skia"})
+running = subprocess.Popen([INSTALLED], env=environment)
 try:
     time.sleep(5)
     assert running.poll() is None, "the program does not stay open"
