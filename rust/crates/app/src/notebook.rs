@@ -373,25 +373,18 @@ impl Notebook {
     }
 
     /// The name field and its buttons, at the head of the text.
-    pub fn head(&self, lang: Lang, look: Look) -> Element<'_, Msg> {
-        let quiet = |label: String, style: fn(&iced::Theme, button::Status) -> button::Style, msg: Msg| {
-            button(text(label).size(13)).padding([6, 11]).style(style).on_press(msg)
-        };
+    pub fn head(&self, lang: Lang, look: Look, icon: Element<'static, Msg>) -> Element<'_, Msg> {
         let field = text_input(&self.placeholder(lang), &self.field)
             .on_input(Msg::Name)
             .on_submit(Msg::NameNow)
-            .size(13.5)
+            .size(14)
             .padding([8, 10])
             .width(Fill)
             .style(look::input(look));
-        let all = if self.id.is_some() { look::main } else { look::quiet_button(look) };
-        column![
-            row![text(lang.t("note")).size(16).font(look::BOLD), field].spacing(10).align_y(Center),
-            row![quiet(lang.t("noteNew"), look::quiet_button(look), Msg::New), quiet(lang.t("notesTitle"), all, Msg::Open)]
-                .spacing(8),
-        ]
-        .spacing(9)
-        .into()
+        let title = row![icon, text(lang.t("note")).size(17).font(look::BOLD)].spacing(7).align_y(Center);
+        let new = button(text(format!("+ {}", lang.t("noteNew"))).size(13)).padding([6, 7]).style(look::link).on_press(Msg::New);
+        let list = button(text(lang.t("notesTitle")).size(13)).padding([6, 7]).style(look::quiet(look)).on_press(Msg::Open);
+        column![row![container(title).width(Fill), new, list].spacing(3).align_y(Center), field].spacing(10).into()
     }
 
     /// The dialog of all notes, when it is open.

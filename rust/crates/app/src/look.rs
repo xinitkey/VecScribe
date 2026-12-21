@@ -6,7 +6,7 @@ use iced::widget::{Scrollable, button, container, pick_list, scrollable, text_ed
 use iced::{Border, Color, Element, Shadow, Theme, Vector, color};
 
 /// The corners of buttons and fields.
-const ROUND: f32 = 10.0;
+const ROUND: f32 = 8.0;
 /// Headings and what matters.
 pub const BOLD: Font = Font { weight: Weight::Semibold, ..Font::DEFAULT };
 pub const ITALIC: Font = Font { style: iced::font::Style::Italic, ..Font::DEFAULT };
@@ -23,9 +23,9 @@ impl Look {
             Self::Light => (
                 "VecScribe",
                 Palette {
-                    background: color!(0xfbfdfc),
-                    text: color!(0x16211c),
-                    primary: color!(0x1d46c4),
+                    background: color!(0xffffff),
+                    text: color!(0x192740),
+                    primary: color!(0x3257c6),
                     success: color!(0x1d7044),
                     warning: color!(0x875400),
                     danger: color!(0xc0271f),
@@ -34,8 +34,8 @@ impl Look {
             Self::Dark => (
                 "VecScribe, dark",
                 Palette {
-                    background: color!(0x162621),
-                    text: color!(0xe7f0eb),
+                    background: color!(0x1c2636),
+                    text: color!(0xedf2fd),
                     primary: color!(0x93b1ff),
                     success: color!(0x6fce97),
                     warning: color!(0xe6b45c),
@@ -48,16 +48,16 @@ impl Look {
 
     pub fn mat(self) -> Color {
         match self {
-            Self::Light => color!(0xd7e3de),
-            Self::Dark => color!(0x0e1c18),
+            Self::Light => color!(0xe8edf5),
+            Self::Dark => color!(0x121b29),
         }
     }
 
     /// Thin and bold lines of the mat.
     pub fn mat_lines(self) -> (Color, Color) {
         match self {
-            Self::Light => (color!(0x1c5442, 0.11), color!(0x1c5442, 0.2)),
-            Self::Dark => (color!(0x96dcbe, 0.07), color!(0x96dcbe, 0.14)),
+            Self::Light => (color!(0x425d88, 0.055), color!(0x425d88, 0.085)),
+            Self::Dark => (color!(0xa4bbdc, 0.07), color!(0xa4bbdc, 0.14)),
         }
     }
 
@@ -85,29 +85,29 @@ impl Look {
     pub fn field(self) -> Color {
         match self {
             Self::Light => color!(0xffffff),
-            Self::Dark => color!(0x0f1d19),
+            Self::Dark => color!(0x141d2c),
         }
     }
 
     /// Behind what is pointed at or comes next.
     pub fn tint(self) -> Color {
         match self {
-            Self::Light => color!(0xe8eefc),
-            Self::Dark => color!(0x1c2f45),
+            Self::Light => color!(0xedf3ff),
+            Self::Dark => color!(0x243650),
         }
     }
 
     pub fn soft(self) -> Color {
         match self {
-            Self::Light => color!(0x55655d),
-            Self::Dark => color!(0x9db1a7),
+            Self::Light => color!(0x52637c),
+            Self::Dark => color!(0xacbdd4),
         }
     }
 
     pub fn line(self) -> Color {
         match self {
-            Self::Light => color!(0xcddad4),
-            Self::Dark => color!(0x2a3f37),
+            Self::Light => color!(0xd5dfea),
+            Self::Dark => color!(0x35465f),
         }
     }
 }
@@ -240,8 +240,8 @@ pub fn paper_button(_theme: &Theme, status: button::Status) -> button::Style {
         background: Some(
             if matches!(status, button::Status::Hovered | button::Status::Pressed) { color!(0xe3ebf6) } else { PAPER }.into(),
         ),
-        text_color: color!(0x16211c),
-        border: Border::default().color(color!(0xcddad4)).width(1.0).rounded(8.0),
+        text_color: color!(0x192740),
+        border: Border::default().color(color!(0xd5dfea)).width(1.0).rounded(8.0),
         ..button::Style::default()
     }
 }
@@ -304,10 +304,19 @@ pub fn pick(look: Look) -> impl Fn(&Theme, pick_list::Status) -> pick_list::Styl
 }
 
 /// A panel beside the sheet.
+pub fn well(look: Look) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(look.tint().into()),
+        border: Border::default().rounded(10.0),
+        ..container::Style::default()
+    }
+}
+
 pub fn card(look: Look) -> impl Fn(&Theme) -> container::Style {
     move |theme| container::Style {
         background: Some(theme.palette().background.into()),
         border: Border::default().color(look.line()).width(1.0).rounded(14.0),
+        shadow: Shadow { color: color!(0x11213c, 0.08), offset: Vector::new(0.0, 3.0), blur_radius: 12.0 },
         ..container::Style::default()
     }
 }
@@ -343,7 +352,7 @@ pub fn mark(look: Look, done: bool, next: bool) -> impl Fn(&Theme) -> container:
         };
         container::Style {
             background: done.then(|| colour.into()),
-            border: Border::default().color(colour).width(2.0).rounded(9.0),
+            border: Border::default().color(colour).width(2.0).rounded(10.0),
             ..container::Style::default()
         }
     }

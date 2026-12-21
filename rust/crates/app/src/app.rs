@@ -53,6 +53,7 @@ use crate::watch;
 use crate::wizard::{self, Act, Progress, Stage, Trouble, Wizard, js_number};
 use crate::work::{self, Asked, Dropped, Laid, Mm, PdfMode, Refusal, Source};
 
+mod desk;
 mod view;
 
 /// The text is laid out once the hand rests that long.
@@ -224,6 +225,9 @@ pub enum Message {
     SleepMinutes(String),
     /// A key or a button of the mouse in the window: somebody is here.
     Here,
+    Resized(iced::Size),
+    StartWriting,
+    TryDemo,
     CloseAsked(window::Id),
     /// The program was started again, perhaps with a file: this window is the one.
     Asked(crate::single::Request),
@@ -355,6 +359,7 @@ impl Start {
 }
 
 pub struct App {
+    layout: desk::Layout,
     home: PathBuf,
     lang: Lang,
     look: Look,
@@ -519,6 +524,7 @@ impl App {
         let home_for_notes = home.clone();
         let step = choices.units.jog_steps()[1];
         let mut app = Self {
+            layout: desk::Layout::new(iced::Size::new(1280., 840.)),
             home,
             lang: choices.lang,
             look,
@@ -1451,6 +1457,16 @@ impl App {
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Resized(size) => self.layout = desk::Layout::new(size),
+            Message::StartWriting => {
+                use iced::widget::operation::{RelativeOffset, focus, snap_to};
+                return Task::batch([snap_to(TUNING, RelativeOffset::START), focus(EDITOR)]);
+            }
+            Message::TryDemo => {
+                if !self.acting && !self.plotter_status.connected {
+                    return self.tour_extra(tour::Extra::Demo);
+                }
+            }
             Message::Edited(action) => {
                 if let text_editor::Action::Edit(text_editor::Edit::Paste(pasted)) = &action
                     && let Some((table, _)) = self.tools_on().then(|| tabler::pasted_text(pasted)).flatten()
@@ -2297,6 +2313,14 @@ impl App {
         }
     }
 
+    fn ready_to_write(&self) -> bool {
+        let s = &self.plotter_status;
+        s.connected
+            && !s.stopped
+            && !matches!(s.machine.state.as_str(), "Alarm" | "Door" | "Hold")
+            && s.readiness.iter().all(|(_, ready)| *ready)
+    }
+
     /// The port chosen, or the address typed.
     fn port_to_open(&self) -> Option<String> {
         match self.port.as_deref() {
@@ -2567,6 +2591,7 @@ impl App {
             {
                 Some(Message::CloseAsked(id))
             }
+            Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => Some(Message::Resized(size)),
             Event::Window(window::Event::FileHovered(_)) => Some(Message::Hovered),
             Event::Window(window::Event::FilesHoveredLeft) => Some(Message::HoverLeft),
             Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
@@ -3372,6 +3397,24 @@ mod tests {
         let _ = app.update(Message::Chose(Chose::Done));
         assert_eq!((app.part_box(), app.sheet.choosing), (None, false));
         assert_eq!(app.writing().expect("a sheet").label, "sheet 1");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_editor_offers_writing_only_after_setup_and_never_after_a_stop() {
+        let (mut app, home) = laid_out("readiness", "На листе");
+        let plotter = Arc::clone(&app.plotter);
+        assert!(!app.ready_to_write());
+        plotter.connect("mock", 115_200, false).expect("connected");
+        let _ = app.update(Message::PlotterTick);
+        assert!(!app.ready_to_write(), "the zero is missing");
+        plotter.command(Command::Zero).expect("zero");
+        let _ = app.update(Message::PlotterTick);
+        assert!(app.ready_to_write());
+        plotter.emergency_stop().expect("stopped");
+        let _ = app.update(Message::PlotterTick);
+        assert!(!app.ready_to_write());
+        plotter.disconnect().expect("disconnected");
         let _ = std::fs::remove_dir_all(&home);
     }
 
