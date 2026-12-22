@@ -60,6 +60,30 @@ def size(picture: Path) -> tuple[int, int]:
     return struct.unpack(">II", data[16:24])
 
 
+# A failed replacement must keep the previous preview and program together.
+def check_export_pair() -> None:
+    folder = home / "Повторная запись"
+    folder.mkdir()
+    program = folder / "note-1.gcode"
+    preview = folder / "note-1.png"
+    args = ("write", "--text", "Другой лист", "--dry-run", "--out", folder.name)
+    program.write_bytes(b"previous program")
+    preview.mkdir()
+    run(cli, *args, fails=1)
+    assert program.read_bytes() == b"previous program" and preview.is_dir()
+    preview.rmdir()
+    preview.write_bytes(b"previous preview")
+    if sys.platform == "win32":
+        # An open handle permits writing but prevents the last rename on Windows.
+        with program.open("rb") as held:
+            run(cli, *args, fails=1)
+            assert held.read() == b"previous program" and preview.read_bytes() == b"previous preview"
+    run(cli, *args)
+    assert program.read_text("ascii").count("\n") > 20 and min(size(preview)) > 500
+    assert set(folder.iterdir()) == {program, preview}
+    print("export: an unavailable target keeps the old files, a retry replaces both")
+
+
 def pdf() -> bytes:
     page = b"BT /F1 24 Tf 72 700 Td (The current is proportional) Tj ET 72 600 m 300 600 l S"
     objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
@@ -119,6 +143,7 @@ for stem, args in {
     code, picture = (home / "out" / f"{stem}-1.{kind}" for kind in ("gcode", "png"))
     assert code.read_text("ascii").count("\n") > 20 and min(size(picture)) > 500, (stem, said)
     print(f"{stem}: {said.splitlines()[0]}")
+check_export_pair()
 run(cli, "write", "page.pdf", "--trace", "--dry-run", "--out", "traced")
 run(cli, "write", "page.pdf", "--drawing", "thick=true", "--dry-run", "--out", "drawn")
 print("pdf: read, traced and drawn with", *(f.name for f in (home / "kept" / "lib").glob("*pdfium*")))
