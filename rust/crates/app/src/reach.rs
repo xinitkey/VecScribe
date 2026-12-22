@@ -573,31 +573,35 @@ mod tests {
 
     /// A column of widgets laid out without a window, and what they have said.
     struct Trial<'a> {
-        inner: Element<'a, &'static str, Theme, ()>,
+        inner: Element<'a, &'static str>,
+        renderer: iced::Renderer,
         tree: Tree,
         node: layout::Node,
         said: Vec<&'static str>,
     }
 
-    fn stop(does: &'static str, live: bool) -> Element<'static, &'static str, Theme, ()> {
+    fn stop(does: &'static str, live: bool) -> Element<'static, &'static str> {
         let inner = button::Button::new(widget::Space::new()).width(100).height(20).on_press_maybe(live.then_some(does));
         Element::new(Stop { inner: inner.into(), kind: Kind::Pressed, live, does: Some(known(does)) })
     }
 
-    fn column(does: &[(&'static str, bool)]) -> Element<'static, &'static str, Theme, ()> {
+    fn column(does: &[(&'static str, bool)]) -> Element<'static, &'static str> {
         widget::Column::with_children(does.iter().map(|&(d, live)| stop(d, live))).into()
     }
 
     impl<'a> Trial<'a> {
-        fn new(mut inner: Element<'a, &'static str, Theme, ()>) -> Self {
+        fn new(mut inner: Element<'a, &'static str>) -> Self {
             let mut tree = Tree::new(&inner);
             let limits = layout::Limits::new(Size::ZERO, Size::new(400.0, 300.0));
-            let node = inner.as_widget_mut().layout(&mut tree, &(), &limits);
-            Self { inner, tree, node, said: Vec::new() }
+            use iced::advanced::renderer::Headless;
+            let renderer = smol::block_on(iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia")))
+                .expect("tiny-skia");
+            let node = inner.as_widget_mut().layout(&mut tree, &renderer, &limits);
+            Self { inner, renderer, tree, node, said: Vec::new() }
         }
 
         /// The window is built anew, as after every message.
-        fn now(&mut self, inner: Element<'a, &'static str, Theme, ()>) {
+        fn now(&mut self, inner: Element<'a, &'static str>) {
             self.tree.diff(&inner);
             self.inner = inner;
         }
@@ -608,7 +612,7 @@ mod tests {
                 Way::Back => Box::new(focusable::focus_previous()),
             };
             loop {
-                self.inner.as_widget_mut().operate(&mut self.tree, Layout::new(&self.node), &(), &mut ask);
+                self.inner.as_widget_mut().operate(&mut self.tree, Layout::new(&self.node), &self.renderer, &mut ask);
                 match ask.finish() {
                     Outcome::Chain(next) => ask = next,
                     _ => return,
@@ -624,7 +628,7 @@ mod tests {
                 event,
                 Layout::new(&self.node),
                 cursor,
-                &(),
+                &self.renderer,
                 &mut clipboard::Null,
                 &mut shell,
                 &all,
@@ -711,7 +715,7 @@ mod tests {
 
     #[test]
     fn the_editor_gives_the_keyboard_up_to_the_button_after_it() {
-        let content = widget::text_editor::Content::<()>::new();
+        let content = widget::text_editor::Content::new();
         let editor = widget::TextEditor::new(&content).on_action(|_| "typed");
         let mut t = Trial::new(widget::Column::with_children([editor.into(), stop("one", true)]).into());
         t.go(Way::On);
