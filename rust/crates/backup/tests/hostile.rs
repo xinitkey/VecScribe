@@ -4,7 +4,7 @@ mod common;
 
 use std::fs;
 
-use common::{Home, ID, Member, file, file_of, note_text, others, zip};
+use common::{Home, ID, Member, file_of, note_text, others, zip};
 use vecscribe_backup::{BackupError, Calibration, Lang, MAX_FILES, MAX_ONE, Report, Why, look, restore};
 use vecscribe_store::Preferences;
 use vecscribe_store::notes::{NoteStore, Place};
@@ -112,7 +112,7 @@ fn a_link_that_is_here_is_not_written_through() {
     fs::create_dir_all(home.join("pictures")).expect("a folder");
     std::os::unix::fs::symlink(outside.join("target"), home.join("pictures/a.png")).expect("a link");
     std::os::unix::fs::symlink(outside.join("nowhere"), home.join("pictures/b.png")).expect("a link");
-    let file = file(&[ABOUT, ("pictures/a.png", b"new"), ("pictures/b.png", b"new")]);
+    let file = common::file(&[ABOUT, ("pictures/a.png", b"new"), ("pictures/b.png", b"new")]);
     let done = restore(&file.0, &home, Lang::Ru, Calibration::IfMissing).expect("a backup");
     assert_eq!(done.pictures.different, ["a-2.png", "b-2.png"]);
     assert_eq!(fs::read(outside.join("target")).expect("a file"), b"mine");
