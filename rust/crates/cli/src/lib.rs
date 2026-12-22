@@ -8,6 +8,7 @@
 //!
 //! The words and the numbers it prints are those of the Python program, so that scripts written for it go on working.
 
+mod export;
 mod preview;
 
 use std::collections::HashSet;
@@ -361,12 +362,11 @@ fn write(home: &Path, args: &[String]) -> Result<i32, Failure> {
         let saved = in_parallel(programs.len(), |i| {
             let (n, _, program) = &programs[i];
             let (code, picture) = (out.join(format!("{stem}-{n}.gcode")), out.join(format!("{stem}-{n}.png")));
-            std::fs::write(&code, program.gcode()).map_err(|e| Failure::Plain(format!("{}: {e}", code.display())))?;
             // drawn from the program itself, so it shows what would be sent
             let ink = program_to_sheet(program.gcode(), width, height, &profile).map_err(plain)?;
             let strokes: Vec<Stroke> = ink.into_iter().map(|s| s.points).collect();
             let png = render_sheet(&strokes, &note.spec).map_err(Failure::Plain)?;
-            std::fs::write(&picture, png).map_err(|e| Failure::Plain(format!("{}: {e}", picture.display())))?;
+            export::save(&code, program.gcode().as_bytes(), &picture, &png).map_err(plain)?;
             Ok((code, picture))
         });
         for done in saved {

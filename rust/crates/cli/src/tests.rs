@@ -147,3 +147,24 @@ fn moving_a_picture_translates_its_exported_strokes_without_resizing_it() {
         assert!((b.x - a.x - 43.0).abs() < 0.01 && (b.y - a.y - 79.0).abs() < 0.01, "{a:?} -> {b:?}");
     }
 }
+
+#[test]
+fn a_failed_picture_does_not_leave_a_new_program() {
+    let place = Place::new("paired-export");
+    let out = place.out();
+    let code = Path::new(&out).join("note-1.gcode");
+    let picture = Path::new(&out).join("note-1.png");
+    std::fs::create_dir_all(&picture).expect("blocked picture");
+    let export = || place.run(&["write", "--text", "A", "--dry-run", "--out", &out]);
+    assert_eq!(export(), 1);
+    assert!(!code.exists());
+    std::fs::write(&code, "previous program").expect("previous program");
+    assert_eq!(export(), 1);
+    assert_eq!(std::fs::read_to_string(&code).unwrap(), "previous program");
+    std::fs::remove_dir(&picture).expect("unblocked");
+    std::fs::write(&picture, "previous picture").expect("previous picture");
+    assert_eq!(export(), 0);
+    assert!(std::fs::read_to_string(&code).unwrap().contains("G1"));
+    assert!(std::fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+    assert_eq!(std::fs::read_dir(out).unwrap().count(), 2);
+}
