@@ -84,6 +84,21 @@ def check_export_pair() -> None:
     print("export: an unavailable target keeps the old files, a retry replaces both")
 
 
+def check_pdf_export() -> None:
+    # Send nothing to a device. Reopen the exported sheet with the reader in the same package.
+    run(cli, "write", "--text", "# Опыт $x$\nТекст конспекта.", "--pens", "heading=2,formula=3",
+        "--dry-run", "--pdf", "--out", "sheets")
+    program = (home / "sheets" / "note-1.gcode").read_text("ascii")
+    assert [line for line in program.splitlines() if line.startswith("M0")] == ["M0 (pen 2)", "M0 (pen 3)"]
+    saved = Path("sheets") / "note-sheets.pdf"
+    data = (home / saved).read_bytes()
+    assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+    run(cli, "write", str(saved), "--drawing", "scale=0.5", "--dry-run", "--out", "reopened")
+    code = home / "reopened" / "note-sheets-1.gcode"
+    assert code.read_text("ascii").count("\n") > 20 and min(size(code.with_suffix(".png"))) > 500
+    print("pdf: a sheet with three pens was exported and reopened as strokes")
+
+
 def pdf() -> bytes:
     page = b"BT /F1 24 Tf 72 700 Td (The current is proportional) Tj ET 72 600 m 300 600 l S"
     objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
@@ -144,6 +159,7 @@ for stem, args in {
     assert code.read_text("ascii").count("\n") > 20 and min(size(picture)) > 500, (stem, said)
     print(f"{stem}: {said.splitlines()[0]}")
 check_export_pair()
+check_pdf_export()
 run(cli, "write", "page.pdf", "--trace", "--dry-run", "--out", "traced")
 run(cli, "write", "page.pdf", "--drawing", "thick=true", "--dry-run", "--out", "drawn")
 print("pdf: read, traced and drawn with", *(f.name for f in (home / "kept" / "lib").glob("*pdfium*")))
