@@ -1,0 +1,33 @@
+# Looks up the packages of the Rust programs in the list of known vulnerabilities (https://rustsec.org).
+name: packages
+on:
+  push:
+    branches: [main, rust]
+    paths: ["rust/**", ".github/workflows/packages.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/packages.yml"]
+  schedule:
+    - cron: "23 5 * * 1"      # the list grows while the program stays the same
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  VERSION: "0.23.0"
+  SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: cargo-audit
+        run: |
+          name="cargo-audit-x86_64-unknown-linux-musl-v$VERSION"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSION/$name.tgz"
+          echo "$SHA256  audit.tgz" | sha256sum --check
+          tar -xzf audit.tgz --strip-components=1 "$name/cargo-audit"
+      # the exceptions, each with its reason, are in rust/.cargo/audit.toml
+      - working-directory: rust
+        run: '"$RUNNER_TEMP/cargo-audit" audit'

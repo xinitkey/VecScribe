@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -104,14 +105,11 @@ def test_the_file_for_each_system(monkeypatch, system, machine, name):
     assert update.build_name() == name
 
 
-def test_release_files_are_the_ones_the_workflow_packs():
-    path = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "release.yml")
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    for name in ("windows-x64", "macos-arm64", "macos-x64", "linux-x64", "linux-arm64"):
-        assert f"name: {name}," in text
-    assert "out/VecScribe-${{ matrix.name }}.tar.gz" in text
-    assert "out/VecScribe-${{ matrix.name }}.exe" in text
+def test_the_files_of_a_release_are_the_ones_looked_for():
+    path = os.path.join(os.path.dirname(__file__), "..", "rust", "tools", "release.py")
+    files = runpy.run_path(path)["FILES"]       # the release workflow refuses any others
+    for name in ("windows-x64.exe", "macos-arm64.tar.gz", "macos-x64.tar.gz", "linux-x64.tar.gz", "linux-arm64.tar.gz"):
+        assert f"VecScribe-{name}" in files
 
 
 def test_a_release_is_read():

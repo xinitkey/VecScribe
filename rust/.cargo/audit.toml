@@ -1,0 +1,10 @@
+# Known problems of the packages in Cargo.lock that are accepted for now, for `cargo audit` (.github/workflows/packages.yml).
+#
+# Only vulnerabilities stop the check; packages that are unmaintained or withdrawn are listed as a warning. An exception
+# needs a reason and the condition under which it goes, on the line above it:
+#
+#     # only reached with images the program writes itself; to be removed with the next version of iced
+#     "RUSTSEC-0000-0000",
+
+[advisories]
+ignore = []

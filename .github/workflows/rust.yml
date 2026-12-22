@@ -1,9 +1,13 @@
-# Builds and tries the programs of the port to Rust for every system and keeps them with the run; nothing is released.
+# Checks, builds and tries the programs for every system and keeps them with the run. Nothing is released here: release.yml
+# calls this for a tag and goes on with the files.
 name: rust
 on:
   push:
-    branches: [rust]
-    paths: ["rust/**", "golden/**", ".github/workflows/rust.yml"]
+    branches: [main, rust]
+    paths: ["rust/**", "golden/**", "packaging/*.py", "src/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["rust/**", "golden/**", "packaging/*.py", "src/**", ".github/workflows/rust.yml"]
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,7 +30,7 @@ jobs:
           - { os: ubuntu-22.04, name: linux-x64 }
           - { os: ubuntu-22.04-arm, name: linux-arm64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -36,7 +40,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: python -m pip install "pypdfium2==$PYPDFIUM2" ..
+      - run: python -m pip install "pypdfium2==$PYPDFIUM2" .. pyinstaller
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       # libjpeg-turbo is built with cmake; nasm makes it fast on x86
       - if: runner.os == 'Windows'
@@ -73,14 +77,28 @@ jobs:
       - name: Install, update and remove
         if: runner.os == 'Windows'
         run: python tools/try_setup.py out/VecScribe-setup-windows-x64.exe out/VecScribe-windows-x64.exe
+      # the programs people have are the Python ones: 0.3.0 to 0.3.12 fetch these files and put them in their own place
+      - name: Let the Python program replace itself with this one
+        env:
+          ICED_BACKEND: tiny-skia
+        run: |
+          old=target/python
+          pyinstaller --onefile --name VecScribe-old --distpath $old --workpath $old/build --specpath $old \
+            --collect-data vecscribe --collect-submodules uvicorn --collect-all pypdfium2 --collect-all pypdfium2_raw \
+            --collect-data ezdxf --collect-all winrt --exclude-module matplotlib --exclude-module tkinter ../packaging/old_version.py
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python ../packaging/update_check.py out $old/VecScribe-old${{ runner.os == 'Windows' && '.exe' || '' }}
+          if [ "$RUNNER_OS" = macOS ]; then
+            python ../packaging/mac_app.py $old/VecScribe-old $old/VecScribe.app.zip
+            python ../packaging/update_check.py out $old/VecScribe.app
+          fi
       - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-x64-setup
           path: rust/out/VecScribe-setup-windows-x64.exe
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: |

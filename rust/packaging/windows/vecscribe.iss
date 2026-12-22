@@ -1,5 +1,5 @@
 ﻿; The installer for Windows, made by tools/package.py with Inno Setup:
-;   ISCC /DVersion=0.3.12 /DProgramFile=C:\...\VecScribe.exe /OFOLDER vecscribe.iss
+;   ISCC /DVersion=1.0.0 /DProgramFile=C:\...\VecScribe.exe /OFOLDER vecscribe.iss
 ;
 ; It installs for whoever starts it, without the password of an administrator. The plotter's settings and the notes lie in
 ; the folder .vecscribe of the person; neither the installer nor the removal touches it.
