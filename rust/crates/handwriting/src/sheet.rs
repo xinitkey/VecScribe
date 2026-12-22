@@ -13,7 +13,7 @@ pub(crate) const MARK: f64 = 7.0 * MODULE;
 const MARK_EDGE: f64 = 9.0;
 
 /// Cells in a row.
-const COLUMNS: usize = 9;
+pub(crate) const COLUMNS: usize = 9;
 /// Where the cells begin.
 const GRID: (f64, f64) = (12.75, 24.0);
 /// A cell with the strip that shows its letter.
@@ -44,7 +44,17 @@ pub(crate) const MARKS: [(f64, f64); 4] = {
     [(near, near), (right, near), (right, bottom), (near, bottom)]
 };
 
-/// A sheet of the form.
+/// What a sheet is written on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Paper {
+    /// A sheet of an ordinary squared notebook with a frame drawn on it: no printer is needed.
+    #[default]
+    Squared,
+    /// The printed form.
+    Form,
+}
+
+/// Which letters are on a sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Sheet {
     /// Small and capital Russian letters.
@@ -108,8 +118,9 @@ impl Sheet {
         }
     }
 
-    /// The number in the row of squares.
-    pub(crate) fn number(self) -> u8 {
+    /// Its number: in the row of squares of the form, or of filled squares in the corner of a squared sheet.
+    #[must_use]
+    pub fn number(self) -> u8 {
         match self {
             Self::Russian => 1,
             Self::Signs => 2,

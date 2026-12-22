@@ -46,6 +46,7 @@ pub(super) enum Icon {
     Page,
     Play,
     Find,
+    Pen,
 }
 
 impl Icon {
@@ -132,6 +133,18 @@ impl<M> Program<M> for Icon {
                         b.circle(p(10.5, 10.5), 6.5);
                         b.move_to(p(15.5, 15.5));
                         b.line_to(p(20.5, 20.5));
+                    }
+                    Self::Pen => {
+                        b.move_to(p(4., 20.));
+                        b.line_to(p(5.2, 15.2));
+                        b.line_to(p(16.5, 3.9));
+                        b.line_to(p(20.1, 7.5));
+                        b.line_to(p(8.8, 18.8));
+                        b.close();
+                        b.move_to(p(13.6, 6.8));
+                        b.line_to(p(17.2, 10.4));
+                        b.move_to(p(13., 20.));
+                        b.line_to(p(20., 20.));
                     }
                     Self::Page => {
                         b.move_to(p(5., 21.));

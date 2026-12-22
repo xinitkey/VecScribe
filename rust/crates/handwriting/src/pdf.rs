@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use crate::form::{FormPage, Way, form};
+use crate::form::{FormPage, Way, form, sample_page};
 use crate::{Characters, Lang};
 
 /// Points of a PDF per millimetre.
@@ -12,6 +12,12 @@ const POINTS: f64 = 72.0 / 25.4;
 #[must_use]
 pub fn form_pdf(characters: Characters, lang: Lang) -> Vec<u8> {
     written(&form(characters, Way::Printed, lang))
+}
+
+/// What sheets of a squared notebook should look like when they are filled in, a page for each.
+#[must_use]
+pub fn sample_pdf(characters: Characters, lang: Lang) -> Vec<u8> {
+    written(&characters.sheets().iter().map(|&sheet| sample_page(sheet, lang)).collect::<Vec<_>>())
 }
 
 fn written(pages: &[FormPage]) -> Vec<u8> {

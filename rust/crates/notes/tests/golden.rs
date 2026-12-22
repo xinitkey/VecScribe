@@ -96,6 +96,13 @@ fn input(name: &str) -> Option<Vec<u8>> {
     fs::read(golden().join("inputs").join(name)).ok()
 }
 
+/// The hand of an answer. Python has no `natural`: without it both programs write the same.
+fn style_of(q: &Value) -> Map<String, Value> {
+    let mut style = map(&q["style"]);
+    style.insert("natural".to_owned(), 0.into());
+    style
+}
+
 /// The first page of a list like "2" or "2-3", as `parse_page_list` reads it; 1 for none.
 fn first_page(text: &str) -> Result<usize, String> {
     if text.trim().is_empty() {
@@ -123,7 +130,7 @@ fn laid_out(case: &Case, library: &FontLibrary, profile: &MachineProfile) -> Res
         let fonts = library.chain(font)?;
         let technical = library.chain(Some(TECHNICAL_FONT))?;
         let sheet = q["sheet"].as_str().unwrap_or("notebook");
-        let options = NoteOptions::build(sheet, &map(&q["overrides"]), &map(&q["style"]), fonts, profile, technical)?;
+        let options = NoteOptions::build(sheet, &map(&q["overrides"]), &style_of(q), fonts, profile, technical)?;
         let page = first_page(q["pages"].as_str().unwrap_or_default())
             .map_err(|e| NoteError::Drawing(vecscribe_drawings::DrawError::new("DocumentError", Map::new(), e)))?;
         return note_from_drawing(&data, file, &drawing, &options, page);
@@ -131,7 +138,7 @@ fn laid_out(case: &Case, library: &FontLibrary, profile: &MachineProfile) -> Res
     let fonts = library.chain(q["font"].as_str())?;
     let technical = library.chain(Some(TECHNICAL_FONT))?;
     let sheet = q["sheet"].as_str().unwrap_or("notebook");
-    let options = NoteOptions::build(sheet, &map(&q["overrides"]), &map(&q["style"]), fonts, profile, technical)?;
+    let options = NoteOptions::build(sheet, &map(&q["overrides"]), &style_of(q), fonts, profile, technical)?;
     if let Some(file) = q["source"]["file"].as_str().filter(|file| !is_photo(file)) {
         // a document, as `Studio.note_file` lays it out
         let asked = FileOptions {

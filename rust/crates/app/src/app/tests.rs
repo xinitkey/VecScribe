@@ -1107,3 +1107,16 @@ fn what_comes_back_from_a_backup_is_in_the_window_at_once() {
         let _ = std::fs::remove_dir_all(folder);
     }
 }
+
+#[test]
+fn a_line_of_a_graph_that_is_wrong_is_explained_in_the_language_of_the_window() {
+    let values = serde_json::json!({"line": 3, "reason": "unknown", "what": "", "why": "neither a function nor points"});
+    let refusal = Refusal {
+        code: "graph_formula".to_owned(),
+        values: values.as_object().expect("an object").clone(),
+        message: "graph, line 3: neither a function nor points".to_owned(),
+    };
+    let said = explain(Lang::Ru, &refusal);
+    assert!(said.starts_with("График, строка 3: это не функция"), "{said}");
+    assert!(explain(Lang::En, &refusal).starts_with("Graph, line 3: neither a function"));
+}

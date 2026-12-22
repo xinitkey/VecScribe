@@ -5,8 +5,10 @@ use vecscribe_fonts::{FontLibrary, Typeface};
 use vecscribe_geometry::{Point, Stroke, in_parallel};
 use vecscribe_imaging::Grey;
 
+use crate::alike::off;
 use crate::plane::Plane;
 use crate::sheet::{CELL, PAGE, X_HEIGHT};
+use crate::squared::{self, SQUARE};
 use crate::{FormPage, Lang, Sheet, Way, form_page};
 
 /// Numbers by chance, the same every time.
@@ -29,7 +31,7 @@ impl Chance {
 
 /// How the form got onto paper.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Paper {
+pub(crate) enum Print {
     /// In its colours.
     Colour,
     /// By a printer that makes everything black.
@@ -44,24 +46,46 @@ pub(crate) struct Written {
     pub(crate) strokes: Vec<Stroke>,
 }
 
-/// The letters of a sheet in the hand of one of the program's fonts.
+/// A sheet out of a notebook, millimetres, and where a frame is drawn on it: beside the red line.
+pub(crate) const NOTEBOOK: (f64, f64) = (165.0, 205.0);
+const FRAME_AT: (f64, f64) = (2.4 + 4.0 * SQUARE, 1.7 + 3.0 * SQUARE);
+
+/// Where the letters of a sheet belong: the left side of the room of each and the line it stands on.
+pub(crate) fn on_form(sheet: Sheet) -> Vec<(char, f64, f64)> {
+    sheet.cells().iter().map(|c| (c.ch, c.x, c.line())).collect()
+}
+
+/// The same on a sheet of a notebook.
+pub(crate) fn in_squares(sheet: Sheet) -> Vec<(char, f64, f64)> {
+    let place = |(ch, (column, row)): (char, (usize, usize))| {
+        (ch, FRAME_AT.0 + column as f64 * SQUARE, FRAME_AT.1 + (row + 3) as f64 * SQUARE)
+    };
+    squared::places(sheet).map(place).collect()
+}
+
+/// The letters of a form in the hand of one of the program's fonts.
 pub(crate) fn written(sheet: Sheet, font: &str, seed: u64) -> Vec<Written> {
+    written_at(&on_form(sheet), CELL.0, X_HEIGHT, font, seed)
+}
+
+/// Letters each in the middle of a room so wide, small ones so high.
+pub(crate) fn written_at(places: &[(char, f64, f64)], wide: f64, high: f64, font: &str, seed: u64) -> Vec<Written> {
     let library = FontLibrary::new("no such folder");
     let mut face = Typeface::new(library.chain(Some(font)).expect("a font of the program")).expect("it can be measured");
     let mut chance = Chance::new(seed);
     let mut out = Vec::new();
-    for cell in sheet.cells() {
-        let Some(glyph) = face.glyph(cell.ch) else { continue };
-        let size = X_HEIGHT * (1.0 + 0.06 * chance.next());
-        let left = cell.x + (CELL.0 - glyph.width * size) / 2.0 + chance.next();
-        let line = cell.line() + 0.3 * chance.next();
+    for &(ch, x, stands) in places {
+        let Some(glyph) = face.glyph(ch) else { continue };
+        let size = high * (1.0 + 0.06 * chance.next());
+        let left = x + (wide - glyph.width * size) / 2.0 + chance.next();
+        let line = stands + 0.3 * chance.next();
         let (a, b, c, d) = (chance.next(), chance.next(), 3.0 * chance.next(), 3.0 * chance.next());
         let place = |p: &Point| {
             let (x, y) = (left + p.x * size, line + p.y * size);
             Point::new(x + 0.12 * a * (0.8 * y + c).sin(), y + 0.12 * b * (0.7 * x + d).sin())
         };
         let strokes = glyph.strokes.iter().map(|s| s.iter().map(place).collect()).collect();
-        out.push(Written { ch: cell.ch, strokes });
+        out.push(Written { ch, strokes });
     }
     out
 }
@@ -72,15 +96,39 @@ pub(crate) struct Sheeted {
     light: Vec<f32>,
     width: usize,
     px: f64,
+    /// Millimetres.
+    size: (f64, f64),
+}
+
+/// A squared sheet as people make it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Notebook {
+    /// What the lines of the paper give back of the light.
+    pub(crate) lines: f32,
+    /// Squares within the frame.
+    pub(crate) frame: (usize, usize),
+    /// How far a corner of the frame is from where lines cross, millimetres.
+    pub(crate) askew: f64,
+    /// The pen.
+    pub(crate) pen: f64,
+    pub(crate) ink: f32,
+    /// Filled squares.
+    pub(crate) filled: usize,
+}
+
+impl Notebook {
+    pub(crate) fn of(sheet: Sheet) -> Self {
+        Self { lines: 0.8, frame: squared::FRAME, askew: 0.4, pen: 0.55, ink: 0.3, filled: usize::from(sheet.number()) }
+    }
 }
 
 impl Sheeted {
     /// A sheet of the form with nothing written.
-    pub(crate) fn printed(sheet: Sheet, paper: Paper, px: f64) -> Self {
-        let mut out = Self::blank(px);
-        let way = if matches!(paper, Paper::Drawn(_)) { Way::Drawn } else { Way::Printed };
+    pub(crate) fn printed(sheet: Sheet, paper: Print, px: f64) -> Self {
+        let mut out = Self::blank(PAGE, px);
+        let way = if matches!(paper, Print::Drawn(_)) { Way::Drawn } else { Way::Printed };
         let page: FormPage = form_page(sheet, way, Lang::Ru);
-        if let Paper::Drawn(pen) = paper {
+        if let Print::Drawn(pen) = paper {
             page.pen_strokes(pen).iter().for_each(|s| out.line(s, pen, 0.2));
             return out;
         }
@@ -93,16 +141,57 @@ impl Sheeted {
         }
         for l in &page.lines {
             let [r, g, b] = l.tone.rgb().map(f64::from);
-            let light = if paper == Paper::AllBlack { 0.1 } else { (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 };
+            let light = if paper == Print::AllBlack { 0.1 } else { (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 };
             out.line(&l.stroke, l.width, light.max(0.1) as f32);
         }
         out
     }
 
     /// Paper with nothing on it.
-    pub(crate) fn blank(px: f64) -> Self {
-        let (width, height) = ((PAGE.0 * px) as usize, (PAGE.1 * px) as usize);
-        Self { light: vec![1.0; width * height], width, px }
+    pub(crate) fn blank(size: (f64, f64), px: f64) -> Self {
+        let (width, height) = ((size.0 * px) as usize, (size.1 * px) as usize);
+        Self { light: vec![1.0; width * height], width, px, size }
+    }
+
+    /// A sheet of a notebook with a frame drawn along a ruler and squares filled with a pen.
+    pub(crate) fn squared(kind: Notebook, seed: u64, px: f64) -> Self {
+        let mut out = Self::blank(NOTEBOOK, px);
+        let mut chance = Chance::new(seed);
+        let (width, height) = NOTEBOOK;
+        let origin = (FRAME_AT.0.rem_euclid(SQUARE), FRAME_AT.1.rem_euclid(SQUARE));
+        for i in 0..33 {
+            let x = origin.0 + f64::from(i) * SQUARE;
+            out.line(&[Point::new(x, 0.0), Point::new(x, height)], 0.2, kind.lines);
+        }
+        for i in 0..41 {
+            let y = origin.1 + f64::from(i) * SQUARE;
+            out.line(&[Point::new(0.0, y), Point::new(width, y)], 0.2, kind.lines);
+        }
+        // the red line
+        let red = FRAME_AT.0 - 4.1;
+        out.line(&[Point::new(red, 0.0), Point::new(red, height)], 0.35, 0.55);
+        let (wide, high) = (kind.frame.0 as f64 * SQUARE, kind.frame.1 as f64 * SQUARE);
+        let corners = [(0.0, 0.0), (wide, 0.0), (wide, high), (0.0, high)];
+        let corners = corners
+            .map(|(x, y)| Point::new(FRAME_AT.0 + x + kind.askew * chance.next(), FRAME_AT.1 + y + kind.askew * chance.next()));
+        for i in 0..4 {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            // a side ends a little early or late
+            let long = vecscribe_geometry::distance(a, b);
+            let on = |p: Point, by: f64| Point::new(p.x + (b.x - a.x) / long * by, p.y + (b.y - a.y) / long * by);
+            out.line(&[on(a, 0.8 * chance.next()), on(b, 0.8 * chance.next())], kind.pen, kind.ink);
+        }
+        for i in 0..kind.filled {
+            let left = FRAME_AT.0 + i as f64 * SQUARE;
+            let hatch: Stroke = (0..14)
+                .map(|n| {
+                    let x = if n % 2 == 0 { left + 0.5 } else { left + 4.5 };
+                    Point::new(x + 0.4 * chance.next(), FRAME_AT.1 + 0.5 + 0.3 * f64::from(n) + 0.1 * chance.next())
+                })
+                .collect();
+            out.line(&hatch, kind.pen, kind.ink);
+        }
+        out
     }
 
     /// Something laid on the sheet, from one corner to the other, millimetres.
@@ -210,7 +299,8 @@ impl Camera {
     pub(crate) fn photo(&self, sheet: &Sheeted) -> Grey {
         let (width, height) = self.size;
         let seen = self.corners.map(|(x, y)| (x * width as f64, y * height as f64));
-        let onto = Plane::through(&seen, &[(0.0, 0.0), (PAGE.0, 0.0), PAGE, (0.0, PAGE.1)]).expect("the corners are apart");
+        let page = sheet.size;
+        let onto = Plane::through(&seen, &[(0.0, 0.0), (page.0, 0.0), page, (0.0, page.1)]).expect("the corners are apart");
         let rows = in_parallel(height, |y| {
             let mut chance = Chance::new(y as u64 * 7919);
             (0..width)
@@ -220,9 +310,9 @@ impl Camera {
                     let pushed = 1.0 + self.lens * (u * u + v * v) / 2.0;
                     let place = ((u * pushed + 1.0) / 2.0 * width as f64, (v * pushed + 1.0) / 2.0 * height as f64);
                     let mut p = onto.at(place);
-                    let bent = (p.1 / PAGE.1 * std::f64::consts::PI).sin();
-                    p = (p.0 + self.curl * bent, p.1 + 0.6 * self.curl * (p.0 / PAGE.0 * 4.0).sin() * bent);
-                    let paper = (0.0..PAGE.0).contains(&p.0) && (0.0..PAGE.1).contains(&p.1);
+                    let bent = (p.1 / page.1 * std::f64::consts::PI).sin();
+                    p = (p.0 + self.curl * bent, p.1 + 0.6 * self.curl * (p.0 / page.0 * 4.0).sin() * bent);
+                    let paper = (0.0..page.0).contains(&p.0) && (0.0..page.1).contains(&p.1);
                     // a table of dark wood
                     let light =
                         if paper { f64::from(sheet.at(p.0, p.1)) } else { 0.32 + 0.05 * (0.9 * p.1 + (0.05 * p.0).sin()).sin() };
@@ -251,48 +341,18 @@ pub(crate) struct Nearness {
     pub(crate) length: f64,
 }
 
-/// The distance that all but `share` of the points along some strokes are within from others.
-fn off(from: &[Stroke], to: &[Stroke], share: f64) -> f64 {
-    let mut far = Vec::new();
-    for s in from {
-        let ends = [s[0], s[0]];
-        for w in if s.len() == 1 { ends.windows(2) } else { s.windows(2) } {
-            let steps = (vecscribe_geometry::distance(w[0], w[1]) / 0.1).ceil().max(1.0) as usize;
-            for i in 0..steps {
-                let k = i as f64 / steps as f64;
-                far.push(nearest(Point::new(w[0].x + (w[1].x - w[0].x) * k, w[0].y + (w[1].y - w[0].y) * k), to));
-            }
-        }
-    }
-    far.sort_by(f64::total_cmp);
-    far.get(((far.len() as f64 * (1.0 - share)) as usize).min(far.len().saturating_sub(1))).copied().unwrap_or(f64::INFINITY)
-}
-
-fn nearest(p: Point, strokes: &[Stroke]) -> f64 {
-    let mut best = f64::INFINITY;
-    for s in strokes {
-        let ends = [s[0], s[0]];
-        for w in if s.len() == 1 { ends.windows(2) } else { s.windows(2) } {
-            let (dx, dy) = (w[1].x - w[0].x, w[1].y - w[0].y);
-            let long = dx * dx + dy * dy;
-            let k = if long > 0.0 { (((p.x - w[0].x) * dx + (p.y - w[0].y) * dy) / long).clamp(0.0, 1.0) } else { 0.0 };
-            best = best.min((p.x - w[0].x - k * dx).hypot(p.y - w[0].y - k * dy));
-        }
-    }
-    best
-}
-
 /// Compares the letters of a sheet with what was written.
 pub(crate) fn compared(read: &crate::SheetRead, truth: &[Written]) -> Nearness {
+    let places = if read.paper == crate::Paper::Form { on_form(read.sheet) } else { in_squares(read.sheet) };
     let mut out = Nearness { written: truth.len(), ..Nearness::default() };
-    for cell in read.sheet.cells() {
-        let Some(letter) = read.letters.iter().find(|l| l.ch == cell.ch && l.state.usable()) else { continue };
-        let Some(truth) = truth.iter().find(|w| w.ch == cell.ch) else { continue };
-        let place = |p: &Point| Point::new(p.x + cell.x, p.y + cell.line());
+    for (ch, x, line) in places {
+        let Some(letter) = read.letters.iter().find(|l| l.ch == ch && l.state.usable()) else { continue };
+        let Some(truth) = truth.iter().find(|w| w.ch == ch) else { continue };
+        let place = |p: &Point| Point::new(p.x + x, p.y + line);
         let strokes: Vec<Stroke> = letter.strokes.iter().map(|s| s.iter().map(place).collect()).collect();
         out.found += 1;
-        out.missed.push((cell.ch, off(&truth.strokes, &strokes, 0.03)));
-        out.added.push((cell.ch, off(&strokes, &truth.strokes, 0.03)));
+        out.missed.push((ch, off(&truth.strokes, &strokes, 0.03)));
+        out.added.push((ch, off(&strokes, &truth.strokes, 0.03)));
         out.points += strokes.iter().map(Vec::len).sum::<usize>();
         out.length += strokes.iter().flat_map(|s| s.windows(2)).map(|w| vecscribe_geometry::distance(w[0], w[1])).sum::<f64>();
     }

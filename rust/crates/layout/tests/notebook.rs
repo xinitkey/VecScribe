@@ -1,7 +1,10 @@
 //! Notes on sheets: what the golden files do not say outright.
 
+use std::sync::Arc;
+
 use serde_json::Map;
-use vecscribe_fonts::{FontLibrary, Typeface};
+use vecscribe_fonts::{FontLibrary, StrokeFont, Typeface};
+use vecscribe_geometry::Point;
 use vecscribe_layout::{
     HandStyle, HandStyleData, LayoutError, MAX_PAGES, NoteResult, Part, PictureStrokes, Problem, Reach, SheetSpec, layout_note,
 };
@@ -22,7 +25,7 @@ fn lay_out(text: &str, style: &HandStyle) -> NoteResult {
     layout_note(&blocks, &sheet(), typeface(), style, None).expect("a note")
 }
 
-fn points(note: &NoteResult) -> impl Iterator<Item = vecscribe_geometry::Point> + '_ {
+fn points(note: &NoteResult) -> impl Iterator<Item = Point> + '_ {
     note.pages.iter().flat_map(|p| p.marks.iter().flatten().flatten().copied())
 }
 
@@ -169,4 +172,32 @@ fn parts_follow_their_strokes_over_the_sheets_and_through_a_shaky_joined_hand() 
     let [_, heading, formula, table, picture] = counted(note);
     assert_eq!((heading, picture), (25 * once[1], 0));
     assert!(formula >= 75 && table >= 150);
+}
+
+/// Letters written in several ways differ in width: each takes the room of its own, or neighbours run into each other.
+#[test]
+fn a_letter_takes_the_room_of_the_way_it_is_written() {
+    let boxed = |w: f64| vec![[(0.0, 0.0), (w, 0.0), (w, -500.0), (0.0, -500.0), (0.0, 0.0)].map(Point::from).to_vec()];
+    let mut font = StrokeFont { name: "two ways".to_owned(), units: 1000, ..StrokeFont::default() };
+    font.glyphs = "аеимнопрстух".chars().map(|ch| (ch.to_string(), boxed(150.0))).collect();
+    for ch in ["н", "о"] {
+        font.more.insert(ch.to_owned(), vec![boxed(900.0)]);
+    }
+    let face = Typeface::new(vec![Arc::new(font)]).expect("a typeface");
+    let blocks = parse_text("ононононон ононононон ононононон", Format::Plain).expect("a text");
+    let style = HandStyle::new(HandStyleData { slant: 0.0, ..HandStyleData::default() }).expect("a style");
+    let note = layout_note(&blocks, &sheet(), face, &style, None).expect("a note");
+    let mut widths = Vec::new();
+    let sides = |stroke: &[Point]| {
+        let xs = stroke.iter().map(|p| p.x);
+        (xs.clone().fold(f64::INFINITY, f64::min), xs.fold(f64::NEG_INFINITY, f64::max), stroke[0].y)
+    };
+    let letters: Vec<_> = note.pages.iter().flat_map(|p| p.marks.iter().flatten()).map(|stroke| sides(stroke)).collect();
+    for pair in letters.windows(2) {
+        let ((left, right, y), (next, _, below)) = (pair[0], pair[1]);
+        widths.push(right - left);
+        assert!((below - y).abs() > 3.0 || next > right - 0.3, "{pair:?}");
+    }
+    let wide = widths.iter().filter(|&&w| w > 3.0).count();
+    assert!((8..=21).contains(&wide), "both ways are written: {wide} of {}", widths.len());
 }

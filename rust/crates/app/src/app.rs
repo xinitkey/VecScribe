@@ -1394,6 +1394,8 @@ fn explain(lang: Lang, r: &Refusal) -> String {
         let why = format!("why.{reason}");
         if lang.t(&why) != why {
             let filled = lang.tf(&why, &values);
+            // the reason comes in English, too, and the first of two values would be taken
+            values.retain(|(key, _)| *key != "why");
             values.push(("why", filled));
         }
     }

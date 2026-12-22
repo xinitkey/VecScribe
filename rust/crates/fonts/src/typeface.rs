@@ -145,8 +145,12 @@ impl Measured {
     }
 
     fn glyph(&self, ch: char) -> Option<GlyphShape> {
+        self.shape(self.font.strokes(ch))
+    }
+
+    fn shape(&self, strokes: &[Stroke]) -> Option<GlyphShape> {
         let scale = |p: &Point| Point::new(p.x / self.unit, (p.y - self.baseline) / self.unit);
-        let strokes: Vec<Stroke> = self.font.strokes(ch).iter().map(|s| s.iter().map(scale).collect()).collect();
+        let strokes: Vec<Stroke> = strokes.iter().map(|s| s.iter().map(scale).collect()).collect();
         GlyphShape::new(strokes.iter())
     }
 }
@@ -193,6 +197,13 @@ impl Typeface {
         }
         self.cache.insert(ch, found.clone());
         found
+    }
+
+    /// Other ways to write the same letter, if the font it is taken from has them.
+    #[must_use]
+    pub fn others(&self, ch: char) -> Vec<GlyphShape> {
+        let Some(font) = self.fonts.iter().find(|f| f.font.has(ch)) else { return Vec::new() };
+        font.font.others(ch).iter().filter_map(|strokes| font.shape(strokes)).collect()
     }
 
     /// The letters asked for that could not be drawn.

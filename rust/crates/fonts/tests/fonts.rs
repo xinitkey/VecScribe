@@ -56,7 +56,7 @@ fn stroke(points: &[(f64, f64)]) -> Stroke {
 
 fn font(glyphs: &[(&str, Vec<Stroke>)]) -> StrokeFont {
     let glyphs = glyphs.iter().map(|(ch, s)| ((*ch).to_owned(), s.clone())).collect();
-    StrokeFont { name: "F".into(), glyphs, units: 500, license: "L".into(), source: "S".into() }
+    StrokeFont { name: "F".into(), glyphs, units: 500, license: "L".into(), source: "S".into(), ..StrokeFont::default() }
 }
 
 #[test]

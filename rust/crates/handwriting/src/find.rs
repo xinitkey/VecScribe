@@ -223,7 +223,7 @@ fn squares(dark: &[f32], width: usize, plane: &Plane) -> Option<[bool; SQUARES]>
 
 /// Whether there is something in a picture, but nothing sharp: from one pixel to the next only a little of all its tones
 /// changes anywhere.
-fn soft_all_over(picture: &Grey) -> bool {
+pub(crate) fn soft_all_over(picture: &Grey) -> bool {
     let tones = f64::from(percentile(picture, 0.99)) - f64::from(percentile(picture, 0.01));
     let mut steps = [0_usize; 256];
     for y in 0..picture.height() {

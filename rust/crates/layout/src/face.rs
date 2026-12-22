@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use vecscribe_fonts::{ByChar, GlyphShape, Typeface};
 
+use crate::alive::Build;
 use crate::hand::Wave;
 
 /// A letter of the font, with what is the same each time it is bent.
@@ -15,9 +16,31 @@ use crate::hand::Wave;
 pub(crate) struct Shape {
     glyph: Arc<GlyphShape>,
     waves: OnceCell<Vec<Wave>>,
+    build: OnceCell<Build>,
+    /// The same letter written in other ways, if the font has them.
+    others: Vec<Rc<Shape>>,
 }
 
 impl Shape {
+    fn new(glyph: Arc<GlyphShape>, others: Vec<Rc<Self>>) -> Self {
+        Self { glyph, waves: OnceCell::new(), build: OnceCell::new(), others }
+    }
+
+    /// How many ways there are to write it.
+    pub(crate) fn ways(&self) -> usize {
+        1 + self.others.len()
+    }
+
+    /// One of them; the first is this one.
+    pub(crate) fn way(self: &Rc<Self>, n: usize) -> &Rc<Self> {
+        n.checked_sub(1).and_then(|n| self.others.get(n)).unwrap_or(self)
+    }
+
+    /// How its strokes hold together.
+    pub(crate) fn build(&self) -> &Build {
+        self.build.get_or_init(|| Build::of(&self.glyph.strokes))
+    }
+
     /// Of every point of its strokes, one after another.
     pub(crate) fn waves(&self) -> &[Wave] {
         let of = |p| Wave::new(p, self.glyph.width);
@@ -48,7 +71,11 @@ impl Face {
     }
 
     pub(crate) fn glyph(&mut self, ch: char) -> Option<Rc<Shape>> {
-        let find = || self.typeface.glyph(ch).map(|glyph| Rc::new(Shape { glyph, waves: OnceCell::new() }));
+        let find = || {
+            let glyph = self.typeface.glyph(ch)?;
+            let others = self.typeface.others(ch).into_iter().map(|other| Rc::new(Shape::new(Arc::new(other), Vec::new())));
+            Some(Rc::new(Shape::new(glyph, others.collect())))
+        };
         self.known.entry(ch).or_insert_with(find).clone()
     }
 

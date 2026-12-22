@@ -3,8 +3,6 @@
 use vecscribe_geometry::in_parallel;
 use vecscribe_imaging::Grey;
 
-use crate::sheet::PAGE;
-
 type Xy = (f64, f64);
 
 /// Solves `n` linear equations given as rows of `n` factors and the right side; none when they do not decide it.
@@ -64,14 +62,16 @@ impl Plane {
 /// Terms of a polynomial of the third degree in two variables.
 const TERMS: usize = 10;
 
-fn terms((x, y): Xy) -> [f64; TERMS] {
-    let (u, v) = (x / PAGE.0 * 2.0 - 1.0, y / PAGE.1 * 2.0 - 1.0);
+fn terms((x, y): Xy, page: Xy) -> [f64; TERMS] {
+    let (u, v) = (x / page.0 * 2.0 - 1.0, y / page.1 * 2.0 - 1.0);
     [1.0, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]
 }
 
 /// How far a place on the sheet is from where it would be if the sheet were flat and the lens true, millimetres.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Bend {
+    /// Millimetres of the straightened sheet across and down.
+    page: Xy,
     x: [f64; TERMS],
     y: [f64; TERMS],
 }
@@ -81,12 +81,17 @@ const DOUBT: f64 = 0.15;
 
 impl Bend {
     /// From how far lines were seen from their places: to the right for upright lines, down for level ones.
-    pub(crate) fn fitted(right: &[(Xy, f64)], down: &[(Xy, f64)]) -> Self {
-        Self { x: smooth(right), y: smooth(down) }
+    pub(crate) fn fitted(page: Xy, right: &[(Xy, f64)], down: &[(Xy, f64)]) -> Self {
+        Self { page, x: smooth(right, page), y: smooth(down, page) }
+    }
+
+    /// A flat sheet of this size.
+    pub(crate) fn none(page: Xy) -> Self {
+        Self { page, x: [0.0; TERMS], y: [0.0; TERMS] }
     }
 
     pub(crate) fn at(&self, p: Xy) -> Xy {
-        let t = terms(p);
+        let t = terms(p, self.page);
         let sum = |k: &[f64; TERMS]| k.iter().zip(&t).map(|(k, t)| k * t).sum::<f64>();
         (sum(&self.x), sum(&self.y))
     }
@@ -94,7 +99,7 @@ impl Bend {
 
 /// The smooth surface nearest to most of the measurements: those far from it count for little. Nought when there are too
 /// few.
-fn smooth(seen: &[(Xy, f64)]) -> [f64; TERMS] {
+fn smooth(seen: &[(Xy, f64)], page: Xy) -> [f64; TERMS] {
     let mut k = [0.0; TERMS];
     if seen.len() < 2 * TERMS {
         return k;
@@ -103,7 +108,7 @@ fn smooth(seen: &[(Xy, f64)]) -> [f64; TERMS] {
     for _ in 0..12 {
         let mut rows = vec![vec![0.0; TERMS + 1]; TERMS];
         for (&(p, value), w) in seen.iter().zip(&weights) {
-            let t = terms(p);
+            let t = terms(p, page);
             for (row, a) in rows.iter_mut().zip(t) {
                 for (cell, b) in row.iter_mut().zip(t.into_iter().chain([value])) {
                     *cell += w * a * b;
@@ -117,7 +122,7 @@ fn smooth(seen: &[(Xy, f64)]) -> [f64; TERMS] {
         let Some(better) = solved(rows).and_then(|k| k.try_into().ok()) else { return k };
         k = better;
         for (&(p, value), w) in seen.iter().zip(&mut weights) {
-            let off = (value - terms(p).iter().zip(&k).map(|(t, k)| t * k).sum::<f64>()) / DOUBT;
+            let off = (value - terms(p, page).iter().zip(&k).map(|(t, k)| t * k).sum::<f64>()) / DOUBT;
             *w = 1.0 / (1.0 + off * off);
         }
     }
@@ -129,7 +134,7 @@ pub(crate) fn flattened(photo: &Grey, plane: &Plane, bend: &Bend, px: f64) -> Gr
     /// The place in the photo is worked out for every so many pixels of a row and shared between them.
     const STEP: usize = 16;
     const ROWS: usize = 64;
-    let (width, height) = ((PAGE.0 * px) as usize, (PAGE.1 * px) as usize);
+    let (width, height) = ((bend.page.0 * px) as usize, (bend.page.1 * px) as usize);
     let place = |x: usize, y: usize| {
         let p = ((x as f64 + 0.5) / px, (y as f64 + 0.5) / px);
         let off = bend.at(p);
@@ -168,6 +173,7 @@ pub(super) fn sample(picture: &Grey, x: f64, y: f64) -> u8 {
 mod tests {
     use super::*;
     use crate::sheet::MARKS;
+    use crate::sheet::PAGE;
 
     #[test]
     fn a_plane_takes_the_marks_to_where_they_were_seen() {
@@ -185,7 +191,7 @@ mod tests {
         let bent = |(x, y): Xy| 1.2 * (y / PAGE.1 * std::f64::consts::PI).sin() + 0.002 * (x - 100.0);
         let places = (0..80).map(|i| (12.0 + f64::from(i % 10) * 20.0, 30.0 + f64::from(i / 10) * 30.0));
         let seen: Vec<(Xy, f64)> = places.enumerate().map(|(i, p)| (p, if i % 9 == 4 { -2.0 } else { bent(p) })).collect();
-        let bend = Bend::fitted(&seen, &[]);
+        let bend = Bend::fitted(PAGE, &seen, &[]);
         for &(p, _) in &seen {
             assert!((bend.at(p).0 - bent(p)).abs() < 0.12, "{p:?}: {} instead of {}", bend.at(p).0, bent(p));
             assert_eq!(bend.at(p).1, 0.0, "too little was seen to say anything");

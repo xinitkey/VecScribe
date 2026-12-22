@@ -59,8 +59,8 @@ macro_rules! say_on {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The settings of the hand; every other `--set` is one of the sheet.
-const STYLE: [&str; 10] =
-    ["x_height", "letter_gap", "word_gap", "slant", "indent", "jitter", "seed", "hyphenate", "variety", "joined"];
+const STYLE: [&str; 11] =
+    ["x_height", "letter_gap", "word_gap", "slant", "indent", "jitter", "seed", "hyphenate", "variety", "joined", "natural"];
 
 /// The licences of the program and of everything in it, as `tools/licences.py` gathers them.
 pub const LICENCES: &str = include_str!("../../../packaging/THIRD-PARTY-LICENSES.txt");

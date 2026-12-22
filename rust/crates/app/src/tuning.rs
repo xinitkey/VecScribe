@@ -59,7 +59,7 @@ const fn field(key: &'static str, label: &'static str, group: Group, kind: Kind,
 const ANY: f64 = 1e9;
 
 /// As the checks of the sheet and of the style; the first line of the grid may be anywhere.
-const FIELDS: [Field; 19] = [
+const FIELDS: [Field; 20] = [
     field("width", "width", Group::Sheet, Kind::Length, 20.0, 600.0),
     field("height", "height", Group::Sheet, Kind::Length, 20.0, 600.0),
     field("line_step", "lineStep", Group::Sheet, Kind::Length, 2.0, 50.0),
@@ -79,7 +79,40 @@ const FIELDS: [Field; 19] = [
     field("seed", "seed", Group::Hand, Kind::Whole, -ANY, ANY),
     field("jitter", "jitter", Group::Hand, Kind::Number, 0.0, 2.0),
     field("variety", "variety", Group::Hand, Kind::Number, 0.0, 2.0),
+    field("natural", "natural", Group::Hand, Kind::Number, 0.0, 2.0),
 ];
+
+/// How freely the program writes: three numbers of the hand under one name, for those who do not want numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Manner {
+    Neat,
+    /// The usual numbers.
+    Lively,
+    Careless,
+}
+
+impl Manner {
+    const ALL: [Self; 3] = [Self::Neat, Self::Lively, Self::Careless];
+
+    fn name(self, lang: Lang) -> &'static str {
+        match self {
+            Self::Neat => lang.own("Аккуратно", "Neat"),
+            Self::Lively => lang.own("Живо", "Natural"),
+            Self::Careless => lang.own("Небрежно", "Careless"),
+        }
+    }
+
+    /// The numbers it stands for.
+    fn numbers(self) -> [(&'static str, f64); 3] {
+        let usual = HandStyleData::default();
+        let (jitter, variety, natural) = match self {
+            Self::Neat => (0.3, 0.5, 0.5),
+            Self::Lively => (usual.jitter, usual.variety, usual.natural),
+            Self::Careless => (0.8, 1.2, 1.8),
+        };
+        [("jitter", jitter), ("variety", variety), ("natural", natural)]
+    }
+}
 
 fn find(key: &str) -> &'static Field {
     FIELDS.iter().find(|f| f.key == key).expect("every field asked for is in the table")
@@ -89,6 +122,7 @@ fn find(key: &str) -> &'static Field {
 pub enum Msg {
     Typed(&'static str, String),
     Flag(&'static str, bool),
+    Manner(Manner),
     Open(Group),
     Reset(Group),
 }
@@ -167,6 +201,7 @@ impl Tuning {
                 "indent" => d.indent,
                 "seed" => d.seed as f64,
                 "jitter" => d.jitter,
+                "natural" => d.natural,
                 _ => d.variety,
             };
             (&choices.style, default)
@@ -217,6 +252,18 @@ impl Tuning {
                 kept.insert(key.to_owned(), on.into());
                 true
             }
+            Msg::Manner(manner) => {
+                let changed = self.manner(choices) != Some(manner);
+                for (key, value) in manner.numbers() {
+                    self.typed.remove(key);
+                    if manner == Manner::Lively {
+                        choices.style.remove(key);
+                    } else {
+                        choices.style.insert(key.to_owned(), plain(value));
+                    }
+                }
+                changed
+            }
             Msg::Reset(group) => {
                 self.forget(group);
                 match group {
@@ -260,7 +307,33 @@ impl Tuning {
         }
     }
 
+    /// The manner the numbers stand for now; none when they have been set by hand.
+    fn manner(&self, choices: &Choices) -> Option<Manner> {
+        let now = |(key, value): (&str, f64)| (self.value(find(key), choices) - value).abs() < 1e-9;
+        Manner::ALL.into_iter().find(|manner| manner.numbers().into_iter().all(now))
+    }
+
+    /// How freely to write, in words.
+    pub fn manners<'a>(&self, choices: &Choices, lang: Lang, look: Look) -> Element<'a, Msg> {
+        let now = self.manner(choices);
+        let one = |manner: Manner| -> Element<'a, Msg> {
+            let name = button(text(manner.name(lang)).size(13.5).width(Fill).center()).padding([8, 4]).width(Fill);
+            let name = name.on_press(Msg::Manner(manner));
+            if now == Some(manner) { name.style(look::main).into() } else { name.style(look::quiet(look)).into() }
+        };
+        column![
+            text(lang.own("Манера письма", "Manner of writing")).size(12).color(look.soft()),
+            row(Manner::ALL.map(one)).spacing(6)
+        ]
+        .spacing(4)
+        .into()
+    }
+
     fn label(lang: Lang, units: Units, f: &Field) -> String {
+        if f.key == "natural" {
+            // the page has no such number, and its words are not written by hand
+            return lang.own("Неровность 0–2", "Unevenness 0–2").to_owned();
+        }
         let words = lang.t(f.label);
         if f.kind == Kind::Length && units == Units::Inches {
             words.replace("мм", units.name(lang)).replace("mm", units.name(lang))
@@ -344,7 +417,8 @@ impl Tuning {
             ],
             Group::Hand => column![
                 row(&["x_height", "letter_gap", "word_gap"]),
-                row(&["slant", "indent", "jitter"]),
+                row(&["slant", "indent"]),
+                row(&["jitter", "natural"]),
                 row(&["variety", "seed"]),
                 tick("joined"),
                 tick("hyphenate"),
@@ -366,6 +440,25 @@ mod tests {
 
     fn choices() -> Choices {
         crate::kept::choices(std::path::Path::new("/nonexistent"))
+    }
+
+    #[test]
+    fn a_manner_of_writing_sets_its_numbers_and_the_usual_one_clears_them() {
+        let (mut t, mut c) = (Tuning::default(), choices());
+        assert_eq!(t.manner(&c), Some(Manner::Lively), "nothing is set yet");
+        t.update(Msg::Typed("slant", "5".to_owned()), &mut c);
+        t.update(Msg::Typed("jitter", "9".to_owned()), &mut c);
+        for manner in [Manner::Careless, Manner::Neat] {
+            assert!(t.update(Msg::Manner(manner), &mut c));
+            assert_eq!(t.manner(&c), Some(manner));
+            assert!(!t.wrong(find("jitter"), Units::Mm), "what was typed gives way");
+            assert!(vecscribe_layout::HandStyle::with(&c.style).is_ok(), "the layout takes it");
+        }
+        assert!(!t.update(Msg::Manner(Manner::Neat), &mut c), "it is this one already");
+        assert!(t.update(Msg::Typed("natural", "1,3".to_owned()), &mut c));
+        assert_eq!(t.manner(&c), None, "numbers of one's own have no name");
+        t.update(Msg::Manner(Manner::Lively), &mut c);
+        assert_eq!(c.style.keys().collect::<Vec<_>>(), ["slant"], "the rest of the hand stays");
     }
 
     #[test]

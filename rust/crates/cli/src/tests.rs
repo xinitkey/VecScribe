@@ -83,6 +83,26 @@ fn a_dry_run_saves_the_program_and_a_picture_of_every_sheet() {
 }
 
 #[test]
+fn a_handwriting_setting_changes_the_strokes_and_a_retry_repeats_them() {
+    let place = Place::new("natural");
+    let out = place.out();
+    let write = |setting: &str| {
+        let args = ["write", "--text", "Мама мыла раму", "--dry-run", "--out", &out, "--set", "seed=45", "--set", setting];
+        assert_eq!(place.run(&args), 0);
+        std::fs::read_to_string(Path::new(&out).join("note-1.gcode"))
+            .expect("the program")
+            .lines()
+            .filter(|line| line.contains('X') && line.contains('Y'))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let lively = write("natural=1");
+    assert!(!lively.is_empty());
+    assert!(lively != write("natural=0"));
+    assert!(lively == write("natural=1"));
+}
+
+#[test]
 fn a_dry_run_with_several_pens_stops_for_each_and_changes_as_few_as_it_can() {
     let place = Place::new("pens");
     let out = place.out();

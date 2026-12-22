@@ -4,11 +4,11 @@
 //!
 //! ```json
 //! {"format": "strokefont", "version": 1, "name": "...", "license": "...", "source": "...", "units": 1000,
-//!  "glyphs": {"a": [[0, 0, 10, -20]]}}
+//!  "glyphs": {"a": [[0, 0, 10, -20]]}, "more": {"a": [[[0, 0, 11, -19]]]}}
 //! ```
 //!
 //! Coordinates are whole numbers of font units, y grows downwards and the baseline is y = 0, so capitals have a negative
-//! y. Spaces have no glyph.
+//! y. Spaces have no glyph. `more` has other ways to write a letter, and may be left out.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +27,8 @@ pub struct StrokeFont {
     pub name: String,
     /// The strokes by the letter they draw.
     pub glyphs: BTreeMap<String, Vec<Stroke>>,
+    /// Other ways to write some of the letters: a hand never writes one twice the same.
+    pub more: BTreeMap<String, Vec<Vec<Stroke>>>,
     /// Units of the letters' size.
     pub units: i64,
     /// Under what terms it may be used.
@@ -48,6 +50,12 @@ impl StrokeFont {
         self.glyphs.get(ch.encode_utf8(&mut [0; 4]) as &str).map_or(&[], Vec::as_slice)
     }
 
+    /// Other ways to write a letter, besides [`strokes`](Self::strokes).
+    #[must_use]
+    pub fn others(&self, ch: char) -> &[Vec<Stroke>] {
+        self.more.get(ch.encode_utf8(&mut [0; 4]) as &str).map_or(&[], Vec::as_slice)
+    }
+
     /// The text of the file; coordinates become whole numbers.
     #[must_use]
     pub fn to_text(&self) -> String {
@@ -55,8 +63,13 @@ impl StrokeFont {
             |s: &Stroke| -> Value { s.iter().flat_map(|p| [p.x, p.y]).map(|v| json!(v.round_ties_even() as i64)).collect() };
         let glyphs: Map<String, Value> =
             self.glyphs.iter().map(|(ch, strokes)| (ch.clone(), strokes.iter().map(flat).collect())).collect();
-        let data = json!({"format": "strokefont", "version": 1, "name": self.name, "license": self.license,
+        let mut data = json!({"format": "strokefont", "version": 1, "name": self.name, "license": self.license,
                           "source": self.source, "units": self.units, "glyphs": glyphs});
+        if !self.more.is_empty() {
+            let ways =
+                |ways: &Vec<Vec<Stroke>>| -> Value { ways.iter().map(|w| w.iter().map(flat).collect::<Value>()).collect() };
+            data["more"] = self.more.iter().map(|(ch, all)| (ch.clone(), ways(all))).collect::<Map<_, _>>().into();
+        }
         format!("{data}\n")
     }
 
@@ -81,11 +94,23 @@ impl StrokeFont {
             .iter()
             .map(|g| read(g).ok_or_else(|| wrong(format!("{:?}: a stroke must hold x, y pairs", g.0))))
             .collect::<Result<_, _>>()?;
+        let more = match data.get("more").and_then(Value::as_object) {
+            Some(more) => more
+                .iter()
+                .map(|(ch, ways)| {
+                    let way = |way: &Value| way.as_array()?.iter().map(points).collect::<Option<Vec<Stroke>>>();
+                    let ways = ways.as_array().and_then(|ways| ways.iter().map(way).collect::<Option<_>>());
+                    Ok((ch.clone(), ways.ok_or_else(|| wrong(format!("{ch:?}: a stroke must hold x, y pairs")))?))
+                })
+                .collect::<Result<_, _>>()?,
+            None => BTreeMap::new(),
+        };
         let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
         let units = field("units")?;
         Ok(Self {
             name: text(field("name")?),
             glyphs,
+            more,
             units: units
                 .as_i64()
                 .or_else(|| units.as_f64().map(|v| v as i64))

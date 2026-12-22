@@ -279,8 +279,8 @@ impl App {
         let dialog = self.own_hand.get_or_insert_with(|| own_hand::Dialog::new(lang, &self.fonts));
         match dialog.update(msg, lang, &self.fonts) {
             Step::Nothing => Task::none(),
-            Step::SaveForm(which) => {
-                Task::perform(smol::unblock(move || own_hand::save_form(&work::downloads(), which, lang)), |saved| {
+            Step::SaveForm(paper, which) => {
+                Task::perform(smol::unblock(move || own_hand::save_form(&work::downloads(), paper, which, lang)), |saved| {
                     Message::Hand(Msg::FormSaved(saved))
                 })
             }
@@ -305,8 +305,9 @@ impl App {
                 self.act(move |p| p.draw_sheet(&page.pen_strokes(own_hand::PEN), page.width, page.height, own_hand::FORM))
             }
             Step::Choose => self.choose(Wanted::Photos),
-            Step::Read(paths) => {
-                Task::perform(smol::unblock(move || own_hand::read_photos(&paths, lang)), |read| Message::Hand(Msg::Read(read)))
+            Step::Read(paths, paper) => {
+                let read = move || own_hand::read_photos(&paths, paper, lang);
+                Task::perform(smol::unblock(read), |read| Message::Hand(Msg::Read(read)))
             }
             Step::Add(font) => {
                 let folder = self.home.join("fonts");

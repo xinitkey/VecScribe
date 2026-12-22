@@ -17,6 +17,7 @@ use vecscribe_text::formula::{Formula, Place};
 use vecscribe_text::model::{Align, Block, Figure, Kind, Picture, Shift, Span, Task};
 use vecscribe_text::{is_alnum, is_alpha, is_space};
 
+use crate::alive::Alive;
 use crate::face::{Face, Shape};
 use crate::formula::{FormulaBox, FormulaStyle, FormulaWriter};
 use crate::hand::{Bend, join};
@@ -353,6 +354,7 @@ pub(crate) struct NotebookLayout<'d> {
     part: Part,
     face: Face,
     random: PythonRandom,
+    alive: Alive,
     tan: f64,
     formulas: FormulaStyle,
     /// How far the last line reaches down more than usual, mm.
@@ -394,6 +396,7 @@ impl<'d> NotebookLayout<'d> {
         };
         let mut layout = Self {
             random: PythonRandom::new(style.seed.unsigned_abs()),
+            alive: Alive::new(style.seed.unsigned_abs(), style.living()),
             sheet,
             style,
             draw_picture: draw,
@@ -560,6 +563,7 @@ impl<'d> NotebookLayout<'d> {
         let ascents = words.iter().flatten().filter(|c| !c.is_space()).map(|c| self.ascent(c));
         let mut ascent = largest(ascents).unwrap_or(0.0);
         ascent *= 1.0 + 0.08 * self.style.jitter + 0.07 * self.style.bending(); // taller, tilted or raised by chance
+        ascent += 0.05 * self.style.living() * self.xh();
         max(0.0, self.sheet.min_top + ascent - self.y)
     }
 
@@ -836,7 +840,7 @@ impl<'d> NotebookLayout<'d> {
                         let k = if width != 0.0 { min(1.0, 1.1 / width) } else { 1.0 };
                         letter.scale *= k;
                         let y = self.y;
-                        self.draw(&letter, x, y);
+                        self.draw(&letter, x, y, 0.0);
                     }
                 }
                 x += pitch;
@@ -931,11 +935,9 @@ impl<'d> NotebookLayout<'d> {
     fn formula(&mut self, math: &Formula, style: Style, scale: f64) -> Word {
         let (left, right) = self.sheet.margins(0);
         let room = (self.sheet.width - (left + right)) / (self.xh() * scale);
-        let pieces = FormulaWriter { face: &mut self.face, random: &mut self.random, style: self.formulas }.pieces(
-            &math.tree,
-            math.place == Place::Display,
-            room,
-        );
+        let mut writer =
+            FormulaWriter { face: &mut self.face, random: &mut self.random, alive: &mut self.alive, style: self.formulas };
+        let pieces = writer.pieces(&math.tree, math.place == Place::Display, room);
         let count = pieces.len();
         pieces
             .into_iter()
@@ -977,6 +979,8 @@ impl<'d> NotebookLayout<'d> {
         if ch == ' ' {
             out.push(Letter::space(' ', style, scale));
         } else if let Some(shape) = self.face.glyph(ch) {
+            // chosen before the word is measured: the ways differ in width
+            let shape = Rc::clone(shape.way(self.alive.way(ch, shape.ways())));
             let (k, raise_by) = match shift {
                 Shift::None => (1.0, 0.0),
                 Shift::Up => (SCRIPT_SCALE, 0.75),
@@ -1106,9 +1110,11 @@ impl<'d> NotebookLayout<'d> {
         let drift = self.random.uniform(-0.0025, 0.0025) * j;
         let x_start = x;
         let mut runs: Vec<(Decoration, f64, f64)> = Vec::new();
+        let wider = self.alive.line(words.len());
         for (n, word) in words.iter().enumerate() {
+            self.alive.word();
             if n > 0 {
-                let gap = self.word_gap(word) * (1.0 + self.random.uniform(-0.12, 0.0) * j);
+                let gap = self.word_gap(word) * (1.0 + self.random.uniform(-0.12, 0.0) * j + wider[n - 1]);
                 extend_run(&mut runs, &words[n - 1], word, x, x + gap);
                 x += gap;
             }
@@ -1120,7 +1126,7 @@ impl<'d> NotebookLayout<'d> {
                 if letter.is_space() {
                     last = None;
                 } else {
-                    self.draw(letter, x, y);
+                    self.draw(letter, x, y, x - begins);
                     last = self.join(last, letter, y);
                 }
                 for decoration in DECORATIONS {
@@ -1150,11 +1156,11 @@ impl<'d> NotebookLayout<'d> {
     fn decorate(&mut self, decoration: Decoration, a: f64, b: f64) {
         if decoration == Decoration::Strike {
             let y = self.y - 0.45 * self.xh();
-            return self.line(&[Point::new(a, y), Point::new(b, y)]);
+            return self.line_by_hand(a, b, y);
         }
         let y = self.y + 0.38 * self.xh();
         if decoration == Decoration::Underline {
-            return self.line(&[Point::new(a, y), Point::new(b, y)]);
+            return self.line_by_hand(a, b, y);
         }
         let period = 1.1 * self.xh();
         let n = whole((b - a) / period * 8.0).max(4);
@@ -1187,7 +1193,8 @@ impl<'d> NotebookLayout<'d> {
         Some(Joining { scale: letter.scale, raise_by: letter.raise_by, mark })
     }
 
-    fn draw(&mut self, letter: &Letter, x: f64, y: f64) {
+    /// `along`: how far the letter is from the beginning of its word.
+    fn draw(&mut self, letter: &Letter, x: f64, y: f64, along: f64) {
         let shape = match &letter.look {
             Look::Space => return,
             Look::Piece(piece) => {
@@ -1213,17 +1220,23 @@ impl<'d> NotebookLayout<'d> {
         let dy = self.random.uniform(-0.04, 0.04) * j * self.xh() - letter.raise_by * self.xh();
         let small = shape.width < 0.35 || !is_alnum(letter.ch);
         let bent = Bend::new(&mut self.random, shape.width, self.style.bending() * if small { 0.3 } else { 1.0 });
+        let stand = self.alive.letter(along / self.xh());
+        let moves = self.alive.within(shape.build(), if small { 0.5 } else { 1.0 });
+        let (size, tan) = (size * stand.size, self.tan + stand.lean);
+        let (x, dy) = (x + stand.dx * self.xh(), dy + stand.dy * letter.scale * self.xh());
         let mut waves = shape.waves().iter();
         let mark: Mark = shape
             .strokes
             .iter()
-            .map(|stroke| {
+            .enumerate()
+            .map(|(n, stroke)| {
                 stroke
                     .iter()
                     .zip(&mut waves)
-                    .map(|(&p, &wave)| {
-                        let p = bent.at_wave(p, wave);
-                        let (sx, sy) = ((p.x - p.y * self.tan) * size, p.y * size);
+                    .enumerate()
+                    .map(|(k, (&p, &wave))| {
+                        let p = moves.at(shape.build(), n, k, bent.at_wave(p, wave));
+                        let (sx, sy) = ((p.x - p.y * tan) * size, p.y * size);
                         self.on_sheet(Point::new(x + sx * cos_a - sy * sin_a, y + dy + sx * sin_a + sy * cos_a))
                     })
                     .collect()
@@ -1244,6 +1257,12 @@ impl<'d> NotebookLayout<'d> {
     fn on_sheet(&self, p: Point) -> Point {
         let s = &self.sheet;
         Point::new(min(max(p.x, s.min_left), s.width - s.min_right), min(max(p.y, s.min_top), s.height - s.min_bottom))
+    }
+
+    /// A level line as a hand draws it.
+    fn line_by_hand(&mut self, a: f64, b: f64, y: f64) {
+        let points = self.alive.drawn(a, b, y, self.xh());
+        self.line(&points);
     }
 
     fn line(&mut self, points: &[Point]) {

@@ -66,7 +66,7 @@ pub fn convert_ttf(data: &[u8], name: &str, chars: &str, source: &str) -> Result
     if glyphs.is_empty() {
         return Err(FontError::NoGlyphs);
     }
-    Ok(StrokeFont { name, glyphs, units: UNITS as i64, license: String::new(), source: source.to_owned() })
+    Ok(StrokeFont { name, glyphs, units: UNITS as i64, source: source.to_owned(), ..StrokeFont::default() })
 }
 
 /// The outline of a letter, pixels: x to the right, y down, the start of the baseline at `origin`.

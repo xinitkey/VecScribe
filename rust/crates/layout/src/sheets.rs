@@ -267,6 +267,9 @@ pub struct HandStyleData {
     pub variety: f64,
     /// Whether there are lines from letter to letter.
     pub joined: bool,
+    /// How much the writing lives beyond single letters: lines that rise and sink, words on a slope of their own, strokes
+    /// that end early or late. 0: as the Python version writes, 1: usual.
+    pub natural: f64,
 }
 
 impl Default for HandStyleData {
@@ -282,6 +285,7 @@ impl Default for HandStyleData {
             hyphenate: true,
             variety: 0.8,
             joined: false,
+            natural: 1.0,
         }
     }
 }
@@ -299,6 +303,7 @@ impl HandStyleData {
             "hyphenate" => Slot::Flag(&mut self.hyphenate),
             "variety" => Slot::Number(&mut self.variety),
             "joined" => Slot::Flag(&mut self.joined),
+            "natural" => Slot::Number(&mut self.natural),
             _ => return None,
         })
     }
@@ -321,6 +326,7 @@ impl HandStyle {
             ("indent", data.indent, 0.0, 60.0),
             ("jitter", data.jitter, 0.0, 2.0),
             ("variety", data.variety, 0.0, 2.0),
+            ("natural", data.natural, 0.0, 2.0),
         ] {
             require(value.is_finite(), || format!("{name} must be a finite number"))?;
             require((lo..=hi).contains(&value), || format!("{name} must be within {lo}..{hi}"))?;
@@ -345,6 +351,12 @@ impl HandStyle {
     #[must_use]
     pub fn bending(&self) -> f64 {
         self.variety * (2.0 * self.jitter).min(1.0)
+    }
+
+    /// How much the writing lives beyond single letters; nor does it without jitter.
+    #[must_use]
+    pub fn living(&self) -> f64 {
+        self.natural * (2.0 * self.jitter).min(1.0)
     }
 }
 

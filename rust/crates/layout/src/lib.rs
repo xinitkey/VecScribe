@@ -1,5 +1,6 @@
 //! Where everything goes on a sheet, and how a hand writes it.
 
+mod alive;
 mod face;
 mod formula;
 pub mod hand;

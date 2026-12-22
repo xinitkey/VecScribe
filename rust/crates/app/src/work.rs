@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use vecscribe_drawings::{DrawingOptions, Keep, Lettering, file_as_text, is_drawing};
-use vecscribe_fonts::{FontLibrary, TECHNICAL_FONT};
+use vecscribe_fonts::{FontLibrary, StrokeFont, TECHNICAL_FONT};
 use vecscribe_geometry::in_parallel;
 use vecscribe_layout::{Element, ElementKind, HandStyle, HandStyleData, Part, Pens, SheetSpec, SheetSpecData};
 use vecscribe_machine::geometry::Order;
@@ -325,6 +325,22 @@ pub struct Sample {
 /// `Studio.font_samples`: `text` in each of the fonts `ids`, small, on a strip of blank paper; a font that cannot be
 /// read is left out. Ten fonts take a few milliseconds.
 pub fn font_samples(home: &Path, ids: &[String], text: &str) -> Vec<Sample> {
+    let library = FontLibrary::new(home.join("fonts"));
+    let one = |id: &String| -> Option<Sample> {
+        Some(Sample { id: id.clone(), strokes: written_on_strip(library.chain(Some(id)).ok()?, text)? })
+    };
+    ids.iter().filter_map(one).collect()
+}
+
+/// `text` in a font that is not kept yet, on the same strip.
+pub fn sample_of(font: StrokeFont, text: &str) -> Option<Vec<Stroke>> {
+    // the letters it has not come from the program's own fonts, as they will when it is kept
+    let rest = FontLibrary::new(PathBuf::new()).chain(None).ok()?;
+    written_on_strip(std::iter::once(Arc::new(font)).chain(rest).collect(), text)
+}
+
+/// Lays a text out on a strip of [`SAMPLE`].
+fn written_on_strip(fonts: Vec<Arc<StrokeFont>>, text: &str) -> Option<Vec<Stroke>> {
     let text: String = text.chars().take(200).collect();
     let (width, height) = SAMPLE;
     let sheet = SheetSpecData {
@@ -340,16 +356,10 @@ pub fn font_samples(home: &Path, ids: &[String], text: &str) -> Vec<Sample> {
         ..SheetSpecData::default()
     };
     let style = HandStyleData { x_height: 3.0, indent: 0.0, hyphenate: false, ..HandStyleData::default() };
-    let (Ok(sheet), Ok(style)) = (SheetSpec::new(sheet), HandStyle::new(style)) else { return Vec::new() };
-    let library = FontLibrary::new(home.join("fonts"));
-    let one = |id: &String| -> Option<Sample> {
-        let fonts = library.chain(Some(id)).ok()?;
-        let options = NoteOptions { sheet: sheet.clone(), style: style.clone(), fonts, technical: Vec::new() };
-        let note = note_from_text(&text, Format::Plain, &options, &|_| None).ok()?;
-        let strokes = note.sheets.first().map(|sheet| sheet.iter().map(to_mm).collect()).unwrap_or_default();
-        Some(Sample { id: id.clone(), strokes })
-    };
-    ids.iter().filter_map(one).collect()
+    let (sheet, style) = (SheetSpec::new(sheet).ok()?, HandStyle::new(style).ok()?);
+    let options = NoteOptions { sheet, style, fonts, technical: Vec::new() };
+    let note = note_from_text(&text, Format::Plain, &options, &|_| None).ok()?;
+    Some(note.sheets.first().map(|sheet| sheet.iter().map(to_mm).collect()).unwrap_or_default())
 }
 
 /// What a sheet takes, as the page's facts under the sheet.

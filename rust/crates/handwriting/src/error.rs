@@ -52,8 +52,17 @@ pub enum HandwritingError {
         /// The one in the photo.
         found: Sheet,
     },
-    /// This sheet has been read already.
-    SheetTwice(Sheet),
+    /// There is no frame on a squared sheet, or not all of it is in the photo.
+    NoFrame,
+    /// There is a frame, but no filled square in its top left corner.
+    NoFilledSquare,
+    /// The frame has too few squares, across and down.
+    SmallFrame {
+        /// Those it has.
+        found: (usize, usize),
+        /// Those it should have.
+        needed: (usize, usize),
+    },
     /// Too few small letters to know how large the writing is.
     FewLetters,
 }
@@ -70,7 +79,9 @@ impl HandwritingError {
             Self::Blurred => "form_blurred",
             Self::TooSmall => "form_small",
             Self::WrongSheet { .. } => "form_other",
-            Self::SheetTwice(_) => "form_twice",
+            Self::NoFrame => "frame_none",
+            Self::NoFilledSquare => "frame_square",
+            Self::SmallFrame { .. } => "frame_small",
             Self::FewLetters => "form_few",
         }
     }
@@ -119,12 +130,23 @@ impl HandwritingError {
                     format!("This is the sheet “{found}”; “{wanted}” is needed.")
                 }
             }
-            Self::SheetTwice(sheet) => {
-                let title = sheet.title(lang);
+            Self::NoFrame => of(
+                "На фото не нашлась рамка. Обведите её по линейке тёмной ручкой и снимите лист поближе, но так, чтобы были видны все четыре угла рамки.",
+                "The frame is not found in the photo. Draw it along a ruler with a dark pen, go closer and take in all four of its corners.",
+            ),
+            Self::NoFilledSquare => of(
+                "Рамка есть, но в её левом верхнем углу нет закрашенной клетки. По ней программа понимает, какой это лист: одна клетка — русские буквы, две — цифры и знаки, три — латинские.",
+                "There is a frame, but no filled square in its top left corner. It tells which sheet this is: one square for Russian letters, two for digits and signs, three for Latin letters.",
+            ),
+            Self::SmallFrame { found: (across, down), needed: (wide, high) } => {
                 if ru {
-                    format!("Лист «{title}» уже прочитан.")
+                    format!(
+                        "В рамке вышло {across} клеток в ширину и {down} в высоту, а нужно {wide} и {high}. Пересчитайте клетки и обведите рамку заново."
+                    )
                 } else {
-                    format!("The sheet “{title}” has been read already.")
+                    format!(
+                        "The frame is {across} squares wide and {down} high; it should be {wide} by {high}. Count the squares again and draw a new frame."
+                    )
                 }
             }
             Self::FewLetters => of(

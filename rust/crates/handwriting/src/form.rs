@@ -6,6 +6,7 @@ use vecscribe_fonts::{FontLibrary, GlyphShape, Typeface, kern};
 use vecscribe_geometry::{Point, Stroke};
 
 use crate::sheet::{Cell, GUIDES, LINE, MARK, MARKS, MODULE, PAGE, STRIP, X_HEIGHT, corner};
+use crate::squared::{self, FRAME, LETTER, SQUARE};
 use crate::{Characters, Lang, Sheet, code};
 
 /// How the form gets onto paper.
@@ -28,8 +29,10 @@ pub enum Tone {
     Grey,
     /// The sides of the cells.
     Frame,
-    /// The lines that show how high to write.
+    /// The lines that show how high to write, and those of squared paper.
     Guide,
+    /// What a person draws and writes.
+    Ink,
 }
 
 impl Tone {
@@ -41,6 +44,7 @@ impl Tone {
             Self::Grey => [130, 130, 130],
             Self::Frame => [150, 180, 215],
             Self::Guide => [180, 205, 230],
+            Self::Ink => [32, 58, 140],
         }
     }
 }
@@ -69,7 +73,7 @@ pub struct FormFill {
     pub height: f64,
 }
 
-/// One sheet of the form, A4 upright.
+/// One sheet of the form, A4 upright, or a sheet of a notebook as it should look when it is filled in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormPage {
     /// Which one it is.
@@ -141,6 +145,61 @@ pub fn form_page(sheet: Sheet, way: Way, lang: Lang) -> FormPage {
         page.words(line, (24.0, 276.0 + 5.0 * i as f64), 1.45, Tone::Grey);
     }
     FormPage { sheet, width: PAGE.0, height: PAGE.1, lines: page.lines, fills: fills(sheet) }
+}
+
+/// A sheet of a squared notebook, millimetres: 33 squares across and 41 down.
+const NOTEBOOK: (usize, usize) = (33, 41);
+/// Where the frame begins on it, counted in squares.
+const FRAME_AT: (usize, usize) = (4, 3);
+
+/// What a sheet of an ordinary squared notebook should look like: the frame, the filled squares that tell which sheet it
+/// is, and all its letters in their places.
+#[must_use]
+pub fn sample_page(sheet: Sheet, lang: Lang) -> FormPage {
+    let mut page = Drawing { lines: Vec::new(), letters: Letters::new() };
+    let (width, height) = (NOTEBOOK.0 as f64 * SQUARE, NOTEBOOK.1 as f64 * SQUARE);
+    for i in 0..=NOTEBOOK.0 {
+        let x = i as f64 * SQUARE;
+        page.line((x, 0.0), (x, height), 0.12, Tone::Guide);
+    }
+    for i in 0..=NOTEBOOK.1 {
+        let y = i as f64 * SQUARE;
+        page.line((0.0, y), (width, y), 0.12, Tone::Guide);
+    }
+    let at = |column: usize, row: usize| ((FRAME_AT.0 + column) as f64 * SQUARE, (FRAME_AT.1 + row) as f64 * SQUARE);
+    let ((left, top), (right, bottom)) = (at(0, 0), at(FRAME.0, FRAME.1));
+    for (from, to) in [((left, top), (right, top)), ((right, top), (right, bottom)), ((right, bottom), (left, bottom)), {
+        ((left, bottom), (left, top))
+    }] {
+        page.line(from, to, 0.6, Tone::Ink);
+    }
+    for i in 0..usize::from(sheet.number()) {
+        let (x, y) = at(i, 0);
+        let square = FormFill { x: x + 0.3, y: y + 0.3, width: SQUARE - 0.6, height: SQUARE - 0.6 };
+        page.lines.push(FormLine { stroke: square.hatched(0.55), width: 0.55, tone: Tone::Ink });
+    }
+    let tall = page.letters.height('Н');
+    for (ch, (column, row)) in squared::places(sheet) {
+        // small letters one square high, all others two
+        let size = if ch.is_lowercase() { SQUARE } else { 2.0 * SQUARE / tall };
+        let (x, y) = at(column, row + 3);
+        let middle = x + LETTER.0 as f64 * SQUARE / 2.0;
+        page.centred(ch.encode_utf8(&mut [0; 4]), (middle, y), size, 0.55, Tone::Ink);
+        if let Some(name) = name(ch, lang) {
+            page.centred(name, (middle, y + 4.4), 1.25, 0.18, Tone::Grey);
+        }
+    }
+    // the sizes of the frame beside it
+    let across = lang.of("27 клеток в ширину", "27 squares wide");
+    page.centred(across, ((left + right) / 2.0, top - 3.0), 2.6, 0.3, Tone::Grey);
+    let before = page.lines.len();
+    page.centred(lang.of("34 клетки в высоту", "34 squares high"), (0.0, 0.0), 2.6, 0.3, Tone::Grey);
+    let (x, y) = (left - 3.0, (top + bottom) / 2.0);
+    for line in &mut page.lines[before..] {
+        line.stroke.iter_mut().for_each(|p| *p = Point::new(x + p.y, y - p.x));
+    }
+    page.centred(sheet.title(lang), ((left + right) / 2.0, bottom + 7.0), 2.6, 0.3, Tone::Grey);
+    FormPage { sheet, width, height, lines: page.lines, fills: Vec::new() }
 }
 
 /// The corner marks and the row of squares.
@@ -224,6 +283,14 @@ impl Drawing {
         }
     }
 
+    /// A line of text on both sides of a place.
+    fn centred(&mut self, text: &str, at: (f64, f64), size: f64, width: f64, tone: Tone) {
+        let (strokes, end) = self.letters.line(text, at, size);
+        let by = (at.0 - end) / 2.0;
+        let aside = |stroke: Stroke| stroke.into_iter().map(|p| Point::new(p.x + by, p.y)).collect();
+        self.lines.extend(strokes.into_iter().map(|s| FormLine { stroke: aside(s), width, tone }));
+    }
+
     /// A line of text with small letters `size` high; where it ends.
     fn words(&mut self, text: &str, at: (f64, f64), size: f64, tone: Tone) -> f64 {
         let (strokes, end) = self.letters.line(text, at, size);
@@ -263,6 +330,12 @@ impl Letters {
     fn new() -> Self {
         let font = |id| -> Arc<_> { FontLibrary::bundled(id).expect("the fonts of the program are whole") };
         Self(Typeface::new(["technical", "pangolin"].map(font)).expect("the fonts of the program can be measured"))
+    }
+
+    /// How high a letter is, counted in small ones.
+    fn height(&mut self, ch: char) -> f64 {
+        let glyph = self.0.glyph(ch).expect("the fonts of the program have the letters of the form");
+        glyph.strokes.iter().flatten().map(|p| -p.y).fold(0.0, f64::max)
     }
 
     /// The strokes of a line of text that begins at `at`, and where it ends.
@@ -326,6 +399,24 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_sheet_filled_in_as_the_sample_shows_can_be_read() {
+        use crate::simulated::{Camera, Sheeted};
+        use crate::{Paper, State, read_sheet};
+        for sheet in Sheet::ALL {
+            let sample = sample_page(sheet, Lang::Ru);
+            let mut page = Sheeted::blank((sample.width, sample.height), 8.0);
+            // the words around the frame and under the signs are not for writing
+            for line in sample.lines.iter().filter(|l| l.tone != Tone::Grey) {
+                page.line(&line.stroke, line.width.max(0.2), if line.tone == Tone::Ink { 0.3 } else { 0.8 });
+            }
+            let read = read_sheet(&Camera::phone((1350, 1800)).photo(&page), Paper::Squared, None).expect("it is read");
+            assert_eq!(read.sheet, sheet);
+            let odd: Vec<(char, State)> = read.letters.iter().map(|l| (l.ch, l.state)).filter(|l| l.1 != State::Good).collect();
+            assert!(odd.is_empty(), "{odd:?}");
         }
     }
 

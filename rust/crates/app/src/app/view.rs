@@ -724,6 +724,9 @@ impl App {
             .align_y(iced::Bottom)
             .into(),
         );
+        let hand = Some(Message::Hand(crate::own_hand::Msg::Open));
+        parts.push(insert(Icon::Pen, lang.own("Писать моим почерком", "Write in my handwriting").to_owned(), hand).into());
+        parts.push(self.tuning.manners(c, lang, look).map(Message::Tune));
         let papers: Vec<Choice> =
             SheetSpec::NAMES.iter().map(|n| Choice { key: (*n).to_owned(), label: lang.t(&format!("s.{n}")) }).collect();
         let paper = papers.iter().find(|p| p.key == c.sheet).cloned();
@@ -763,18 +766,7 @@ impl App {
         if self.tuning.is_open(Group::Font) {
             let add = (free && !self.adding_font).then_some(Message::Choose(Wanted::Font));
             let remove = mine.then(|| link(lang.t("removeFont"), Some(Message::RemoveFont)));
-            groups = groups.push(
-                column![
-                    hint(lang.t("ownFontHint")),
-                    wide(lang.t("chooseTtf"), add),
-                    wide(
-                        lang.own("Сделать из моего почерка", "Make one from my handwriting").to_owned(),
-                        Some(Message::Hand(crate::own_hand::Msg::Open))
-                    ),
-                    remove
-                ]
-                .spacing(10),
-            );
+            groups = groups.push(column![hint(lang.t("ownFontHint")), wide(lang.t("chooseTtf"), add), remove].spacing(10));
         }
         groups = groups.push(group(Group::Updates, format!("{} {}", lang.t("updates"), update::VERSION)));
         if self.tuning.is_open(Group::Updates) {
