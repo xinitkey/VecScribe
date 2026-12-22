@@ -123,7 +123,10 @@ def check_settings(stage: str) -> None:
     assert data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) > 1024, stage
     assert json.loads(preferences.read_text("utf-8"))["sleepMinutes"] == 45, stage
     assert mine.read_text("utf-8") == "конспект", stage
-    print(f"{stage}: the window opens, the chosen sleep interval and notes are kept")
+    kept = json.loads(draft.read_text("utf-8"))
+    assert kept["text"] == text and kept["format"] == "markdown", stage
+    assert drawing.read_bytes() == original, stage
+    print(f"{stage}: settings, notes, the draft and its placed drawing are kept")
 
 
 assert not FOLDER.exists() and told("DisplayName") is None, "VecScribe is installed here: not touched"
@@ -136,6 +139,14 @@ home = work / "home"
 home.mkdir()
 preferences = home / "preferences.json"
 preferences.write_text(json.dumps({"sleepMinutes": 45, "stats": False, "checkUpdates": False}), "utf-8")
+draft = home / "draft.json"
+text = "# Черновик\n\n![](plan.svg){width=40 x=68 y=114 sheet=1}"
+draft.write_text(json.dumps({"text": text, "format": "markdown", "note": None}), "utf-8")
+drawing = home / "pictures" / "plan.svg"
+drawing.parent.mkdir()
+original = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">'
+            b'<path fill="none" stroke="black" d="M0 0 L40 0 40 20 0 20 Z"/></svg>')
+drawing.write_bytes(original)
 environment = os.environ | {"VECSCRIBE_HOME": str(home), "ICED_BACKEND": "tiny-skia"}
 
 look_through("ru", "Установка", "Далее", ["Установить", "Создать значок на Рабочем столе"])
@@ -164,7 +175,6 @@ try:
     incoming = work / "ещё один конспект.txt"
     incoming.write_text("Второй запуск", "utf-8")
     subprocess.run([INSTALLED, incoming], env=environment, cwd=work, check=True, timeout=30)
-    draft = home / "draft.json"
     assert until(lambda: draft.is_file() and json.loads(draft.read_text("utf-8")).get("text") == "Второй запуск", 15)
     assert running.poll() is None
     print("a second launch handed the document to the first window")
@@ -181,6 +191,8 @@ silent(REMOVER)
 assert until(lambda: not FOLDER.exists()), list(FOLDER.iterdir())
 assert until(lambda: told("DisplayName") is None) and not any(link.exists() for link in LINKS), LINKS
 assert mine.read_text("utf-8") == "конспект", "the notes are kept"
+assert drawing.read_bytes() == original, "the drawing is kept"
+assert json.loads(draft.read_text("utf-8"))["text"] == "Второй запуск", "the last draft is kept"
 mine.unlink()
 print("removed; the notes are kept")
 print("the installer works")
