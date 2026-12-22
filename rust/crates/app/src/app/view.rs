@@ -757,7 +757,7 @@ impl App {
             self.tuning.fields_of(Group::Hand, c, lang, look).map(|e| e.map(Message::Tune)),
             group(Group::Pens, lang.own("Ручки", "Pens").to_owned()),
             self.tuning.is_open(Group::Pens).then(|| pens::view(&c.pens, lang, look).map(Message::Pens)),
-            group(Group::Font, lang.t("ownFont")),
+            group(Group::Font, lang.own("Свой шрифт", "Your own font").to_owned()),
         ]
         .spacing(10);
         if self.tuning.is_open(Group::Font) {
@@ -1465,7 +1465,10 @@ impl App {
             let mut key: String =
                 job.state.chars().take(1).flat_map(char::to_uppercase).chain(job.state.chars().skip(1)).collect();
             key = format!("job{key}{}", if stays { "Here" } else { "" });
-            parts.push(text(lang.tf(&key, &job_values(job))).size(12.5).color(soft).into());
+            // a sheet that waits for a pen has said so above, and there the carriage must stay where it is
+            if !(job.running() && job.change.is_some()) {
+                parts.push(text(lang.tf(&key, &job_values(job))).size(12.5).color(soft).into());
+            }
             if let Some(said) = &job.warning {
                 parts.push(text(warning(lang, said)).size(12.5).color(look.bad()).into());
             }

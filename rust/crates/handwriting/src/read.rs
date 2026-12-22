@@ -13,7 +13,7 @@ use crate::trace::{Xy, joined, length, simplified, smoothed};
 use crate::{HandwritingError, Sheet, State, bend};
 
 /// Pixels to the millimetre of a letter's picture, and of the whole sheet when it is straightened.
-pub const PICTURE_PX: f64 = 10.0;
+pub const PICTURE_PX: f64 = 12.0;
 /// From the top of a letter's picture to the line letters stand on, millimetres.
 pub const PICTURE_LINE: f64 = LINE;
 
@@ -430,7 +430,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "as large as a phone takes them: some seconds"]
     fn a_photo_of_ten_megapixels_is_read() {
         let truth = written(Sheet::Russian, "propis", 11);
         let mut page = Sheeted::printed(Sheet::Russian, Paper::Colour, 12.0);
