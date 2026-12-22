@@ -3,11 +3,12 @@
 //! Accepting the terms and allowing statistics are two questions: a no to the second costs nothing. The second is asked
 //! only by a program that was built with an address for the statistics.
 
-use iced::widget::{Space, button, column, container, row, text};
+use iced::widget::{Space, column, container, row, text};
 use iced::{Center, Element, Fill};
 
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::button;
 use crate::stats::Address;
 
 /// The edition of the terms: raised when their meaning changes, and then they are accepted anew.

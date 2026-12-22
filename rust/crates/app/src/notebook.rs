@@ -7,13 +7,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use iced::Alignment::Center;
 use iced::Element;
 use iced::Length::Fill;
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{Space, column, container, row, text, text_input};
 use vecscribe_store::notes::{self, NoteError, NoteStore, Place, Save, Summary, Version, VersionSummary};
 use vecscribe_text::Format;
 
 use crate::i18n::Lang;
 use crate::kept;
 use crate::look::{self, Look};
+use crate::reach::button;
 
 /// A text shorter than this, in characters, is not worth a note of its own.
 const MIN_KEPT: usize = 20;
@@ -373,7 +374,8 @@ impl Notebook {
     }
 
     /// The name field and its buttons, at the head of the text.
-    pub fn head(&self, lang: Lang, look: Look, icon: Element<'static, Msg>) -> Element<'_, Msg> {
+    /// The icon is left out where the panel is too narrow for it.
+    pub fn head(&self, lang: Lang, look: Look, icon: Option<Element<'static, Msg>>) -> Element<'_, Msg> {
         let field = text_input(&self.placeholder(lang), &self.field)
             .on_input(Msg::Name)
             .on_submit(Msg::NameNow)

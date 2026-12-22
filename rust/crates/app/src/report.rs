@@ -1,12 +1,13 @@
 //! «Сообщить о проблеме»: a report put together for the person, who reads it, changes it and sends it themselves.
 //! The program sends nothing.
 
-use iced::widget::{Space, button, column, container, row, text, text_editor};
+use iced::widget::{Space, column, container, row, text, text_editor};
 use iced::{Element, Fill};
 
 use crate::crash::Crash;
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::button;
 use crate::update::{MAIL, VERSION, Way};
 
 #[derive(Debug, Clone)]

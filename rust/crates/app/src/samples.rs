@@ -2,12 +2,13 @@
 //! a strip takes its font.
 
 use iced::widget::canvas::{self, Cache, Geometry, Path, Program, Stroke as Pencil};
-use iced::widget::{Canvas, Row, button, column, container, row, text, text_input};
+use iced::widget::{Canvas, Row, column, container, row, text, text_input};
 use iced::{Border, Center, Element, Fill, Point, Rectangle, Renderer, Theme, mouse};
 use vecscribe_fonts::{FontInfo, FontOrigin};
 
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::button;
 use crate::work::{SAMPLE, Sample, Stroke};
 
 /// A strip is this wide on the window, in points; three stand side by side.

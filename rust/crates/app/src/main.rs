@@ -10,6 +10,7 @@ mod frames;
 mod history;
 mod i18n;
 mod kept;
+mod keys;
 mod legal;
 mod look;
 mod marks;
@@ -19,9 +20,11 @@ mod notebook;
 mod notice;
 mod opened;
 mod pictures;
+mod reach;
 mod report;
 mod rest;
 mod samples;
+mod seek;
 mod sheet;
 mod single;
 mod stats;
@@ -144,9 +147,10 @@ fn main() -> iced::Result {
     iced::application(|| App::new(start(std::env::args_os().skip(1))), App::update, App::view)
         .title(App::title)
         .theme(App::theme)
+        .scale_factor(App::scale)
         .subscription(App::subscription)
         .window(iced::window::Settings {
-            size: (1280.0, 840.0).into(),
+            size: app::WINDOW,
             // macOS takes the one of the bundle
             icon: if cfg!(target_os = "macos") { None } else { window_icon() },
             exit_on_close_request: false,

@@ -1,7 +1,7 @@
 //! The screens of the wizard, as `SCREENS` of `web/wizard.js` builds them.
 
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::widget::{Space, button, canvas as picture, checkbox, column, container, pick_list, row, text, text_input};
+use iced::widget::{Space, canvas as picture, column, container, pick_list, row, text, text_input};
 use iced::{Center, Color, Element, Fill, Point, Rectangle, Renderer, Theme, Vector, color, mouse};
 use vecscribe_device::plotter::PlotterStatus;
 use vecscribe_machine::profile::{Corner, Direction, MachineProfile, PenMechanism};
@@ -13,6 +13,7 @@ use super::{
 use crate::app::Choice;
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::{Kind, arrows, button, checkbox};
 
 /// What the wizard says to the window.
 #[derive(Debug, Clone)]
@@ -124,7 +125,7 @@ impl<'a> Draw<'a, '_> {
     /// The sheet as the reader sees it, with four big answers around it.
     fn compass(&mut self, work: fn(Direction) -> Act, enabled: bool, goal: Option<Corner>) {
         let side = |d: Direction, wide: bool| -> Part<'a> {
-            let b: iced::widget::Button<'a, Msg> = button(text(arrow(d)).size(26).width(Fill).center())
+            let b = button(text(arrow(d)).size(26).width(Fill).center())
                 .padding([8, 0])
                 .style(look::quiet(self.seen.look))
                 .on_press_maybe((enabled && self.free()).then_some(Msg::Press(work(d))));
@@ -161,10 +162,13 @@ impl<'a> Draw<'a, '_> {
         let steps: Vec<Choice> =
             self.w.units.wizard_steps().iter().map(|n| Choice::new(js_number(*n), self.length(*n))).collect();
         let chosen = steps.iter().find(|c| c.key == js_number(self.w.step)).cloned();
-        let list = pick_list(steps, chosen, |c: Choice| Msg::Edit(Edit::Step(c.key.parse().unwrap_or(10.0))))
-            .text_size(13)
-            .padding([7, 10])
-            .style(look::pick(self.seen.look));
+        let list = arrows(
+            Kind::List,
+            pick_list(steps, chosen, |c: Choice| Msg::Edit(Edit::Step(c.key.parse().unwrap_or(10.0))))
+                .text_size(13)
+                .padding([7, 10])
+                .style(look::pick(self.seen.look)),
+        );
         self.body.push(row![text(self.t("step")).size(13), list].spacing(8).align_y(Center).into());
     }
 
@@ -522,10 +526,13 @@ impl Draw<'_, '_> {
         self.body.push(
             row![
                 text(self.t("wDistance")).size(13),
-                pick_list(distances, chosen, move |c: Choice| Msg::Edit(Edit::Distance(c.key.parse().unwrap_or(60.0))))
-                    .text_size(13)
-                    .padding([7, 10])
-                    .style(look::pick(self.seen.look)),
+                arrows(
+                    Kind::List,
+                    pick_list(distances, chosen, move |c: Choice| Msg::Edit(Edit::Distance(c.key.parse().unwrap_or(60.0))))
+                        .text_size(13)
+                        .padding([7, 10])
+                        .style(look::pick(self.seen.look))
+                ),
             ]
             .spacing(8)
             .align_y(Center)

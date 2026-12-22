@@ -3,7 +3,7 @@
 //! The fields say what the page's fields say and are read by the same `build` the files of settings go through, so a
 //! value the window offers is always one the layout knows.
 
-use iced::widget::{checkbox, column, pick_list, row, slider, text};
+use iced::widget::{column, pick_list, row, slider, text};
 use iced::{Element, Fill};
 use serde_json::{Map, Value};
 use vecscribe_drawings::DrawingOptions;
@@ -13,6 +13,7 @@ use crate::app::Choice;
 use crate::figures::{DETAILS, MODES, TURNS};
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::{Kind, arrows, checkbox};
 
 const FITS: [(&str, &str); 3] = [("whole", "fitWhole"), ("fill", "fitFill"), ("stretch", "fitStretch")];
 /// The scales of a drawing the page offers, as 10:1 … 1:100; nought is as large as the sheet allows.
@@ -158,7 +159,10 @@ impl Settings {
                 column![label("photoDetail"), pick(lang, look, &DETAILS, &self.detail, Set::Detail)].spacing(4).width(Fill),
                 column![
                     label("photoRotate"),
-                    pick_list(turns, turned, Set::Rotate).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                    arrows(
+                        Kind::List,
+                        pick_list(turns, turned, Set::Rotate).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                    )
                 ]
                 .spacing(4)
                 .width(Fill),
@@ -168,13 +172,13 @@ impl Settings {
             row![
                 column![
                     row![label("photoDark").width(Fill), text(format!("{:+}", self.dark)).size(12).color(soft)],
-                    slider(-50..=50, self.dark, Set::Dark).step(5),
+                    arrows(Kind::Slider, slider(-50..=50, self.dark, Set::Dark).step(5)),
                 ]
                 .spacing(6)
                 .width(Fill),
                 column![
                     row![label("photoSize").width(Fill), text(format!("{} %", self.size)).size(12).color(soft)],
-                    slider(10..=100, self.size, Set::Size),
+                    arrows(Kind::Slider, slider(10..=100, self.size, Set::Size)),
                 ]
                 .spacing(6)
                 .width(Fill),
@@ -200,13 +204,19 @@ impl Settings {
             row![
                 column![
                     label("drawingScale"),
-                    pick_list(scales, scale, Set::Scale).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                    arrows(
+                        Kind::List,
+                        pick_list(scales, scale, Set::Scale).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                    )
                 ]
                 .spacing(4)
                 .width(Fill),
                 column![
                     label("photoRotate"),
-                    pick_list(turns, turned, Set::Turn).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                    arrows(
+                        Kind::List,
+                        pick_list(turns, turned, Set::Turn).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look))
+                    )
                 ]
                 .spacing(4)
                 .width(Fill),
@@ -225,7 +235,7 @@ impl Settings {
 fn pick<'a>(lang: Lang, look: Look, list: &[(&str, &str)], key: &str, on: fn(Choice) -> Set) -> Element<'a, Set> {
     let choices: Vec<Choice> = list.iter().map(|(key, name)| Choice::new((*key).to_owned(), lang.t(name))).collect();
     let chosen = choices.iter().find(|c| c.key == key).cloned();
-    pick_list(choices, chosen, on).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look)).into()
+    arrows(Kind::List, pick_list(choices, chosen, on).width(Fill).text_size(13).padding([7, 10]).style(look::pick(look)))
 }
 
 /// A scale as the page names it: 2.5:1 or 1:4.

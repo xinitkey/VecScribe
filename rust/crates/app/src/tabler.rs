@@ -6,11 +6,12 @@
 
 use iced::keyboard::Key;
 use iced::keyboard::key::Named;
-use iced::widget::{Space, button, checkbox, column, container, pin, row, scrollable, stack, text, text_editor, text_input};
+use iced::widget::{Space, column, container, pin, row, scrollable, stack, text, text_editor, text_input};
 use iced::{Center, Element, Fill, Length, Task};
 
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::{button, checkbox};
 
 /// A cell that the cell at its left reaches over.
 const CELL_LEFT: &str = "<<";
@@ -1185,7 +1186,9 @@ impl Dialog {
                         .width(span(&widths, c, cell.across))
                         .height(span(&heights, r, cell.down))
                         .key_binding(move |press| {
-                            let plain = !(press.modifiers.shift() || press.modifiers.alt() || press.modifiers.command());
+                            // every cell is asked about every key, whichever has the keyboard
+                            let here = matches!(press.status, text_editor::Status::Focused { .. });
+                            let plain = here && !(press.modifiers.shift() || press.modifiers.alt() || press.modifiers.command());
                             match press.key {
                                 Key::Named(Named::ArrowUp) if plain && top => {
                                     Some(text_editor::Binding::Custom(Msg::Leave(r, c, Step::Up)))

@@ -9,7 +9,9 @@ use vecscribe_machine::profile::{ProfileStore, StoreError};
 use vecscribe_store::Preferences;
 use vecscribe_text::Format;
 
+use crate::app::SCALES;
 use crate::i18n::Lang;
+use crate::keys::Keys;
 use crate::look::Look;
 use crate::units::Units;
 
@@ -41,6 +43,10 @@ pub struct Choices {
     pub check_updates: bool,
     /// The plotter lets its motors go when nobody has used it for so many minutes.
     pub sleep_minutes: u32,
+    /// How big everything in the window is, in percent.
+    pub scale: u32,
+    /// The hot keys a person has changed.
+    pub keys: Keys,
 }
 
 /// The minutes till the plotter's sleep that may be chosen.
@@ -98,6 +104,8 @@ pub fn choices(home: &Path) -> Choices {
             .and_then(|n| u32::try_from(n).ok())
             .filter(|n| SLEEP_MINUTES.contains(n))
             .unwrap_or((USUAL_REST.as_secs() / 60) as u32),
+        scale: SCALES.into_iter().find(|&n| kept.get("scale").and_then(Value::as_u64) == Some(n.into())).unwrap_or(100),
+        keys: Keys::kept(kept.get("keys")),
     }
 }
 
@@ -211,12 +219,32 @@ pub fn keep_choices(home: &Path, c: &Choices) -> Result<(), String> {
     patch.insert("notify".to_owned(), c.notify.into());
     patch.insert("checkUpdates".to_owned(), c.check_updates.into());
     patch.insert("sleepMinutes".to_owned(), c.sleep_minutes.into());
+    patch.insert("scale".to_owned(), c.scale.into());
+    patch.insert("keys".to_owned(), c.keys.to_keep());
     Preferences::new(home).update(patch).map(drop).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_scale_of_the_window_is_kept_when_there_is_such_a_one() {
+        let home = std::env::temp_dir().join(format!("vecscribe-kept-scale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let mut c = choices(&home);
+        assert_eq!(c.scale, 100);
+        c.scale = 125;
+        keep_choices(&home, &c).expect("kept");
+        assert_eq!(choices(&home).scale, 125);
+        for wrong in [serde_json::json!(5000), serde_json::json!(0), serde_json::json!("big")] {
+            let mut patch = Map::new();
+            patch.insert("scale".to_owned(), wrong);
+            Preferences::new(&home).update(patch).expect("written");
+            assert_eq!(choices(&home).scale, 100);
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn the_plotter_sleeps_after_a_quarter_of_an_hour_unless_up_to_ninety_minutes_were_chosen() {

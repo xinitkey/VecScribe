@@ -2,12 +2,13 @@
 //! opened, the sheet shows in ink what should be on the paper, the rest in pencil and a red dot where the pen goes on,
 //! and the border can be moved before writing from there.
 
-use iced::widget::{button, column, container, row, slider, text};
+use iced::widget::{column, container, row, slider, text};
 use iced::{Border, Center, Element, Fill};
 use vecscribe_device::unfinished::{Left, SheetPlan};
 
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::{Kind, arrows, button};
 use crate::work::{Mm, Stroke};
 
 /// What the box asks for.
@@ -100,7 +101,7 @@ pub fn view<'a>(lang: Lang, look: Look, left: &Left, open: Option<&Rest>, free: 
     parts.push(text(lang.t("restHint")).size(13).into());
     let count = rest.plan.strokes.len();
     if count > 1 {
-        parts.push(slider(0.0..=(count - 1) as f64, rest.first as f64, Msg::At).step(1.0).into());
+        parts.push(arrows(Kind::Slider, slider(0.0..=(count - 1) as f64, rest.first as f64, Msg::At).step(1.0)));
     }
     let by = |label: &'static str, strokes: isize| {
         button(text(label).size(13).center()).padding([5, 8]).style(look::quiet(look)).on_press(Msg::By(strokes))

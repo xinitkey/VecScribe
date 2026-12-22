@@ -1,7 +1,7 @@
 //! The calibration dialog of the page (`dialog#dialog` and its handlers in `web/app.js`): the pen heights by hand,
 //! the axes and the area, the speeds.
 
-use iced::widget::{Space, button, column, container, pick_list, row, rule, text, text_input};
+use iced::widget::{Space, column, container, pick_list, row, rule, text, text_input};
 use iced::{Center, Color, Element, Fill, Theme};
 use serde_json::{Value, json};
 use vecscribe_device::plotter::{Command, Plotter, PlotterError, PlotterStatus};
@@ -10,6 +10,7 @@ use vecscribe_machine::profile::{Corner, Direction, MachineProfile, PenMechanism
 use crate::app::Choice;
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::{Kind, arrows, button};
 use crate::units::{MM_PER_INCH, Units};
 use crate::wizard::{
     CORNERS, Stage, corner_key, corner_name, direction_key, direction_name, js_number, js_number_of, plain, tenth,
@@ -400,13 +401,16 @@ impl Calibration {
         // 1. the pen
         let mechanisms = vec![Choice::new("z".to_owned(), t("mechZ")), Choice::new("spindle".to_owned(), t("mechS"))];
         let chosen = mechanisms.iter().find(|c| (c.key == "z") == self.by_z()).cloned();
-        let mechanism = pick_list(mechanisms, chosen, |c: Choice| {
-            Msg::Mechanism(if c.key == "z" { PenMechanism::Z } else { PenMechanism::Spindle })
-        })
-        .text_size(13)
-        .padding([7, 10])
-        .style(look::pick(seen.look));
-        let mut mech_row = row![labelled(t("mechanism"), mechanism.into())].spacing(10).align_y(iced::Bottom);
+        let mechanism = arrows(
+            Kind::List,
+            pick_list(mechanisms, chosen, |c: Choice| {
+                Msg::Mechanism(if c.key == "z" { PenMechanism::Z } else { PenMechanism::Spindle })
+            })
+            .text_size(13)
+            .padding([7, 10])
+            .style(look::pick(seen.look)),
+        );
+        let mut mech_row = row![labelled(t("mechanism"), mechanism)].spacing(10).align_y(iced::Bottom);
         if self.by_z() {
             mech_row = mech_row.push(quiet(t("zeroZ"), free.then_some(Msg::ZeroZ)));
         }
@@ -473,19 +477,25 @@ impl Calibration {
             .collect();
         let pick_dir = |d: Direction, to: fn(Direction) -> Msg| {
             let chosen = directions.iter().find(|c| c.key == direction_name(d)).cloned();
-            pick_list(directions.clone(), chosen, move |c: Choice| to(direction_of(&c.key)))
-                .text_size(13)
-                .padding([7, 10])
-                .style(look::pick(seen.look))
-                .width(Fill)
+            arrows(
+                Kind::List,
+                pick_list(directions.clone(), chosen, move |c: Choice| to(direction_of(&c.key)))
+                    .text_size(13)
+                    .padding([7, 10])
+                    .style(look::pick(seen.look))
+                    .width(Fill),
+            )
         };
         let corners: Vec<Choice> = CORNERS.iter().map(|c| Choice::new(corner_name(*c).to_owned(), t(corner_key(*c)))).collect();
         let corner_chosen = corners.iter().find(|c| c.key == corner_name(self.corner)).cloned();
-        let corner = pick_list(corners, corner_chosen, |c: Choice| Msg::Corner(corner_of(&c.key)))
-            .text_size(13)
-            .padding([7, 10])
-            .style(look::pick(seen.look))
-            .width(Fill);
+        let corner = arrows(
+            Kind::List,
+            pick_list(corners, corner_chosen, |c: Choice| Msg::Corner(corner_of(&c.key)))
+                .text_size(13)
+                .padding([7, 10])
+                .style(look::pick(seen.look))
+                .width(Fill),
+        );
         let axes: Vec<Element<'a, Msg>> = vec![
             heading(2, "calAxes").into(),
             row![
@@ -497,15 +507,15 @@ impl Calibration {
             hint("calAxesHint").into(),
             row![
                 quiet(format!("X+ {}", units.bare(10.0)), free.then_some(Msg::XTest)),
-                labelled(t("went"), pick_dir(self.x_dir, Msg::XDir).into()),
+                labelled(t("went"), pick_dir(self.x_dir, Msg::XDir)),
                 quiet(format!("Y+ {}", units.bare(10.0)), free.then_some(Msg::YTest)),
-                labelled(t("went"), pick_dir(self.y_dir, Msg::YDir).into()),
+                labelled(t("went"), pick_dir(self.y_dir, Msg::YDir)),
             ]
             .spacing(10)
             .align_y(iced::Bottom)
             .into(),
             row![
-                labelled(t("corner"), corner.into()),
+                labelled(t("corner"), corner),
                 labelled(t("travelX"), input(&self.travel_x, Field::TravelX)),
                 labelled(t("travelY"), input(&self.travel_y, Field::TravelY)),
             ]

@@ -25,6 +25,17 @@ impl Layout {
     }
 }
 
+/// How big everything in the window may be, in percent.
+pub(crate) const SCALES: [u32; 4] = [100, 110, 125, 150];
+/// The window must hold so much, or its panels lose their buttons.
+const SMALLEST: Size = Size::new(960.0, 620.0);
+
+/// The scale of a window of that size, in points of the system: the chosen one, or as much of it as there is room for.
+pub(super) fn fitting(percent: u32, window: Size) -> f32 {
+    let room = (window.width / SMALLEST.width).min(window.height / SMALLEST.height).max(1.0);
+    (percent as f32 / 100.0).min((room * 100.0).floor() / 100.0)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Icon {
     Note,
@@ -34,6 +45,7 @@ pub(super) enum Icon {
     Photo,
     Page,
     Play,
+    Find,
 }
 
 impl Icon {
@@ -115,6 +127,11 @@ impl<M> Program<M> for Icon {
                         b.move_to(p(5., 19.));
                         b.line_to(p(15., 10.));
                         b.line_to(p(21., 16.));
+                    }
+                    Self::Find => {
+                        b.circle(p(10.5, 10.5), 6.5);
+                        b.move_to(p(15.5, 15.5));
+                        b.line_to(p(20.5, 20.5));
                     }
                     Self::Page => {
                         b.move_to(p(5., 21.));

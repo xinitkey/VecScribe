@@ -1,11 +1,12 @@
 //! The first-run tour, as `web/tutorial.js` has it: it works on the real window, a ring marks what to use, and a
 //! lesson ends by itself once the thing is done. Lessons about what is ready already are not given.
 
-use iced::widget::{Space, button, column, container, progress_bar, row, text};
+use iced::widget::{Space, column, container, progress_bar, row, text};
 use iced::{Border, Center, Element, Fill, Shadow, Theme, Vector};
 
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::button;
 use crate::wizard::Stage;
 
 /// What of the window a lesson marks.

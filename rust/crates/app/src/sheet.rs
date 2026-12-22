@@ -85,10 +85,6 @@ pub enum Chose {
     Remove(usize),
     /// The frame was let go: a size the keys gave it and that is not in the text yet is forgotten.
     Unpicked,
-    /// Cmd+Z on a frame: the text takes back its last change, or with Shift does it again.
-    Undo {
-        again: bool,
-    },
     /// The sheet is seen nearer or farther.
     Zoomed,
     /// A double click away from the frames, in mm of the sheet: the word there is shown in the text.
@@ -1049,10 +1045,6 @@ impl Sheet {
     fn key(&self, place: &mut Place, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Action<Chose>> {
         let n = place.picked?;
         let f = self.frames.get(n)?;
-        if modifiers.command() && key.as_ref() == keyboard::Key::Character("z") {
-            // the text has the undo; a file opened alone is not in it
-            return f.lines.is_some().then(|| Action::publish(Chose::Undo { again: modifiers.shift() }).and_capture());
-        }
         let keyboard::Key::Named(key) = key else { return None };
         let step = match key {
             Named::Escape => {
@@ -1061,6 +1053,11 @@ impl Sheet {
                 }
                 (place.picked, place.keyed) = (None, None);
                 return Some(Action::publish(Chose::Unpicked).and_capture());
+            }
+            // the keyboard goes on to the buttons, and the arrows with it
+            Named::Tab => {
+                (place.picked, place.keyed, place.drag) = (None, None, None);
+                return Some(Action::publish(Chose::Unpicked));
             }
             Named::Delete | Named::Backspace if f.lines.is_some() => {
                 place.picked = None;
@@ -1756,8 +1753,6 @@ mod tests {
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::Delete), none), Some(Chose::Remove(1)));
         assert_eq!(place.picked, None);
         place.picked = Some(0);
-        let z = keyboard::Key::Character("z".into());
-        assert_eq!(key(&sheet, &mut place, bounds, z, keyboard::Modifiers::COMMAND), Some(Chose::Undo { again: false }));
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::Enter), none), Some(Chose::Open(0)));
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::Escape), none), Some(Chose::Unpicked));
         assert_eq!(place.picked, None);

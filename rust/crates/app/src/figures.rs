@@ -2,12 +2,13 @@
 //!
 //! The same line is read by the text crate when the note is laid out.
 
-use iced::widget::{Space, button, column, container, pick_list, row, slider, text, text_input};
+use iced::widget::{Space, column, container, pick_list, row, slider, text, text_input};
 use iced::{Center, Element, Fill};
 
 use crate::app::Choice;
 use crate::i18n::Lang;
 use crate::look::{self, Look};
+use crate::reach::{Kind, arrows, button};
 
 /// The options a picture line keeps, in the order they are written.
 const ORDER: [&str; 10] = ["width", "dark", "detail", "mode", "rotate", "thick", "x", "y", "sheet", "align"];
@@ -317,9 +318,9 @@ impl Dialog {
         let choices = |list: &[(&str, &str)]| -> Vec<Choice> {
             list.iter().map(|(key, name)| Choice::new((*key).to_owned(), lang.t(name))).collect()
         };
-        let pick = |list: Vec<Choice>, key: &str, on: fn(Choice) -> Msg| {
+        let pick = |list: Vec<Choice>, key: &str, on: fn(Choice) -> Msg, width: iced::Length| {
             let chosen = list.iter().find(|c| c.key == key).cloned();
-            pick_list(list, chosen, on).text_size(13).padding([7, 10]).style(look::pick(look))
+            arrows(Kind::List, pick_list(list, chosen, on).width(width).text_size(13).padding([7, 10]).style(look::pick(look)))
         };
         let wrong = !self.width.trim().is_empty() && width_of(&self.width).is_none();
         let width = text_input(&lang.t("pictureAuto"), &self.width)
@@ -342,8 +343,8 @@ impl Dialog {
             .spacing(4),
             row![
                 column![label("pictureWidth"), width].spacing(4),
-                column![label("pictureAlign"), pick(aligns, &self.align, Msg::Align)].spacing(4),
-                column![label("photoRotate"), pick(turns, &self.rotate, Msg::Rotate)].spacing(4),
+                column![label("pictureAlign"), pick(aligns, &self.align, Msg::Align, iced::Shrink)].spacing(4),
+                column![label("photoRotate"), pick(turns, &self.rotate, Msg::Rotate, iced::Shrink)].spacing(4),
             ]
             .spacing(12),
         ]
@@ -369,7 +370,7 @@ impl Dialog {
             ));
         }
         if !self.figure.is_drawing() {
-            body = body.push(column![label("photoMode"), pick(choices(&MODES), &self.mode, Msg::Mode).width(Fill)].spacing(4));
+            body = body.push(column![label("photoMode"), pick(choices(&MODES), &self.mode, Msg::Mode, Fill)].spacing(4));
             let read = lang.t(if self.reading { "readingText" } else { "pictureRead" });
             body = body.push(
                 column![
@@ -384,10 +385,10 @@ impl Dialog {
             );
             body = body.push(
                 row![
-                    column![label("photoDetail"), pick(choices(&DETAILS), &self.detail, Msg::Detail)].spacing(4),
+                    column![label("photoDetail"), pick(choices(&DETAILS), &self.detail, Msg::Detail, iced::Shrink)].spacing(4),
                     column![
                         row![label("photoDark").width(Fill), text(format!("{:+}", self.dark)).size(12).color(soft)],
-                        slider(-50..=50, self.dark, Msg::Dark).step(5),
+                        arrows(Kind::Slider, slider(-50..=50, self.dark, Msg::Dark).step(5)),
                     ]
                     .spacing(8)
                     .width(Fill),

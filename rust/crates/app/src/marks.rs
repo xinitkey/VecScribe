@@ -697,22 +697,22 @@ impl Tool {
         Self::Formula,
     ];
 
-    /// What the button shows, the key of its name and its keys after Cmd or Ctrl.
-    pub fn face(self) -> (&'static str, &'static str, &'static str) {
+    /// What the button shows and the key of its name.
+    pub fn face(self) -> (&'static str, &'static str) {
         match self {
-            Self::Bold => ("B", "fmBold", "B"),
-            Self::Italic => ("I", "fmItalic", "I"),
-            Self::Strike => ("S", "fmStrike", "Shift+X"),
-            Self::Heading => ("H", "fmHeading", "Alt+1, Alt+2"),
-            Self::Bullets => ("•", "fmBullets", "Shift+8"),
-            Self::Numbers => ("1.", "fmNumbers", "Shift+7"),
-            Self::Tasks => ("☐", "fmTasks", ""),
-            Self::Quote => ("❝", "fmQuote", ""),
-            Self::Centre => ("⇔", "fmCentre", "E"),
-            Self::Break => ("⤓", "fmBreak", ""),
-            Self::Graph => ("y(x)", "fmGraph", ""),
-            Self::Qr => ("QR", "fmQr", ""),
-            Self::Formula => ("√x", "fmFormula", "M"),
+            Self::Bold => ("B", "fmBold"),
+            Self::Italic => ("I", "fmItalic"),
+            Self::Strike => ("S", "fmStrike"),
+            Self::Heading => ("H", "fmHeading"),
+            Self::Bullets => ("•", "fmBullets"),
+            Self::Numbers => ("1.", "fmNumbers"),
+            Self::Tasks => ("☐", "fmTasks"),
+            Self::Quote => ("❝", "fmQuote"),
+            Self::Centre => ("⇔", "fmCentre"),
+            Self::Break => ("⤓", "fmBreak"),
+            Self::Graph => ("y(x)", "fmGraph"),
+            Self::Qr => ("QR", "fmQr"),
+            Self::Formula => ("√x", "fmFormula"),
         }
     }
 

@@ -1,0 +1,360 @@
+//! What is around the notes: the tour, the statistics, the report of a problem, new versions, settings.
+
+use super::*;
+
+impl App {
+    /// What the tour sees of the window.
+    pub(super) fn seen(&self) -> tour::Seen {
+        let s = &self.plotter_status;
+        tour::Seen {
+            connected: s.connected,
+            ready: s.readiness.map(|(_, ok)| ok),
+            running: s.job.running(),
+            label: s.job.label.clone(),
+            state: s.job.state.to_owned(),
+            laid: self.laid.as_ref().is_some_and(|l| l.text.as_deref().is_some_and(|t| !t.trim().is_empty())),
+        }
+    }
+
+    pub(super) fn end_tour(&mut self) {
+        self.tour = None;
+        self.welcome = false;
+        if let Err(why) = kept::remember_tour(&self.home) {
+            self.told = Some(why);
+        }
+    }
+
+    /// The extra button of a lesson.
+    pub(super) fn tour_extra(&mut self, extra: tour::Extra) -> Task<Message> {
+        match extra {
+            tour::Extra::Demo if self.plotter_status.connected => Task::none(),
+            tour::Extra::Demo => {
+                self.port = Some("demo".to_owned());
+                self.port_chosen = true;
+                self.handle(Message::Connect)
+            }
+            tour::Extra::Wizard(stage) => self.handle(Message::OpenWizard(stage)),
+            tour::Extra::WrongWay => self.handle(Message::OpenWizard(Stage::Axes)),
+            tour::Extra::Sample => {
+                let sample = self.lang.t("tSampleText");
+                let put = self.put_text((sample, Format::Markdown));
+                Task::batch([put, self.lay_out_now()])
+            }
+        }
+    }
+
+    /// What is on the sheets now, as the statistics name it.
+    pub(super) fn made_from(&self) -> stats::From {
+        match &self.file {
+            None => stats::From::Text,
+            Some(f) if work::is_photo(&f.name) => stats::From::Photo,
+            Some(f) if work::is_drawn(&f.name, f.mode) => stats::From::Drawing,
+            Some(_) => stats::From::Document,
+        }
+    }
+
+    /// A whole sheet was written on a real plotter: counted for the statistics, if they are allowed.
+    pub(super) fn count_sheet(&mut self, label: &str) {
+        let whole = label.starts_with("sheet ") && !label.ends_with(" part");
+        let counted = self.stats.is_some() && self.stats_allowed == Some(true) && !self.plotter_status.simulated;
+        if whole
+            && let Some(from) = self.written_from.take()
+            && counted
+        {
+            Usage::new(&self.home).count(from);
+        }
+    }
+
+    /// Sends the statistics of the days before, if there is where to and the person has allowed them.
+    pub(super) fn send_stats(&self) -> Task<Message> {
+        let Some(to) = self.stats.filter(|_| self.question.is_none() && self.stats_allowed == Some(true)) else {
+            return Task::none();
+        };
+        let home = self.home.clone();
+        let send = move || {
+            let allowed = || kept::consent(&home, legal::STATS).1 == Some(true);
+            Usage::new(&home).send(to.url, stats::today(), allowed)
+        };
+        Task::perform(smol::unblock(send), drop).discard()
+    }
+
+    /// The terms, the policy and the questions about them.
+    pub(super) fn legal(&mut self, msg: legal::Msg) -> Task<Message> {
+        match msg {
+            legal::Msg::SetLang(lang) => return self.handle(Message::SetLang(lang)),
+            legal::Msg::Open(paper) => self.paper = Some(paper),
+            legal::Msg::Close => self.paper = None,
+            legal::Msg::Leave => return iced::exit(),
+            legal::Msg::Accept => {
+                self.keep_consent(None);
+                self.question = legal::next(legal::TERMS, self.stats_allowed, self.stats);
+                return self.send_stats();
+            }
+            legal::Msg::Stats(allowed) => {
+                self.keep_consent(Some((allowed, legal::STATS)));
+                self.stats_allowed = Some(allowed);
+                if !allowed {
+                    Usage::new(&self.home).forget();
+                }
+                if self.question.take().is_some() {
+                    return self.send_stats();
+                }
+            }
+        }
+        Task::none()
+    }
+
+    pub(super) fn keep_consent(&mut self, stats: Option<(bool, u64)>) {
+        if let Err(why) = kept::keep_consent(&self.home, legal::TERMS, stats) {
+            self.told = Some(why);
+        }
+    }
+
+    /// The report of a problem: the person takes it where they like.
+    pub(super) fn report(&mut self, msg: report::Msg) -> Task<Message> {
+        let Some(dialog) = &mut self.report else { return Task::none() };
+        match dialog.update(msg) {
+            report::Step::Nothing => Task::none(),
+            report::Step::Close => {
+                self.report = None;
+                Task::none()
+            }
+            report::Step::Copy(words) => {
+                self.forget_crash();
+                let said = self.tell(self.lang.own("Отчёт скопирован", "The report is copied").to_owned(), false);
+                Task::batch([iced::clipboard::write(words), said])
+            }
+            // the dialog stays: the report is not lost when nothing opens
+            report::Step::Open(words, way) => {
+                self.forget_crash();
+                let copied = self.lang.own("Отчёт скопирован: вставьте его", "The report is copied: paste it there");
+                let said = self.tell_for(copied.to_owned(), false, UNDO_FOR);
+                let opened = Task::perform(smol::unblock(move || update::open_way(way)), Message::PageOpened);
+                Task::batch([iced::clipboard::write(words).chain(opened), said])
+            }
+        }
+    }
+
+    pub(super) fn forget_crash(&mut self) {
+        if self.crash.take().is_some() {
+            crash::forget(&self.home);
+        }
+    }
+
+    /// Whether GitHub is asked by itself: not by a window run without a person, which takes pictures of itself or
+    /// plots on its own.
+    pub(super) fn checks_updates(&self) -> bool {
+        self.choices.check_updates && self.picture.is_none() && self.auto_plot.is_none()
+    }
+
+    /// GitHub asked for the latest release, away from the window.
+    pub(super) fn check_releases(&mut self, asked: bool) -> Task<Message> {
+        if !self.updates.begin() {
+            return Task::none();
+        }
+        Task::perform(smol::unblock(update::fetch), move |answer| Message::Checked(answer, asked))
+    }
+
+    /// Millimetres or inches.
+    pub(super) fn set_units(&mut self, chosen: Units) -> Task<Message> {
+        let was = self.choices.units;
+        self.choices.units = chosen;
+        self.tuning.forget_typed();
+        self.step = units::same_step(self.step, was.jog_steps(), chosen.jog_steps());
+        if self.calibration.is_some() {
+            self.calibration = Some(Calibration::new(&self.profile, chosen));
+        }
+        self.keep_settings();
+        Task::none()
+    }
+
+    /// How many times bigger everything in the window is.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// The window has another size, told in points that the scale had made bigger.
+    pub(super) fn resized(&mut self, size: iced::Size) -> Task<Message> {
+        let fitted = self.measured(size, self.scale);
+        // the scale may have changed since the size was taken
+        if self.choices.scale == 100 { fitted } else { Task::batch([fitted, self.measure()]) }
+    }
+
+    pub(super) fn measured(&mut self, size: iced::Size, scale: f32) -> Task<Message> {
+        self.window = size * scale;
+        self.fit()
+    }
+
+    fn measure(&self) -> Task<Message> {
+        let scale = self.scale;
+        window::latest().and_then(window::size).map(move |size| Message::Measured(size, scale))
+    }
+
+    /// Everything as big as was chosen, or as the window has room for.
+    pub(super) fn fit(&mut self) -> Task<Message> {
+        let scale = desk::fitting(self.choices.scale, self.window);
+        let changed = scale != self.scale;
+        self.scale = scale;
+        self.layout = desk::Layout::new(self.window * (1.0 / scale));
+        if changed { self.measure() } else { Task::none() }
+    }
+
+    pub(super) fn set_scale(&mut self, percent: u32) -> Task<Message> {
+        self.choices.scale = percent;
+        self.keep_settings();
+        self.fit()
+    }
+
+    pub(super) fn scale_by(&mut self, turn: Option<Turn>) -> Task<Message> {
+        let now = self.choices.scale;
+        let next = match turn {
+            None => Some(100),
+            Some(Turn::Up) => desk::SCALES.into_iter().find(|&n| n > now),
+            Some(Turn::Down) => desk::SCALES.into_iter().rev().find(|&n| n < now),
+        };
+        next.map_or_else(Task::none, |percent| self.set_scale(percent))
+    }
+
+    /// Escape closes the dialog on top, unless something typed there would be lost or an answer is needed.
+    pub(super) fn leave(&mut self) -> Task<Message> {
+        let close = if self.closing.is_some() {
+            Message::Stay
+        } else if self.paper.is_some() {
+            Message::Legal(legal::Msg::Close)
+        } else if self.question.is_some() || self.report.is_some() {
+            return Task::none();
+        } else if self.asking.is_some() {
+            Message::Answer(false)
+        } else if self.wizard.is_some() || self.calibration.is_some() {
+            return Task::none();
+        } else if self.notebook.dialog.is_some() {
+            Message::Notes(notebook::Msg::Close)
+        } else if self.samples.is_some() {
+            Message::Samples(samples::Msg::Close)
+        } else if self.figure.is_some() || self.table.is_some() {
+            return Task::none();
+        } else if self.keys_dialog.is_some() {
+            Message::Keys(keys::Msg::Close)
+        } else if !self.settings {
+            return Task::none();
+        } else {
+            Message::CloseSettings
+        };
+        self.handle(close)
+    }
+
+    /// Something was said in the dialog of the hot keys.
+    pub(super) fn keys_said(&mut self, msg: keys::Msg) {
+        let Some(dialog) = &mut self.keys_dialog else { return };
+        match dialog.update(msg, &mut self.choices.keys, self.lang) {
+            keys::Step::Nothing => {}
+            keys::Step::Keep => self.keep_settings(),
+            keys::Step::Close => self.keys_dialog = None,
+        }
+    }
+
+    /// A hot key was pressed: it does what its button does, and nothing when there is no such button now.
+    pub(super) fn by_key(&mut self, deed: Deed) -> Task<Message> {
+        if self.asks() && !deed.anywhere() {
+            return Task::none();
+        }
+        let job = self.plotter_status.job.state;
+        let text = self.file.is_none();
+        let message = match deed {
+            Deed::Write if self.may_write() => Message::WriteSheet,
+            Deed::Pause if job == "running" => Message::Pause,
+            // the pen goes on only when the whole window is seen
+            Deed::Pause if matches!(job, "paused" | "held") && !self.asks() => Message::Resume,
+            Deed::Stop if self.plotter_status.connected => Message::Stop,
+            Deed::NewNote => Message::Notes(notebook::Msg::New),
+            Deed::Notes => Message::Notes(notebook::Msg::Open),
+            Deed::Open => Message::Choose(Wanted::File),
+            Deed::Table if self.tools_on() => Message::OpenTable(None),
+            Deed::Picture if self.tools_on() => Message::Choose(Wanted::Pictures),
+            Deed::Gcode if self.may_save() => Message::SaveGcode,
+            Deed::Undo if text => Message::Undo,
+            Deed::Redo if text => Message::Redo,
+            Deed::Find => Message::Seek(seek::Msg::Open),
+            Deed::FindNext => Message::Seek(seek::Msg::Next),
+            Deed::FindBack => Message::Seek(seek::Msg::Back),
+            Deed::SheetOn if !self.plotter_status.job.running() && self.page + 1 < self.sheets() => Message::Page(self.page + 1),
+            Deed::SheetBack if !self.plotter_status.job.running() && self.page > 0 => Message::Page(self.page - 1),
+            Deed::Nearer => Message::Zoom(1),
+            Deed::Farther => Message::Zoom(-1),
+            Deed::WholeSheet => Message::Zoom(0),
+            Deed::Settings => Message::OpenSettings,
+            Deed::Keys => Message::OpenKeys,
+            Deed::Bigger => Message::ScaleBy(Some(Turn::Up)),
+            Deed::Smaller => Message::ScaleBy(Some(Turn::Down)),
+            Deed::UsualSize => Message::ScaleBy(None),
+            // what the editor does by itself, and what cannot be done now
+            _ => return Task::none(),
+        };
+        self.handle(message)
+    }
+
+    /// The minutes till the plotter's sleep are typed.
+    pub(super) fn sleep_minutes(&mut self, typed: String) -> Task<Message> {
+        if let Some(n) = kept::sleep_minutes(&typed) {
+            self.choices.sleep_minutes = n;
+            self.plotter.sleep_after(Duration::from_secs(u64::from(n) * 60));
+            self.keep_settings();
+        }
+        self.sleep_typed = Some(typed);
+        Task::none()
+    }
+
+    /// The answer of GitHub, and whether the check was asked for.
+    pub(super) fn checked(&mut self, answer: Result<Release, CheckError>, asked: bool) -> Task<Message> {
+        self.updates.end(&answer, Instant::now());
+        // being offline is not worth a word unless the check was asked for
+        if let Err(why) = answer
+            && asked
+        {
+            eprintln!("update check: {}", why.message);
+            return self.tell(self.lang.t(&format!("e.{}", why.code)), true);
+        }
+        Task::none()
+    }
+
+    /// «Что отправляется»: the next report, word for word.
+    pub(super) fn what_is_sent(&self) -> Task<Message> {
+        let usage = Usage::new(&self.home);
+        let report = move || {
+            let report = usage.next(stats::today(), &system::place());
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        };
+        let read = |report| Message::Legal(legal::Msg::Open(Paper::Report(report)));
+        Task::perform(smol::unblock(report), read)
+    }
+
+    /// The system has named itself for «Сообщить о проблеме».
+    pub(super) fn report_ready(&mut self, system: &str) -> Task<Message> {
+        let s = &self.plotter_status;
+        let firmware = (s.connected && !s.simulated && !s.version.is_empty()).then_some(s.version.as_str());
+        self.report = Some(report::Dialog::new(self.lang, system, firmware, self.crash.as_ref()));
+        Task::none()
+    }
+
+    /// What the card of the tour asks for.
+    pub(super) fn tour_said(&mut self, msg: tour::Msg) -> Task<Message> {
+        let now = self.seen();
+        let Some(tour) = &mut self.tour else { return Task::none() };
+        match tour.update(msg, &now) {
+            tour::Outcome::Stay => {}
+            tour::Outcome::End => self.end_tour(),
+            tour::Outcome::Extra(extra) => return self.tour_extra(extra),
+        }
+        Task::none()
+    }
+
+    /// A picture of the window was asked for at the start.
+    pub(super) fn picture_due(&mut self) -> Task<Message> {
+        // During a demo the next status arrives in 250 ms, before the screenshot.
+        // Keep the rendered editor alive until the frame is copied.
+        self.taking_picture = true;
+        window::latest()
+            .and_then(|id| Task::future(smol::Timer::after(Duration::from_millis(300))).then(move |_| window::screenshot(id)))
+            .map(Message::Pictured)
+    }
+}

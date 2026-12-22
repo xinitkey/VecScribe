@@ -1,6 +1,7 @@
 //! How the window is laid out: the note, its sheet and the plotter, where the page of the Python program has them.
 
 use super::*;
+use crate::reach::{Kind, arrows};
 use crate::tuning::Group;
 use iced::widget::{column, row};
 use vecscribe_machine::profile::Corner;
@@ -134,6 +135,8 @@ impl App {
         let window = column![self.news(), self.crashed(), desk];
         let lang = self.lang;
         let mut layers: Vec<Element<'_, Message>> = vec![window.into()];
+        // the last of the dialogs: what lies under it is out of reach
+        let mut top = 0;
         if let Some(tour) = &self.tour {
             let now = self.seen();
             // over the sheet, above its foot, so that it hides no button of the panels; a sheet too narrow for it does not
@@ -150,22 +153,32 @@ impl App {
             );
         }
         if self.welcome && self.question.is_none() {
+            top = layers.len();
             layers.push(veil(self.welcome_view()));
         }
         if self.settings {
+            top = layers.len();
             layers.push(veil(self.settings_view()));
         }
+        if let Some(dialog) = &self.keys_dialog {
+            top = layers.len();
+            layers.push(veil(dialog.view(&self.choices.keys, lang, self.look).map(Message::Keys)));
+        }
         if let Some(table) = &self.table {
+            top = layers.len();
             layers.push(veil(table.view(lang, self.look).map(Message::Table)));
         }
         if let Some(figure) = &self.figure {
+            top = layers.len();
             layers.push(veil(figure.view(lang, self.look).map(Message::Figure)));
         }
         if let Some(samples) = &self.samples {
             let current = self.choices.font.as_deref().unwrap_or(DEFAULT_FONT);
+            top = layers.len();
             layers.push(veil(samples.view(lang, self.look, current).map(Message::Samples)));
         }
         if let Some(notes) = self.notebook.view(lang, self.look) {
+            top = layers.len();
             layers.push(veil(notes.map(Message::Notes)));
         }
         if let Some(c) = &self.calibration {
@@ -176,6 +189,7 @@ impl App {
                 profile: &self.profile,
                 acting: self.acting,
             };
+            top = layers.len();
             layers.push(veil(c.view(&seen).map(Message::Calibrate)));
         }
         if let Some(w) = &self.wizard {
@@ -186,6 +200,7 @@ impl App {
                 profile: &self.profile,
                 sheet: self.sheet_size(),
             };
+            top = layers.len();
             layers.push(veil(w.view(&seen).map(Message::Wizard)));
         }
         let quiet = |label: &'static str, message: Message| {
@@ -213,15 +228,19 @@ impl App {
             .padding(24)
             .max_width(460)
             .style(look::dialog(self.look));
+            top = layers.len();
             layers.push(veil(ask.into()));
         }
         if let Some(dialog) = &self.report {
+            top = layers.len();
             layers.push(veil(dialog.view(lang, self.look).map(Message::Report)));
         }
         if let Some(question) = self.question {
+            top = layers.len();
             layers.push(veil(legal::ask(question, lang, self.look).map(Message::Legal)));
         }
         if let Some(paper) = &self.paper {
+            top = layers.len();
             layers.push(veil(paper.view(lang, self.look, self.stats).map(Message::Legal)));
         }
         if self.closing.is_some() {
@@ -244,6 +263,7 @@ impl App {
             .padding(24)
             .max_width(460)
             .style(look::dialog(self.look));
+            top = layers.len();
             layers.push(veil(question.into()));
         }
         if self.hovering {
@@ -253,13 +273,22 @@ impl App {
         if let Some(message) = self.asks().then(|| self.message()).flatten() {
             layers.push(container(message).center_x(Fill).align_bottom(Fill).padding(28).into());
         }
-        stack(layers).into()
+        let all = stack(layers.into_iter().enumerate().map(|(n, layer)| reach::under(n < top, layer)));
+        let moves = self.acting || self.plotter_status.job.running();
+        reach::heard(
+            move |event| match keys::heard(event, &self.choices.keys, self.keys_dialog.as_ref(), moves) {
+                Taken::Yes(says) => Taken::Yes(says.map(Message::Key)),
+                Taken::No => Taken::No,
+            },
+            all,
+        )
     }
 
     /// Whether a dialog lies over the window.
-    fn asks(&self) -> bool {
+    pub(super) fn asks(&self) -> bool {
         self.welcome
             || self.settings
+            || self.keys_dialog.is_some()
             || self.table.is_some()
             || self.figure.is_some()
             || self.samples.is_some()
@@ -350,6 +379,16 @@ impl App {
                         (lang.own("Дюймы", "Inches"), Message::SetUnits(Units::Inches), !mm),
                     ),
                 ),
+                self.scale_view(),
+                line(
+                    Deed::Keys.name(lang),
+                    row![
+                        button(text(lang.own("Посмотреть и изменить", "See and change")).size(13).center())
+                            .padding([8, 12])
+                            .style(look::quiet(self.look))
+                            .on_press(Message::OpenKeys)
+                    ],
+                ),
                 self.sleep_view(),
                 self.about_view(),
             ]
@@ -359,6 +398,31 @@ impl App {
         .max_width(520)
         .style(look::dialog(self.look))
         .into()
+    }
+
+    /// How big everything in the window is.
+    fn scale_view(&self) -> Element<'_, Message> {
+        let (lang, look) = (self.lang, self.look);
+        let chosen = self.choices.scale;
+        let one = |&percent: &u32| {
+            button(text(format!("{percent} %")).size(13).center())
+                .padding([8, 12])
+                .style(if percent == chosen { look::main } else { look::quiet_button(look) })
+                .on_press(Message::SetScale(percent))
+                .into()
+        };
+        let choice = row(desk::SCALES.iter().map(one)).spacing(8);
+        let line = row![text(lang.own("Масштаб", "Scale")).size(14).width(Fill), choice].spacing(16).align_y(Center);
+        let now = (self.scale * 100.0).round() as u32;
+        let less = (now < chosen).then(|| {
+            let (n, all) = (now.to_string(), chosen.to_string());
+            let words = lang.own(
+                "Сейчас помещается только {n} %. Увеличьте окно, и станет {all} %.",
+                "Only {n} % fits now. Make the window bigger to get {all} %.",
+            );
+            text(i18n::fill(words.to_owned(), &[("n", n), ("all", all)])).size(12).color(look.soft())
+        });
+        column![line, less].spacing(8).into()
     }
 
     /// When the plotter lets its motors go by itself.
@@ -560,7 +624,8 @@ impl App {
         let hint = |words: String| text(words).size(12).color(look.soft());
         let free = !self.choosing;
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
-        let head = self.notebook.head(lang, look, Icon::Note.view(20.)).map(Message::Notes);
+        let icon = (self.layout.left >= 300.0).then(|| Icon::Note.view(20.));
+        let head = self.notebook.head(lang, look, icon).map(Message::Notes);
         if let Some(f) = &self.file {
             // the file stands where the text stood; the text comes back when the file is taken away
             let name = container(text(f.name.as_str()).size(14)).padding(12).width(Fill).style(look::note(look.line()));
@@ -568,6 +633,9 @@ impl App {
         } else {
             if self.tools_on() {
                 parts.push(self.tool_bar());
+            }
+            if let Some(seek) = &self.seek {
+                parts.push(seek.view(lang, look).map(Message::Seek));
             }
             parts.push(tour::ring(lit, Target::Text, self.text_field()));
         }
@@ -685,7 +753,7 @@ impl App {
 
     /// A list to choose from, as wide as its place.
     fn pick(&self, of: Vec<Choice>, chosen: Option<Choice>, say: impl Fn(Choice) -> Message + 'static) -> Element<'_, Message> {
-        pick_list(of, chosen, say).width(Fill).text_size(BUTTON).padding(PAD).style(look::pick(self.look)).into()
+        arrows(Kind::List, pick_list(of, chosen, say).width(Fill).text_size(BUTTON).padding(PAD).style(look::pick(self.look)))
     }
 
     /// What can be dropped on the window now.
@@ -748,39 +816,15 @@ impl App {
     fn text_field(&self) -> Element<'_, Message> {
         let lang = self.lang;
         let tools = self.tools_on();
+        let keys = &self.choices.keys;
         text_editor(&self.editor)
             .id(EDITOR)
             .placeholder(lang.own("Введите или вставьте текст…", "Type or paste your text…"))
             // a word longer than the line would run out of the field, over the sheet
             .wrapping(text::Wrapping::WordOrGlyph)
             .on_action(Message::Edited)
-            .key_binding(move |press| {
-                let m = press.modifiers;
-                let command = m.command();
-                let custom = |message| Some(text_editor::Binding::Custom(message));
-                // the keys of the page's bar; Ctrl+M on every system, as Cmd+M hides a window of macOS
-                let plain = command && !m.shift() && !m.alt();
-                match press.key.to_latin(press.physical_key) {
-                    Some('z') if command && m.shift() => custom(Message::Redo),
-                    Some('z') if command => custom(Message::Undo),
-                    Some('y') if command => custom(Message::Redo),
-                    Some('b') if tools && plain => custom(Message::Mark(Tool::Bold)),
-                    Some('i') if tools && plain => custom(Message::Mark(Tool::Italic)),
-                    Some('e') if tools && plain => custom(Message::Mark(Tool::Centre)),
-                    Some('x') if tools && command && m.shift() && !m.alt() => custom(Message::Mark(Tool::Strike)),
-                    Some('8') if tools && command && m.shift() && !m.alt() => custom(Message::Mark(Tool::Bullets)),
-                    Some('7') if tools && command && m.shift() && !m.alt() => custom(Message::Mark(Tool::Numbers)),
-                    Some('m') if tools && m.control() && !m.shift() && !m.alt() => custom(Message::Mark(Tool::Formula)),
-                    Some('1') if tools && command && m.alt() && !m.shift() => custom(Message::MarkKey(MarkKey::Heading(1))),
-                    Some('2') if tools && command && m.alt() && !m.shift() => custom(Message::MarkKey(MarkKey::Heading(2))),
-                    _ if press.key == Key::Named(keyboard::key::Named::Tab) => (tools && !command && !m.alt())
-                        .then(|| text_editor::Binding::Custom(Message::MarkKey(MarkKey::Tab(m.shift())))),
-                    _ if tools && press.key == Key::Named(keyboard::key::Named::Enter) && !command && !m.shift() && !m.alt() => {
-                        custom(Message::MarkKey(MarkKey::Enter))
-                    }
-                    _ => text_editor::Binding::from_key_press(press),
-                }
-            })
+            .key_binding(move |press| editor_key(press, tools, keys))
+            .highlight_with::<seek::Painter>(self.coloured(), seek::paint)
             .padding(12)
             .size(15)
             .height(self.layout.editor)
@@ -794,14 +838,12 @@ impl App {
             return Space::new().into();
         }
         let (lang, look) = (self.lang, self.look);
-        let mod_name = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let tip = |words: String| container(text(words).size(12)).padding([4, 8]).style(look::dialog(look));
         let bar = |&tool: &Tool| {
-            let (face, key, keys) = tool.face();
-            let name = match keys {
-                "" => lang.t(key),
-                _ => format!("{} ({}+{keys})", lang.t(key), if tool == Tool::Formula { "Ctrl" } else { mod_name }),
-            };
+            let (face, key) = tool.face();
+            let keys: Vec<String> =
+                Deed::all().filter(|d| d.tool() == Some(tool)).filter_map(|d| self.choices.keys.shown(d, lang)).collect();
+            let name = if keys.is_empty() { lang.t(key) } else { format!("{} ({})", lang.t(key), keys.join(", ")) };
             let pressed = tool == Tool::Formula && self.palette.is_some();
             // the letters show what they do, as on the page
             let face: Element<'static, Message> = match tool {
@@ -829,8 +871,17 @@ impl App {
             };
             Element::from(container(tooltip(b, tip(name), tooltip::Position::Bottom).gap(4)).width(iced::FillPortion(width)))
         };
+        let find = button(container(Icon::Find.view(16.0)).center_x(Fill))
+            .padding([6, 0])
+            .width(Fill)
+            .style(if self.seek.is_some() { look::quiet_button(look) } else { look::plain })
+            .on_press(Message::Seek(if self.seek.is_some() { seek::Msg::Close } else { seek::Msg::Open }));
+        let keys = self.choices.keys.shown(Deed::Find, lang).map_or_else(String::new, |keys| format!(" ({keys})"));
+        let name = tip(format!("{}{keys}", Deed::Find.name(lang)));
+        let find = container(tooltip(find, name, tooltip::Position::Bottom).gap(4)).width(iced::FillPortion(5));
         let tools =
-            column![row(Tool::ALL[..7].iter().map(bar)).spacing(2), row(Tool::ALL[7..].iter().map(bar)).spacing(2)].spacing(2);
+            column![row(Tool::ALL[..7].iter().map(bar)).push(find).spacing(2), row(Tool::ALL[7..].iter().map(bar)).spacing(2)]
+                .spacing(2);
         let mut all = column![container(tools).padding(4).style(look::well(look))].spacing(8);
         if let Some(shown) = self.palette {
             let groups = marks::formula_groups();
@@ -920,7 +971,7 @@ impl App {
             button(words).padding([5, 4]).style(look::plain).on_press(message)
         };
         let mut line: Vec<Element<'_, Message>> = Vec::new();
-        let sheets = self.laid.as_ref().map_or(0, |l| l.sheets.len());
+        let sheets = self.sheets();
         if sheets > 1 {
             // the first, the last and those around the one shown
             let running = self.plotter_status.job.running();
@@ -991,7 +1042,7 @@ impl App {
                 let active = self.sheet.choosing || self.part_box().is_some();
                 line.push(link(lang.t(if active { "partWhole" } else { "partChoose" }), Message::Part).into());
             }
-            if self.facts.is_some() && strokes && self.rest.is_none() {
+            if self.may_save() {
                 line.push(link(lang.t("download"), Message::SaveGcode).into());
             }
             if self.sheet.choosing {
@@ -1077,12 +1128,15 @@ impl App {
                 .style(look::main)
                 .on_press_maybe(ready.then_some(Message::Connect))
         };
-        let list = pick_list(ports, chosen, Message::Port)
-            .placeholder(lang.own("Выберите порт", "Choose a port"))
-            .width(Fill)
-            .text_size(BUTTON)
-            .padding(PAD)
-            .style(look::pick(look));
+        let list = arrows(
+            Kind::List,
+            pick_list(ports, chosen, Message::Port)
+                .placeholder(lang.own("Выберите порт", "Choose a port"))
+                .width(Fill)
+                .text_size(BUTTON)
+                .padding(PAD)
+                .style(look::pick(look)),
+        );
         let port =
             row![column![self.label("port"), list].spacing(4).width(Fill), link.padding(PAD)].spacing(10).align_y(iced::Bottom);
         if !s.job.running() {
@@ -1318,16 +1372,11 @@ impl App {
                 .on_press_maybe(message)
         };
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
-        let sheet_there = self.laid.as_ref().is_some_and(|l| l.sheets.get(self.page).is_some_and(|s| !s.is_empty()));
         if self.rest.is_none() && !s.job.running() {
             let key = if self.part_box().is_some() { "writePart" } else { "writeSheet" };
             let words = text(lang.tf(key, &[("i", (self.page + 1).to_string())])).size(15).font(look::BOLD);
             let write = button(words.width(Fill).center()).padding(12).width(Fill).style(look::main);
-            parts.push(tour::ring(
-                lit,
-                Target::Write,
-                write.on_press_maybe((free && sheet_there && self.ready_to_write()).then_some(Message::WriteSheet)),
-            ));
+            parts.push(tour::ring(lit, Target::Write, write.on_press_maybe(self.may_write().then_some(Message::WriteSheet))));
         }
         if let Some(left) = &s.unfinished {
             parts.push(rest::view(lang, look, left, self.rest.as_ref(), free).map(Message::Rest));
