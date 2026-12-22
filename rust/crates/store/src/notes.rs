@@ -3,14 +3,21 @@
 //! One JSON file per note, so a damaged file loses one note and never the rest. A note that is removed waits in a trash
 //! folder for a month.
 
+mod bring;
+mod search;
+
+use std::cmp::Ordering;
 use std::fmt;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{Map, Value, json};
 
 use crate::files::{changed_at, replace_for_good, seconds_now, touch};
+pub use bring::{Brought, NoteFile, with_pictures};
+pub use search::{Found, Snippet};
 
 /// Bytes of one text.
 pub const MAX_TEXT: usize = 2 * 1024 * 1024;
@@ -189,6 +196,7 @@ pub struct NoteStore {
     trash: PathBuf,
     clock: Clock,
     lock: Mutex<()>,
+    texts: Mutex<search::Texts>,
 }
 
 impl fmt::Debug for NoteStore {
@@ -219,7 +227,7 @@ impl NoteStore {
     #[must_use]
     pub fn with_clock(folder: impl Into<PathBuf>, clock: Clock) -> Self {
         let folder = folder.into();
-        Self { trash: folder.join("trash"), folder, clock, lock: Mutex::new(()) }
+        Self { trash: folder.join("trash"), folder, clock, lock: Mutex::new(()), texts: Mutex::default() }
     }
 
     fn lock(&self) -> MutexGuard<'_, ()> {
@@ -230,8 +238,7 @@ impl NoteStore {
     #[must_use]
     pub fn list(&self, trash: Place) -> Vec<Summary> {
         let _one = self.lock();
-        let folder = if trash == Place::Trash { &self.trash } else { &self.folder };
-        let mut found: Vec<Summary> = files(folder)
+        let mut found: Vec<Summary> = files(self.folder_of(trash))
             .into_iter()
             .filter_map(|(_, path)| {
                 let note = read(&path).ok()?;
@@ -239,8 +246,12 @@ impl NoteStore {
                 Some(summary(&note, deleted))
             })
             .collect();
-        found.sort_by(|a, b| b.changed.total_cmp(&a.changed).then_with(|| a.id.cmp(&b.id)));
+        found.sort_by(newest_first);
         found
+    }
+
+    fn folder_of(&self, place: Place) -> &Path {
+        if place == Place::Trash { &self.trash } else { &self.folder }
     }
 
     /// A note with its text.
@@ -420,8 +431,7 @@ impl NoteStore {
         if !is_id(id) {
             return Err(NoteError::NoNote);
         }
-        let folder = if place == Place::Trash { &self.trash } else { &self.folder };
-        Ok(folder.join(format!("{id}.json")))
+        Ok(self.folder_of(place).join(format!("{id}.json")))
     }
 
     fn new_id(&self) -> Result<String, NoteError> {
@@ -454,6 +464,11 @@ pub enum Place {
     Trash,
 }
 
+/// The order of the lists: the note changed last comes first.
+fn newest_first(a: &Summary, b: &Summary) -> Ordering {
+    b.changed.total_cmp(&a.changed).then_with(|| a.id.cmp(&b.id))
+}
+
 /// Sixteen small hexadecimal digits, so that no name leads out of the folder.
 fn is_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -477,11 +492,13 @@ fn read(path: &Path) -> Result<Note, NoteError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(NoteError::NoNote),
         Err(_) => return Err(damaged()),
     };
-    let data: Map<String, Value> = match serde_json::from_str(&text) {
-        Ok(Value::Object(data)) => data,
-        _ => return Err(damaged()),
-    };
-    note_of(&data, &id).ok_or_else(damaged)
+    parsed(&text, &id).ok_or_else(damaged)
+}
+
+/// The note in the text of a file.
+fn parsed(text: &str, id: &str) -> Option<Note> {
+    let data: Value = serde_json::from_str(text).ok()?;
+    note_of(data.as_object()?, id)
 }
 
 /// As the Python version reads them; a whole number may also be written as a fraction or a word.
@@ -519,19 +536,27 @@ fn note_of(data: &Map<String, Value>, id: &str) -> Option<Note> {
         created: or("created", 0.0)?,
         changed: or("changed", 0.0)?,
         rev: data.get("rev").map_or(Some(0), whole)?,
-        next: versions.iter().map(|v| v.n + 1).fold(next, i64::max),
+        next: versions.iter().map(|v| v.n.saturating_add(1)).fold(next, i64::max),
         versions,
     })
 }
 
 fn write(folder: &Path, note: &Note) -> Result<(), NoteError> {
+    write_file(folder, &note.id, &file_of(note))
+}
+
+/// The text of a note's file.
+fn file_of(note: &Note) -> String {
     let versions: Vec<Value> =
         note.versions.iter().map(|v| json!({"n": v.n, "at": v.at, "text": v.text, "format": v.format.name()})).collect();
     let data = json!({"id": note.id, "title": note.title, "text": note.text, "format": note.format.name(),
                       "created": note.created, "changed": note.changed, "rev": note.rev, "versions": versions,
                       "next": note.next});
-    let path = folder.join(format!("{}.json", note.id));
-    replace_for_good(&path, &data.to_string(), &folder.join(format!("{}.part", note.id))).map_err(io)
+    data.to_string()
+}
+
+fn write_file(folder: &Path, id: &str, text: &str) -> Result<(), NoteError> {
+    replace_for_good(&folder.join(format!("{id}.json")), text, &folder.join(format!("{id}.part"))).map_err(io)
 }
 
 /// A version, unless the same text is the last one or there is nothing in it.
@@ -724,9 +749,14 @@ fn is_decimal(c: char) -> bool {
 
 /// The names in `](name)` that have no space or bracket in them.
 fn picture_names(text: &str) -> impl Iterator<Item = &str> {
+    picture_places(text).map(|place| &text[place])
+}
+
+/// Where those names stand.
+fn picture_places(text: &str) -> impl Iterator<Item = Range<usize>> {
     text.match_indices("](").filter_map(move |(at, _)| {
         let rest = &text[at + 2..];
         let end = rest.find(|c: char| c == ')' || c == '(' || is_space(c))?;
-        (end > 0 && rest[end..].starts_with(')')).then(|| &rest[..end])
+        (end > 0 && rest[end..].starts_with(')')).then_some(at + 2..at + 2 + end)
     })
 }

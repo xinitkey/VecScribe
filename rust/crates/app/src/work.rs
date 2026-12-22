@@ -1,5 +1,6 @@
 //! Laying a note out, away from the window: a text, a document, a photo or a drawing on the sheets of the plotter.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -7,13 +8,15 @@ use serde_json::{Map, Value};
 use vecscribe_drawings::{DrawingOptions, Keep, Lettering, file_as_text, is_drawing};
 use vecscribe_fonts::{FontLibrary, TECHNICAL_FONT};
 use vecscribe_geometry::in_parallel;
-use vecscribe_layout::{Element, ElementKind, HandStyle, HandStyleData, SheetSpec, SheetSpecData};
+use vecscribe_layout::{Element, ElementKind, HandStyle, HandStyleData, Part, Pens, SheetSpec, SheetSpecData};
 use vecscribe_machine::geometry::Order;
-use vecscribe_machine::plotting::{Program, make_program};
+use vecscribe_machine::pens::SheetPens;
+use vecscribe_machine::plotting::{Program, make_program_with_pens};
 use vecscribe_machine::profile::{MachineProfile, ProfileStore};
 use vecscribe_notes::{
     FileOptions, Note, NoteError, NoteOptions, note_from_drawing, note_from_file, note_from_text, parse_page_list,
 };
+use vecscribe_paper::{How, Ink, Ruling};
 use vecscribe_photos::{Mode, PhotoOptions};
 use vecscribe_text::Format;
 use vecscribe_text::error::{DocumentError, ErrorValue};
@@ -99,6 +102,8 @@ pub struct Refusal {
 #[derive(Debug, Clone)]
 pub struct Laid {
     pub sheets: Arc<Sheets>,
+    /// What every stroke of them belongs to.
+    pub parts: Arc<Vec<Vec<Part>>>,
     pub width: f32,
     pub height: f32,
     /// What the carriage gets to: left, top, right, bottom.
@@ -354,12 +359,19 @@ pub struct Facts {
     pub strokes: usize,
     /// How long it takes, s.
     pub seconds: f64,
+    /// How often another pen is asked for.
+    pub changes: usize,
 }
 
 /// The program of strokes as the plotter would get it, with the profile kept in `home`; none when they cannot be
 /// written (beyond the reach, no size).
-fn program(home: &Path, strokes: &[vecscribe_geometry::Stroke], width: f64, height: f64) -> Result<Program, String> {
-    make_program(strokes, width, height, &profile_of(home), Order::Best).map_err(|e| e.to_string())
+fn program(
+    home: &Path,
+    strokes: &[vecscribe_geometry::Stroke],
+    pens: &SheetPens,
+    (width, height): (f64, f64),
+) -> Result<Program, String> {
+    make_program_with_pens(strokes, pens, None, width, height, &profile_of(home), Order::Best).map_err(|e| e.to_string())
 }
 
 /// The profile kept in `home`, else the usual one.
@@ -368,20 +380,23 @@ fn profile_of(home: &Path) -> MachineProfile {
 }
 
 /// What writing the strokes takes; none when they cannot be written.
-pub fn facts(home: &Path, strokes: &[vecscribe_geometry::Stroke], width: f64, height: f64) -> Option<Facts> {
+pub fn facts(home: &Path, strokes: &[vecscribe_geometry::Stroke], pens: &SheetPens, size: (f64, f64)) -> Option<Facts> {
     if strokes.is_empty() {
         return None;
     }
-    let program = program(home, strokes, width, height).ok()?;
-    Some(Facts { strokes: program.report().strokes, seconds: program.report().seconds })
+    let program = program(home, strokes, pens, size).ok()?;
+    let report = program.report();
+    Some(Facts { strokes: report.strokes, seconds: report.seconds, changes: report.stops })
 }
 
 /// What every sheet of a note takes, and what it was found for.
 #[derive(Debug)]
 pub struct Timed {
     sheets: Arc<Sheets>,
+    parts: Arc<Vec<Vec<Part>>>,
     size: (f64, f64),
     profile: MachineProfile,
+    pens: Pens,
     /// s; none: the sheet cannot be written.
     seconds: Vec<Option<f64>>,
 }
@@ -393,8 +408,9 @@ impl Timed {
     }
 
     /// What was found for a sheet, if it is still that sheet.
-    fn known(&self, n: usize, strokes: &[vecscribe_geometry::Stroke]) -> Option<Option<f64>> {
-        self.sheets.get(n).filter(|of| **of == strokes).map(|_| self.seconds[n])
+    fn known(&self, n: usize, strokes: &[vecscribe_geometry::Stroke], parts: Option<&Vec<Part>>) -> Option<Option<f64>> {
+        let same = self.parts.get(n) == parts && self.sheets.get(n).is_some_and(|of| *of == strokes);
+        same.then(|| self.seconds[n])
     }
 }
 
@@ -402,15 +418,16 @@ impl Timed {
 /// sheets of before are not worth the processors' time. Nor are those that were timed `before` and have not changed.
 pub fn total(
     home: &Path,
-    sheets: &Arc<Sheets>,
+    (sheets, parts): (&Arc<Sheets>, &Arc<Vec<Vec<Part>>>),
+    pens: &Pens,
     size: (f64, f64),
     before: Option<&Timed>,
     wanted: impl Fn() -> bool + Sync,
 ) -> Option<Timed> {
     let profile = profile_of(home);
-    let before = before.filter(|t| t.size == size && t.profile == profile);
+    let before = before.filter(|t| t.size == size && t.profile == profile && t.pens == *pens);
     let seconds = in_parallel(sheets.len(), |i| {
-        if let Some(known) = before.and_then(|t| t.known(i, &sheets[i])) {
+        if let Some(known) = before.and_then(|t| t.known(i, &sheets[i], parts.get(i))) {
             return known;
         }
         if sheets[i].is_empty() {
@@ -419,9 +436,11 @@ pub fn total(
         if !wanted() {
             return None;
         }
-        make_program(&sheets[i], size.0, size.1, &profile, Order::Best).ok().map(|p| p.report().seconds)
+        let pens = vecscribe_notes::pens_of(parts.get(i).map_or(&[][..], Vec::as_slice), pens);
+        let made = make_program_with_pens(&sheets[i], &pens, None, size.0, size.1, &profile, Order::Best);
+        made.ok().map(|p| p.report().seconds)
     });
-    wanted().then(|| Timed { sheets: Arc::clone(sheets), size, profile, seconds })
+    wanted().then(|| Timed { sheets: Arc::clone(sheets), parts: Arc::clone(parts), size, profile, pens: pens.clone(), seconds })
 }
 
 /// Puts the program of the strokes in `folder` as `sheet-N.gcode`, beside the files that are there already as a
@@ -430,18 +449,73 @@ pub fn save_gcode(
     home: &Path,
     folder: &Path,
     strokes: &[vecscribe_geometry::Stroke],
-    (width, height): (f64, f64),
+    pens: &SheetPens,
+    size: (f64, f64),
     page: usize,
 ) -> Result<PathBuf, String> {
-    let program = program(home, strokes, width, height)?;
+    let program = program(home, strokes, pens, size)?;
+    put_new(folder, &format!("sheet-{}", page + 1), "gcode", program.gcode().as_bytes())
+}
+
+/// Puts all the sheets of the note as one PDF in `folder`, named as the note, in the colours of the pens.
+pub fn save_pdf(folder: &Path, title: &str, laid: &Laid, pens: &Pens) -> Result<PathBuf, String> {
+    let (cell, x, y) = laid.grid;
+    let ruling = (cell > 0.0).then(|| Ruling::Squares { cell: cell.into(), x: x.into(), y: y.into() });
+    let used = pens.used();
+    // the strokes of every pen by themselves, when there are several
+    let apart = |sheet: usize| -> Vec<Vec<vecscribe_geometry::Stroke>> {
+        let (strokes, parts) = (&laid.sheets[sheet], &laid.parts[sheet]);
+        let of = |pen| strokes.iter().zip(parts).filter(move |(_, part)| pens.of(**part) == pen).map(|(s, _)| s.clone());
+        used.iter().map(|&pen| of(pen).collect()).collect()
+    };
+    let several: Vec<_> = if used.len() > 1 { (0..laid.sheets.len()).map(apart).collect() } else { Vec::new() };
+    let written = |sheet: usize| match several.get(sheet) {
+        Some(apart) => used.iter().zip(apart).map(|(&pen, strokes)| (pen, strokes.as_slice())).collect(),
+        None => vec![(used[0], laid.sheets[sheet].as_slice())],
+    };
+    let ink = |(pen, strokes)| Ink { strokes, colour: Some(pens.look(pen).colour) };
+    let on_paper = |sheet| vecscribe_paper::Sheet {
+        width: laid.width.into(),
+        height: laid.height.into(),
+        ink: written(sheet).into_iter().map(ink).collect(),
+        ruling,
+        margin: None,
+    };
+    let sheets: Vec<_> = (0..laid.sheets.len()).map(on_paper).collect();
+    put_new(folder, &file_stem(title), "pdf", &vecscribe_paper::pdf(&sheets, &How { title, ..How::default() }))
+}
+
+/// A name for a file made out of the title of a note, on every system; `sheets` when nothing is left of it.
+fn file_stem(title: &str) -> String {
+    let kept: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    let stem: String = words.join(" ").chars().take(80).collect();
+    let stem = stem.trim_matches(['.', ' ']);
+    // names of devices, which Windows does not give to files
+    let first = stem.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let device = ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str())
+        || ["COM", "LPT"].iter().any(|d| first.strip_prefix(d).is_some_and(|n| n.chars().count() == 1));
+    if stem.is_empty() || device { "sheets".to_owned() } else { stem.to_owned() }
+}
+
+/// Writes a new file into the folder; one of that name is left, and the new one is numbered.
+pub fn put_new(folder: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let stem = format!("sheet-{}", page + 1);
-    let path = (1..10_000)
-        .map(|n| folder.join(if n == 1 { format!("{stem}.gcode") } else { format!("{stem} ({n}).gcode") }))
-        .find(|p| !p.exists())
-        .ok_or_else(|| "too many files".to_owned())?;
-    std::fs::write(&path, program.gcode()).map_err(|e| e.to_string())?;
-    Ok(path)
+    for n in 1..10_000 {
+        let path = folder.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") });
+        let mut file = match std::fs::File::create_new(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        if let Err(e) = file.write_all(bytes) {
+            drop(file);
+            let _ = std::fs::remove_file(&path); // half a file is no use
+            return Err(e.to_string());
+        }
+        return Ok(path);
+    }
+    Err("too many files".to_owned())
 }
 
 /// The folder of downloads, where a browser would have put the G-code of the page.
@@ -464,6 +538,8 @@ pub fn kind_of(name: &str) -> Dropped {
         Dropped::Text(Format::Plain)
     } else if [".ttf", ".otf", ".ttc", ".otc"].iter().any(|end| lower.ends_with(end)) {
         Dropped::Font
+    } else if lower.ends_with(".zip") {
+        Dropped::Backup
     } else {
         Dropped::Drawn
     }
@@ -545,10 +621,13 @@ pub enum Dropped {
     Text(Format),
     /// A TTF or OTF font: traced into the user's fonts.
     Font,
+    /// Perhaps a backup: looked into, and nothing more without a word of the person.
+    Backup,
 }
 
 fn laid(mut note: Note, text: Option<String>) -> Laid {
     let sheets = Arc::new(std::mem::take(&mut note.sheets));
+    let parts = Arc::new(std::mem::take(&mut note.parts));
     let count = sheets.len();
     let places = text.as_ref().map(|_| note.places.as_slice());
     // a document opened on its own has blocks too, but no text to change: only what is the whole note is moved there
@@ -560,6 +639,7 @@ fn laid(mut note: Note, text: Option<String>) -> Laid {
     let [x0, y0, x1, y1] = note.reach();
     Laid {
         sheets,
+        parts,
         width: s.width as f32,
         height: s.height as f32,
         reach: [x0 as f32, y0 as f32, x1 as f32, y1 as f32],
@@ -608,22 +688,32 @@ mod tests {
         let asked = asked("Закон Ома");
         let laid = lay(&asked).expect("laid out");
         let size = (f64::from(laid.width), f64::from(laid.height));
-        let first_sheet = facts(&asked.home, &laid.sheets[0], size.0, size.1).expect("a sheet that can be written");
+        let one = SheetPens::default();
+        let first_sheet = facts(&asked.home, &laid.sheets[0], &one, size).expect("a sheet that can be written");
         assert!(first_sheet.strokes > 3 && first_sheet.seconds > 1.0, "{first_sheet:?}");
-        assert_eq!(facts(&asked.home, &[], size.0, size.1), None);
-        let all = total(&asked.home, &laid.sheets, size, None, || true).expect("all sheets");
-        assert!(total(&asked.home, &laid.sheets, size, None, || false).is_none(), "no longer wanted");
+        assert_eq!(facts(&asked.home, &[], &one, size), None);
+        let mut pens = Pens::default();
+        let of = (&laid.sheets, &laid.parts);
+        let all = total(&asked.home, of, &pens, size, None, || true).expect("all sheets");
+        assert!(total(&asked.home, of, &pens, size, None, || false).is_none(), "no longer wanted");
         assert!((all.total().expect("written") - first_sheet.seconds).abs() < 1e-9);
+        // another pen for the text is one more thing to do on the sheet, but only when there is something to write before
+        pens.give(Part::Text, 2);
+        let last = |of: &[Part]| vecscribe_notes::pens_of(of, &pens);
+        let mut parts = vec![Part::Heading; laid.sheets[0].len()];
+        parts[3..].fill(Part::Text);
+        let two = facts(&asked.home, &laid.sheets[0], &last(&parts), size).expect("two pens");
+        assert_eq!((first_sheet.changes, two.changes, two.strokes), (0, 1, first_sheet.strokes));
         let folder = asked.home.join("downloads");
         let _ = std::fs::remove_dir_all(&folder);
-        let first = save_gcode(&asked.home, &folder, &laid.sheets[0], size, 0).expect("saved");
-        let second = save_gcode(&asked.home, &folder, &laid.sheets[0], size, 0).expect("saved again");
+        let first = save_gcode(&asked.home, &folder, &laid.sheets[0], &one, size, 0).expect("saved");
+        let second = save_gcode(&asked.home, &folder, &laid.sheets[0], &one, size, 0).expect("saved again");
         assert_eq!(first.file_name().and_then(|n| n.to_str()), Some("sheet-1.gcode"));
         assert_eq!(second.file_name().and_then(|n| n.to_str()), Some("sheet-1 (2).gcode"));
         let gcode = std::fs::read_to_string(&first).expect("read");
         assert!(gcode.contains("G1") && gcode == std::fs::read_to_string(&second).expect("read"));
         let far = vec![vec![vecscribe_geometry::Point { x: 5000.0, y: 5.0 }, vecscribe_geometry::Point { x: 5010.0, y: 5.0 }]];
-        assert!(save_gcode(&asked.home, &folder, &far, size, 0).is_err(), "beyond the sheet");
+        assert!(save_gcode(&asked.home, &folder, &far, &one, size, 0).is_err(), "beyond the sheet");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -633,7 +723,11 @@ mod tests {
         let laid = lay(&asked).expect("laid out");
         let size = (f64::from(laid.width), f64::from(laid.height));
         let sheet = laid.sheets[0].clone();
-        let timed = |sheets: Sheets, size, before| total(&asked.home, &Arc::new(sheets), size, before, || true).expect("timed");
+        let pens = Pens::default();
+        let timed = |sheets: Sheets, size, before| {
+            let parts = sheets.iter().map(|s| vec![Part::Text; s.len()]).collect();
+            total(&asked.home, (&Arc::new(sheets), &Arc::new(parts)), &pens, size, before, || true).expect("timed")
+        };
         let mut before = timed(vec![sheet.clone(), sheet.clone()], size, None);
         assert_eq!(before.seconds[0], before.seconds[1]);
         before.seconds[0] = Some(1.0); // a mark: what is known is not asked again
@@ -878,6 +972,7 @@ mod tests {
         assert_eq!(kind_of("book.docx"), Dropped::Drawn);
         assert_eq!(kind_of("plan.dxf"), Dropped::Drawn);
         assert_eq!(kind_of("a.TEXT"), Dropped::Text(Format::Plain));
+        assert_eq!(kind_of("VecScribe 2026-12-22.ZIP"), Dropped::Backup);
         let text = PdfMode::Text;
         assert_eq!((has_text("a.pdf", text), has_text("a.svg", text), has_text("a.jpg", text)), (true, false, false));
         assert!(!has_text("a.pdf", PdfMode::Drawing) && has_text("a.pdf", PdfMode::Trace));
@@ -972,5 +1067,55 @@ mod tests {
             let strokes: usize = laid.sheets.iter().map(Vec::len).sum();
             eprintln!("{mode}: {:?}, {strokes} strokes", t.elapsed());
         }
+    }
+
+    #[test]
+    fn a_file_is_named_as_the_note_whatever_the_system_allows() {
+        for (title, stem) in [
+            ("Закон Ома: U = IR?", "Закон Ома U = IR"),
+            ("..  ../../etc", "etc"),
+            ("con", "sheets"),
+            ("COM1.txt", "sheets"),
+            ("Комета", "Комета"),
+            ("", "sheets"),
+            ("  \n ", "sheets"),
+        ] {
+            assert_eq!(file_stem(title), stem, "{title:?}");
+        }
+        assert_eq!(file_stem(&"ы".repeat(500)).chars().count(), 80);
+    }
+
+    #[test]
+    fn all_the_sheets_go_into_one_pdf_that_never_replaces_another() {
+        let folder = std::env::temp_dir().join(format!("vecscribe-save-pdf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let line = |y| vec![vecscribe_geometry::Point::new(10.0, y), vecscribe_geometry::Point::new(60.0, y)];
+        let laid = Laid {
+            sheets: Arc::new(vec![vec![line(10.0)], Vec::new(), vec![line(20.0), line(30.0)]]),
+            parts: Arc::new(vec![vec![Part::Text], Vec::new(), vec![Part::Heading, Part::Text]]),
+            width: 165.0,
+            height: 205.0,
+            reach: [0.0, 0.0, 165.0, 205.0],
+            grid: (5.0, 0.0, 0.0),
+            missing: Vec::new(),
+            left_out: Vec::new(),
+            problems: Vec::new(),
+            scale: None,
+            mode: None,
+            frames: Vec::new(),
+            words: Vec::new(),
+            places: Vec::new(),
+            columns: Vec::new(),
+            text: None,
+        };
+        let mut pens = Pens::default();
+        let first = save_pdf(&folder, "Лекция 3", &laid, &pens).expect("saved");
+        pens.give(Part::Heading, 2);
+        let second = save_pdf(&folder, "Лекция 3", &laid, &pens).expect("saved");
+        assert_eq!((first, second), (folder.join("Лекция 3.pdf"), folder.join("Лекция 3 (2).pdf")));
+        let bytes = std::fs::read(folder.join("Лекция 3.pdf")).expect("read");
+        let pages = bytes.windows(11).filter(|w| w == b"/Type /Page").count() - 1;
+        assert!(bytes.starts_with(b"%PDF-") && pages == 3, "{pages}");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

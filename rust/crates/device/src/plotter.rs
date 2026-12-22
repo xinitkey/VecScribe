@@ -6,21 +6,22 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde_json::json;
-use vecscribe_machine::gcode::{ProgramReport, pen_up_lines, trace_program};
+use vecscribe_machine::gcode::{ProgramReport, check_program, pen_stops, pen_up_lines, trace_program, until_stop};
 use vecscribe_machine::geometry::{Order, Point, Stroke, travel_envelope};
-use vecscribe_machine::plotting::{make_program, program_to_sheet, rest_of_sheet};
+use vecscribe_machine::pens::{SheetPens, UNKNOWN_PEN, USUAL_PEN};
+use vecscribe_machine::plotting::{Program, make_program, make_program_with_pens, program_to_sheet, rest_of_sheet_with_pens};
 use vecscribe_machine::profile::{Direction, MachineProfile, PenMechanism, ProfileStore};
 
 use crate::awake::KeepAwake;
 use crate::grbl::{Grbl, Info, Status};
 use crate::guard::{Guard, GuardError};
 use crate::guardian::{Guardian, Lift, Orders};
-use crate::job::{Job, JobPart, JobSpec, JobStatus};
+use crate::job::{Job, JobPart, JobSpec, JobStatus, Later, PenChange};
 use crate::ports::{PortInfo, listed};
 use crate::transport::is_simulator;
 use crate::unfinished::{Left, SheetPlan, Unfinished};
@@ -251,6 +252,8 @@ pub struct Plotter {
     rest: Mutex<Rest>,
     /// Shared with the job, which knows when the pen may be down.
     post: Arc<Mutex<Post>>,
+    /// Which pen is in the holder, as far as this program knows; shared with the job, which asks for another.
+    in_holder: Arc<AtomicU8>,
 }
 
 /// The controller and its guard of a plotter that answers.
@@ -262,15 +265,46 @@ fn ready(device: &Device) -> Result<(Grbl, &Guard), PlotterError> {
     }
 }
 
-/// A job's part from a checked program: where it may pause, where its strokes end, how long it takes.
-fn job_part(gcode: &str, report: &ProgramReport, profile: &MachineProfile) -> JobPart {
+/// A job's part from a checked program: where it may pause, where its strokes end, how long it takes. It ends where the
+/// program stops for another pen. The stop itself is never sent: a controller that holds takes no jog and no new height
+/// for the pen, so the job waits instead, with the controller idle.
+fn job_part(gcode: &str, report: &ProgramReport, pens: &SheetPens, profile: &MachineProfile) -> JobPart {
     let envelope = travel_envelope(&profile.axes, profile.travel_x, profile.travel_y);
+    let ends = |gcode| trace_program(gcode, profile, envelope).iter().map(|s| s.last).collect::<Vec<usize>>();
+    let seconds = |report: &ProgramReport| report.seconds.round_ties_even() as u64;
+    let (stops, mine) = (pen_stops(gcode), until_stop(gcode));
+    let (mine_report, ink_ends) = (check_program(mine, profile, envelope), ends(mine));
     JobPart {
-        gcode: gcode.to_owned(),
-        pen_up: pen_up_lines(gcode, profile, envelope),
-        ink_ends: trace_program(gcode, profile, envelope).iter().map(|s| s.last).collect(),
-        seconds: report.seconds.round_ties_even() as u64,
+        gcode: mine.to_owned(),
+        pen_up: pen_up_lines(mine, profile, envelope),
+        seconds: seconds(&mine_report),
+        change: stops.first().map(|stop| PenChange {
+            pen: stop.pen,
+            name: pens.name(stop.pen).to_owned(),
+            more: stops.len() - 1,
+        }),
+        later: Later {
+            lines: report.lines - mine_report.lines,
+            strokes: ends(gcode).len() - ink_ends.len(),
+            seconds: seconds(report).saturating_sub(seconds(&mine_report)),
+        },
+        ink_ends,
     }
+}
+
+/// The program of a sheet from a stroke on.
+fn rest_of_plan(plan: &SheetPlan, first: usize, in_holder: u8, profile: &MachineProfile) -> Result<Program, PlotterError> {
+    let pens = plan.pens.rest(first);
+    rest_of_sheet_with_pens(&plan.strokes[first..], &pens, Some(in_holder), plan.width, plan.height, profile).map_err(not_safe)
+}
+
+/// A hand that changes the pen pushes a carriage whose motors are off, and the next pen would write beside the first.
+fn may_change_pens(g: &Guard, report: &ProgramReport) -> Result<(), PlotterError> {
+    if report.stops > 0 && g.motors() == "released" {
+        let message = "hold the motors first: changing the pen would move the carriage".to_owned();
+        return Err(PlotterError { message, code: Some("motors".to_owned()) });
+    }
+    Ok(())
 }
 
 impl Plotter {
@@ -294,6 +328,7 @@ impl Plotter {
             plan: Mutex::new(None),
             jobs: AtomicU64::new(0),
             rest: Mutex::new(Rest { after: USUAL_REST, used: Instant::now(), not_before: None }),
+            in_holder: Arc::new(AtomicU8::new(USUAL_PEN)),
         }
     }
 
@@ -426,6 +461,21 @@ impl Plotter {
             g.forget_origin(); // the corner may be another one now
         }
         Ok(after)
+    }
+
+    /// The file of the profile was written by somebody else: it is read anew. A plotter that is connected goes on with the
+    /// values it has.
+    ///
+    /// # Errors
+    ///
+    /// While a plotter is connected.
+    pub fn read_profile_again(&self) -> Result<(), PlotterError> {
+        let device = self.device.lock();
+        if device.controller.as_ref().is_some_and(Grbl::connected) {
+            return Err(busy());
+        }
+        self.profiles.read_again();
+        Ok(())
     }
 
     /// What was calibrated becomes unknown again: `pen`, `speed` or `axes`.
@@ -620,11 +670,37 @@ impl Plotter {
     ///
     /// While drawing, without a plotter, when the sheet does not fit, and what the guard refuses.
     pub fn draw_sheet(&self, strokes: &[Stroke], width: f64, height: f64, label: &str) -> Result<(), PlotterError> {
+        self.draw_sheet_with_pens(strokes, &SheetPens::default(), width, height, label)
+    }
+
+    /// [`Plotter::draw_sheet`] with several pens. It begins with the pen in the holder if the sheet needs it. For every
+    /// other one it pauses with [`JobStatus::change`]: the carriage at the zero, the pen raised, the controller idle.
+    /// [`Plotter::resume`] then says that the pen is in; cancel and stop work as in any pause.
+    ///
+    /// # Errors
+    ///
+    /// As [`Plotter::draw_sheet`]; `motors` when a pen is to be changed and the motors are not held between moves.
+    pub fn draw_sheet_with_pens(
+        &self,
+        strokes: &[Stroke],
+        pens: &SheetPens,
+        width: f64,
+        height: f64,
+        label: &str,
+    ) -> Result<(), PlotterError> {
         let profile = self.profile();
-        let program = make_program(strokes, width, height, &profile, Order::Best).map_err(not_safe)?;
+        let in_holder = Some(self.in_holder.load(Ordering::SeqCst));
+        let program = make_program_with_pens(strokes, pens, in_holder, width, height, &profile, Order::Best).map_err(not_safe)?;
         let ink = program_to_sheet(program.gcode(), width, height, &profile)
             .map_err(|e| PlotterError { message: e.to_string(), code: None })?;
-        let plan = SheetPlan { strokes: ink.into_iter().map(|s| s.points).collect(), width, height, label: label.to_owned() };
+        let of = ink.iter().map(|stroke| program.pen_at(stroke.first)).collect();
+        let plan = SheetPlan {
+            strokes: ink.into_iter().map(|s| s.points).collect(),
+            width,
+            height,
+            label: label.to_owned(),
+            pens: SheetPens::new(of, pens.names().to_vec()),
+        };
         self.draw(program.gcode(), label, Some(plan))
     }
 
@@ -675,8 +751,9 @@ impl Plotter {
             return Err(busy());
         }
         let report = g.authorize(gcode)?;
+        may_change_pens(g, &report)?;
         let profile = self.profile();
-        let part = job_part(gcode, &report, &profile);
+        let part = job_part(gcode, &report, plan.as_ref().map_or(&SheetPens::default(), |plan| &plan.pens), &profile);
         // A pause can change the pen settings, and a reset invalidates the zero.
         let give_up = g.clone();
         let simulated = is_simulator(&device.port);
@@ -684,10 +761,17 @@ impl Plotter {
         let (arm, disarm) = (g.clone(), g.clone());
         let hold = plan.is_none();
         let mut progress: Option<Box<dyn Fn(usize) + Send + Sync>> = None;
+        let mut changing: Option<Box<dyn Fn() + Send + Sync>> = None;
         let kept = plan.as_ref().map(|plan| {
             self.unfinished.begin(plan.clone(), drawn, !simulated);
-            let now = Arc::clone(&self.unfinished);
+            let (now, at_change, in_holder) =
+                (Arc::clone(&self.unfinished), Arc::clone(&self.unfinished), Arc::clone(&self.in_holder));
             progress = Some(Box::new(move |n| now.progress(n)));
+            changing = Some(Box::new(move || {
+                // whether the pen was changed is not known before somebody says so
+                in_holder.store(UNKNOWN_PEN, Ordering::SeqCst);
+                at_change.note();
+            }));
             Arc::clone(&self.unfinished)
         });
         // ... and so is the guardian, for a port of our own
@@ -717,6 +801,7 @@ impl Plotter {
             })),
             drawn,
             progress,
+            changing,
             ended: Some(Box::new(move |state| {
                 at_end.lock().lift(None);
                 if let Some(sheet) = &kept {
@@ -729,14 +814,15 @@ impl Plotter {
         Ok(())
     }
 
-    /// The strokes of the job in drawing order, on the sheet, with its number; none for a job without a sheet.
-    pub fn job_ink(&self) -> (u64, Vec<Stroke>) {
-        let strokes = if self.job.lock().is_some() {
-            self.plan.lock().as_ref().map(|p| p.strokes.clone()).unwrap_or_default()
+    /// The strokes of the job in drawing order, on the sheet, and their pens, with its number; none for a job without a
+    /// sheet.
+    pub fn job_ink(&self) -> (u64, Vec<Stroke>, SheetPens) {
+        let (strokes, pens) = if self.job.lock().is_some() {
+            self.plan.lock().as_ref().map(|p| (p.strokes.clone(), p.pens.clone())).unwrap_or_default()
         } else {
-            Vec::new()
+            Default::default()
         };
-        (self.jobs.load(Ordering::SeqCst), strokes)
+        (self.jobs.load(Ordering::SeqCst), strokes, pens)
     }
 
     /// A sheet that ended early, unless one is being drawn.
@@ -756,7 +842,8 @@ impl Plotter {
         self.unfinished.plan().ok_or_else(nothing_left)
     }
 
-    /// Draws the strokes of that sheet from `first` on, the way the profile says now.
+    /// Draws the strokes of that sheet from `first` on, the way the profile says now. A sheet written with several pens
+    /// asks for the right one first: since it was left, anybody may have changed it.
     ///
     /// # Errors
     ///
@@ -770,7 +857,8 @@ impl Plotter {
         let Some((plan, _)) = self.unfinished.plan().filter(|(p, _)| first < p.strokes.len()) else {
             return Err(nothing_left());
         };
-        let rest = rest_of_sheet(&plan.strokes[first..], plan.width, plan.height, &self.profile()).map_err(not_safe)?;
+        let in_holder = if plan.pens.list().is_empty() { self.in_holder.load(Ordering::SeqCst) } else { UNKNOWN_PEN };
+        let rest = rest_of_plan(&plan, first, in_holder, &self.profile())?;
         let label = plan.label.clone();
         self.start(&device, rest.gcode(), &label, Some(plan), first)
     }
@@ -803,7 +891,8 @@ impl Plotter {
         }
     }
 
-    /// Draws what is left, the way the profile says now.
+    /// Draws what is left, the way the profile says now. In a pause for another pen it means that this pen is in the
+    /// holder.
     ///
     /// # Errors
     ///
@@ -816,10 +905,13 @@ impl Plotter {
         let (Some(plan), true) = (plan, job.paused()) else { return Ok(()) };
         let g = device.guard.as_ref().ok_or_else(no_device)?;
         let profile = self.profile();
-        let drawn = job.status().drawn.min(plan.strokes.len());
-        let rest = rest_of_sheet(&plan.strokes[drawn..], plan.width, plan.height, &profile).map_err(not_safe)?;
+        let status = job.status();
+        let in_holder = status.change.map_or_else(|| self.in_holder.load(Ordering::SeqCst), |change| change.pen);
+        let rest = rest_of_plan(&plan, status.drawn.min(plan.strokes.len()), in_holder, &profile)?;
         let report = g.authorize(rest.gcode())?;
-        job.resume(job_part(rest.gcode(), &report, &profile));
+        may_change_pens(g, &report)?;
+        self.in_holder.store(in_holder, Ordering::SeqCst);
+        job.resume(job_part(rest.gcode(), &report, &plan.pens, &profile));
         Ok(())
     }
 
@@ -894,6 +986,9 @@ impl Plotter {
 
 #[cfg(test)]
 mod bridge_tests;
+
+#[cfg(test)]
+mod pen_tests;
 
 #[cfg(test)]
 mod unfinished_tests;

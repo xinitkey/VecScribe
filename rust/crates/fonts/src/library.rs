@@ -116,6 +116,15 @@ impl FontLibrary {
         bundled.chain(users).collect()
     }
 
+    /// A font that comes with the program, whatever the user has added.
+    ///
+    /// # Errors
+    ///
+    /// When there is none of this name.
+    pub fn bundled(id: &str) -> Result<Arc<StrokeFont>, FontError> {
+        Bundled::find(id).ok_or_else(|| FontError::NoSuchFont(id.to_owned()))?.load()
+    }
+
     /// The font of a name; one of the user before one of the program.
     ///
     /// # Errors
@@ -124,7 +133,7 @@ impl FontLibrary {
     pub fn get(&self, id: &str) -> Result<Arc<StrokeFont>, FontError> {
         match self.user_file(id)? {
             Some(path) => self.load(&path),
-            None => Bundled::find(id).ok_or_else(|| FontError::NoSuchFont(id.to_owned()))?.load(),
+            None => Self::bundled(id),
         }
     }
 
@@ -147,8 +156,34 @@ impl FontLibrary {
     /// When the data is no font or has none of the letters, and when the file cannot be written.
     pub fn add_ttf(&self, data: &[u8], filename: &str, name: &str, chars: &str) -> Result<FontInfo, FontError> {
         let stem = Path::new(filename).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        self.add_font(&crate::convert_ttf(data, name, chars, filename)?, &stem)
+    }
+
+    /// A font that is ready, put into the user's folder under [`id_of`](Self::id_of) `name`; one of the same id is
+    /// replaced.
+    ///
+    /// # Errors
+    ///
+    /// When it has no letters, and when the file cannot be written.
+    pub fn add_font(&self, font: &StrokeFont, name: &str) -> Result<FontInfo, FontError> {
+        if font.glyphs.is_empty() {
+            return Err(FontError::NoGlyphs);
+        }
+        let id = Self::id_of(name);
+        let path = self.user_folder.join(format!("{id}{EXTENSION}"));
+        let part = self.user_folder.join(format!("{id}.part"));
+        let failed = |source: io::Error| FontError::Io { file: name_of(&path), source };
+        fs::create_dir_all(&self.user_folder).map_err(failed)?;
+        fs::write(&part, font.to_text()).map_err(failed)?;
+        fs::rename(&part, &path).map_err(failed)?;
+        Ok(FontInfo::new(&id, font, FontOrigin::User))
+    }
+
+    /// The id a font of the user gets by its name or the name of its file.
+    #[must_use]
+    pub fn id_of(name: &str) -> String {
         let (mut id, mut other) = (String::new(), false);
-        for c in stem.chars() {
+        for c in name.chars() {
             let kept = c.is_alphanumeric() || c == '_' || c == '-';
             if kept {
                 id.push(c);
@@ -165,15 +200,7 @@ impl FontLibrary {
         if Bundled::find(&id).is_some() {
             id.push_str("-mine");
         }
-        let id: String = id.chars().take(60).collect();
-        let font = crate::convert_ttf(data, name, chars, filename)?;
-        let path = self.user_folder.join(format!("{id}{EXTENSION}"));
-        let part = self.user_folder.join(format!("{id}.part"));
-        let failed = |source: io::Error| FontError::Io { file: name_of(&path), source };
-        fs::create_dir_all(&self.user_folder).map_err(failed)?;
-        fs::write(&part, font.to_text()).map_err(failed)?;
-        fs::rename(&part, &path).map_err(failed)?;
-        Ok(FontInfo::new(&id, &font, FontOrigin::User))
+        id.chars().take(60).collect()
     }
 
     /// Removes a font of the user.

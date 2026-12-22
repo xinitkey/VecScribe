@@ -5,7 +5,9 @@
 
 use vecscribe_text::picture::{FreePlace, free_place};
 
-use super::{Block, Element, ElementKind, Figure, Frame, Kind, Letter, MAX_PAGES, NotePage, NotebookLayout, Point, Stroke, Word};
+use super::{
+    Block, Element, ElementKind, Figure, Frame, Kind, Letter, MAX_PAGES, NotePage, NotebookLayout, Part, Point, Stroke, Word,
+};
 use crate::python::{max, min, smallest};
 use vecscribe_text::model::Align;
 
@@ -248,7 +250,7 @@ impl NotebookLayout<'_> {
         self.number = f.block;
         for stroke in &f.strokes {
             let moved: Vec<Point> = stroke.iter().map(|p| Point::new(f.frame.x + p.x, f.frame.y + p.y)).collect();
-            self.line(&moved);
+            self.line_of(&moved, Part::Picture);
         }
         self.elements.push(Element {
             kind: ElementKind::Picture,

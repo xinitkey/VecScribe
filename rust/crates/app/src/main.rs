@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod backup;
 mod calibration;
 mod chooser;
 mod crash;
@@ -19,6 +20,8 @@ mod menu;
 mod notebook;
 mod notice;
 mod opened;
+mod own_hand;
+mod pens;
 mod pictures;
 mod reach;
 mod report;

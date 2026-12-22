@@ -3,6 +3,9 @@
 //! A pause finishes the stroke, lifts the pen and leaves the controller idle, so everything can be adjusted before
 //! the rest is drawn. The rest may then be a new program (other pen heights, speeds or axes): a job is a chain of
 //! parts. A program that fits into the controller as a whole, like the outline, can only be held where it is.
+//!
+//! A sheet written with several pens is such a chain too: the part of one pen ends with the pen raised over the zero,
+//! and the job pauses by itself until somebody says that the next pen is in the holder.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -20,6 +23,17 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Bytes in the controller of a job held on the spot: it takes none back.
 const HOLD_BUDGET: usize = 24;
 
+/// The pen a job waits for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PenChange {
+    /// Its number, from 1.
+    pub pen: u8,
+    /// What the person calls it; may be empty.
+    pub name: String,
+    /// How many changes follow this one.
+    pub more: usize,
+}
+
 /// Where a job is.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct JobStatus {
@@ -27,7 +41,7 @@ pub struct JobStatus {
     pub state: &'static str,
     /// Lines acknowledged, of all parts.
     pub sent: usize,
-    /// Lines of all parts so far.
+    /// Lines of all parts so far, and of those that wait for another pen.
     pub total: usize,
     /// What the window calls it.
     pub label: String,
@@ -45,6 +59,8 @@ pub struct JobStatus {
     pub drawn: usize,
     /// Strokes of the job.
     pub strokes: usize,
+    /// Paused by itself for this pen.
+    pub change: Option<PenChange>,
 }
 
 impl JobStatus {
@@ -65,6 +81,21 @@ pub struct JobPart {
     /// The last line of each stroke, from 1.
     pub ink_ends: Vec<usize>,
     /// How long it takes.
+    pub seconds: u64,
+    /// The pen it is followed by; none when it is the last part.
+    pub change: Option<PenChange>,
+    /// All that comes after that change.
+    pub later: Later,
+}
+
+/// What a part leaves for other pens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Later {
+    /// Lines of the program.
+    pub lines: usize,
+    /// Strokes.
+    pub strokes: usize,
+    /// How long it takes, without the changes.
     pub seconds: u64,
 }
 
@@ -108,6 +139,8 @@ pub struct JobSpec {
     pub drawn: usize,
     /// Strokes on the paper now.
     pub progress: Option<Tell<usize>>,
+    /// The carriage rests, and from now on the pen may be taken out.
+    pub changing: Option<Box<dyn Fn() + Send + Sync>>,
     /// With the last state.
     pub ended: Option<Ended>,
     /// Keep the computer awake while it runs, in its thread; not worth it for the simulator.
@@ -154,9 +187,9 @@ impl Job {
             state: "running",
             label: spec.label.clone(),
             id: spec.id,
-            estimate: Some(spec.part.seconds),
+            estimate: Some(spec.part.seconds + spec.part.later.seconds),
             drawn: spec.drawn,
-            strokes: spec.drawn + spec.part.ink_ends.len(),
+            strokes: spec.drawn + spec.part.ink_ends.len() + spec.part.later.strokes,
             ..JobStatus::default()
         };
         let shared = Arc::new(Shared {
@@ -249,6 +282,7 @@ impl Job {
             return;
         }
         status.state = "running";
+        status.change = None;
         *self.shared.part.lock() = rest.clone();
         self.shared.pause.store(false, Ordering::SeqCst);
         *self.shared.resumed.lock() = Some(rest);
@@ -280,15 +314,18 @@ fn work(s: &Arc<Shared>) {
     let _awake = s.spec.awake.then(KeepAwake::begin);
     let mut result: Option<StreamResult> = None;
     let drawn = catch_unwind(AssertUnwindSafe(|| -> Result<StreamResult, ControllerError> {
-        let part = s.part.lock().clone();
-        let mut result = draw(s, &part)?;
-        while result.paused && result.error.is_none() {
-            let Some(rest) = wait_for_resume(s)? else {
-                return Ok(StreamResult { cancelled: true, ..StreamResult::default() });
+        let mut part = s.part.lock().clone();
+        loop {
+            let result = draw(s, &part)?;
+            let change = part.change.take().filter(|_| !result.paused);
+            if result.error.is_some() || result.cancelled || !(result.paused || change.is_some()) {
+                return Ok(result);
+            }
+            part = match wait_for_resume(s, change)? {
+                Some(rest) => rest,
+                None => return Ok(StreamResult { cancelled: true, ..StreamResult::default() }),
             };
-            result = draw(s, &rest)?;
         }
-        Ok(result)
     }));
     // the pen must still be lifted
     let error = match drawn {
@@ -343,10 +380,13 @@ fn draw(s: &Arc<Shared>, part: &JobPart) -> Result<StreamResult, ControllerError
 
 fn progress(s: &Shared, sent: usize, total: usize) {
     let (lines, drawn_before) = *s.before.lock();
-    let drawn = drawn_before + s.part.lock().strokes_after(sent);
+    let (drawn, later) = {
+        let part = s.part.lock();
+        (drawn_before + part.strokes_after(sent), part.later.lines)
+    };
     set(s, |st| {
         st.sent = lines + sent;
-        st.total = lines + total;
+        st.total = lines + total + later;
         st.drawn = drawn;
     });
     if let Some(tell) = &s.spec.progress {
@@ -354,8 +394,8 @@ fn progress(s: &Shared, sent: usize, total: usize) {
     }
 }
 
-/// Lets the last moves run out, then waits; none when cancelled.
-fn wait_for_resume(s: &Arc<Shared>) -> Result<Option<JobPart>, ControllerError> {
+/// Lets the last moves run out, then waits, for another pen if there is one to put in; none when cancelled.
+fn wait_for_resume(s: &Arc<Shared>, change: Option<PenChange>) -> Result<Option<JobPart>, ControllerError> {
     let deadline = Instant::now() + IDLE_TIMEOUT;
     while !s.c.wait_idle(Duration::from_secs(2)) {
         if s.cancelled.load(Ordering::SeqCst) {
@@ -366,9 +406,16 @@ fn wait_for_resume(s: &Arc<Shared>) -> Result<Option<JobPart>, ControllerError> 
         }
     }
     after(s).map_err(|message| ControllerError { message, code: None })?; // during the pause the window may vanish
+    if change.is_some()
+        && let Some(changing) = &s.spec.changing
+    {
+        changing();
+    }
     set(s, |st| {
-        if st.state == "pausing" {
+        // for another pen it pauses without being told; a cancel in the meantime stays one
+        if st.state == "pausing" || (change.is_some() && st.state == "running") {
             st.state = "paused";
+            st.change = change;
         }
     });
     s.clock.lock().paused_at = Some(Instant::now());
@@ -394,8 +441,8 @@ fn wait_for_resume(s: &Arc<Shared>) -> Result<Option<JobPart>, ControllerError> 
     *s.before.lock() = (status.sent, status.drawn);
     let elapsed = s.clock.lock().elapsed().round_ties_even() as u64;
     set(s, |st| {
-        st.estimate = Some(elapsed + rest.seconds);
-        st.strokes = status.drawn + rest.ink_ends.len();
+        st.estimate = Some(elapsed + rest.seconds + rest.later.seconds);
+        st.strokes = status.drawn + rest.ink_ends.len() + rest.later.strokes;
     });
     Ok(Some(rest))
 }
@@ -446,6 +493,7 @@ fn end(s: &Shared, result: Option<&StreamResult>, error: Option<String>) {
     }
     set(s, |st| {
         st.state = state;
+        st.change = None;
         st.error = if state == "failed" { error } else { None };
     });
 }
@@ -457,7 +505,13 @@ mod tests {
     fn spec(gcode: &str) -> JobSpec {
         let lines = gcode.lines().count();
         JobSpec {
-            part: JobPart { gcode: gcode.to_owned(), pen_up: vec![true; lines], ink_ends: vec![lines], seconds: 1 },
+            part: JobPart {
+                gcode: gcode.to_owned(),
+                pen_up: vec![true; lines],
+                ink_ends: vec![lines],
+                seconds: 1,
+                ..JobPart::default()
+            },
             finish: Box::new(|| vec!["G90".to_owned(), "G1Z3F500".to_owned()]),
             label: "test".to_owned(),
             id: 1,
@@ -466,6 +520,7 @@ mod tests {
             after: None,
             drawn: 0,
             progress: None,
+            changing: None,
             ended: None,
             awake: false,
         }

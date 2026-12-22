@@ -420,6 +420,9 @@ impl App {
     }
 
     pub(super) fn keep_draft(&mut self) {
+        if self.backup.as_ref().is_some_and(backup::Dialog::busy) {
+            return; // kept before that began
+        }
         let draft = Draft { text: self.text(), format: self.format, note: Value::from(self.notebook.open_id()) };
         if let Err(why) = kept::keep_draft(&self.home, &draft) {
             self.told = Some(self.lang.tf("draftFailed", &[("reason", why)]));
@@ -544,11 +547,13 @@ impl App {
         if std::mem::replace(&mut self.choosing, true) {
             return Task::none();
         }
-        let title = self.lang.t(match wanted {
-            Wanted::File => "openFile",
-            Wanted::Pictures => "pictureAdd",
-            Wanted::Font => "chooseTtf",
-        });
+        let title = match wanted {
+            Wanted::File => self.lang.t("openFile"),
+            Wanted::Pictures => self.lang.t("pictureAdd"),
+            Wanted::Font => self.lang.t("chooseTtf"),
+            Wanted::Photos => self.lang.own("Фото заполненных листов", "Photos of the filled sheets").to_owned(),
+            Wanted::Backup => self.lang.own("Выберите резервную копию", "Choose a backup").to_owned(),
+        };
         Task::perform(smol::unblock(move || chooser::choose(wanted, &title)), move |chosen| Message::Chosen(wanted, chosen))
     }
 
@@ -559,6 +564,9 @@ impl App {
             Ok(paths) => paths,
             Err(why) => return self.tell(why, true),
         };
+        if wanted == Wanted::Photos {
+            return self.hand_said(own_hand::Msg::Photos(paths));
+        }
         if wanted != Wanted::Pictures {
             // as the page's input: what is chosen to open is opened, even a picture beside a text
             return paths.into_iter().next().map_or_else(Task::none, |path| self.open(path, false));

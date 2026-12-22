@@ -81,7 +81,7 @@ impl App {
         let mut tasks = Vec::new();
         if let Some(job) = self.writing() {
             let home = self.home.clone();
-            tasks.push(Task::perform(smol::unblock(move || work::facts(&home, &job.strokes(), w, h)), move |f| {
+            tasks.push(Task::perform(smol::unblock(move || work::facts(&home, &job.strokes(), &job.pens(), (w, h))), move |f| {
                 Message::Facts(key, f)
             }));
         }
@@ -95,8 +95,9 @@ impl App {
             self.totals = Some((run, None));
             let (home, exact, latest) = (self.home.clone(), Arc::clone(&laid.sheets), Arc::clone(&self.timed_run));
             let before = self.timed.clone();
+            let (parts, pens) = (Arc::clone(&laid.parts), self.choices.pens.clone());
             let wanted = move || latest.load(Ordering::Relaxed) == run;
-            let time = move || work::total(&home, &exact, (w, h), before.as_deref(), wanted).map(Arc::new);
+            let time = move || work::total(&home, (&exact, &parts), &pens, (w, h), before.as_deref(), wanted).map(Arc::new);
             tasks.push(Task::perform(smol::unblock(time), move |t| Message::Totals(run, t)));
         }
         Task::batch(tasks)
@@ -109,14 +110,18 @@ impl App {
             return; // the sheet that was left stays in view until it is closed
         }
         self.following = self.follows();
-        if let (Some(drawn), Some((_, ink))) = (self.following, &self.ink) {
+        let inks = pens::inks(&self.choices.pens);
+        if let (Some(drawn), Some((_, ink, pens))) = (self.following, &self.ink) {
             // while writing: the plan in pencil, what is already on paper in ink
             self.sheet.show((laid.width, laid.height), laid.reach, laid.grid, ink.clone());
+            self.sheet.set_inks(pens.list().to_vec(), inks);
             self.sheet.pencil_from(Some(drawn), false);
             return;
         }
         let strokes = laid.sheets.get(self.page).map(|sheet| sheet.iter().map(work::to_mm).collect()).unwrap_or_default();
         self.sheet.show((laid.width, laid.height), laid.reach, laid.grid, strokes);
+        let parts = laid.parts.get(self.page).map_or(&[][..], Vec::as_slice);
+        self.sheet.set_inks(vecscribe_notes::pens_of(parts, &self.choices.pens).list().to_vec(), inks);
         let part = self.part_box();
         self.sheet.set_part(part);
         self.refresh_frames();
@@ -163,12 +168,23 @@ impl App {
         self.sheet.choosing = false;
     }
 
+    /// Another pen for something, or another ink: the sheet stays as it is, but for its colours and its program.
+    pub(super) fn pens_said(&mut self, msg: pens::Msg) {
+        pens::update(&mut self.choices.pens, msg);
+        self.keep_settings();
+        self.show_page(self.page);
+        self.facts_key = None;
+        self.totals = None;
+    }
+
     /// What «Написать» writes: the sheet on screen, or the part of it chosen.
     pub(super) fn writing(&self) -> Option<Writing> {
         let laid = self.laid.as_ref()?;
         laid.sheets.get(self.page)?;
         Some(Writing {
             sheets: Arc::clone(&laid.sheets),
+            parts: Arc::clone(&laid.parts),
+            pens: self.choices.pens.clone(),
             page: self.page,
             part: self.part_box(),
             width: f64::from(laid.width),
@@ -190,6 +206,7 @@ impl App {
             }
         };
         match work::kind_of(&name) {
+            Dropped::Backup => self.backup_said(backup::Msg::Look(path)),
             // into the text it is writing: a picture of it
             Dropped::Drawn
                 if into_text && self.tools_on() && figures::is_picture_file(&name) && !self.text().trim().is_empty() =>
@@ -306,8 +323,19 @@ impl App {
     pub(super) fn save_gcode(&mut self) -> Task<Message> {
         let Some(job) = self.writing() else { return Task::none() };
         let home = self.home.clone();
-        let save = move || work::save_gcode(&home, &work::downloads(), &job.strokes(), (job.width, job.height), job.page);
-        Task::perform(smol::unblock(save), Message::Saved)
+        let size = (job.width, job.height);
+        let save = move || work::save_gcode(&home, &work::downloads(), &job.strokes(), &job.pens(), size, job.page);
+        Task::perform(smol::unblock(save), |saved| Message::Saved("G-code", saved))
+    }
+
+    /// All the sheets go into one PDF among the downloads.
+    pub(super) fn save_pdf(&mut self) -> Task<Message> {
+        let Some(laid) = self.laid.clone().filter(|_| self.may_save_all()) else { return Task::none() };
+        let stem = |f: &OpenFile| Path::new(&f.name).file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let title = self.file.as_ref().map_or_else(|| self.notebook.name(), stem);
+        let pens = self.choices.pens.clone();
+        let save = move || work::save_pdf(&work::downloads(), &title, &laid, &pens);
+        Task::perform(smol::unblock(save), |saved| Message::Saved("PDF", saved))
     }
 
     /// What the window of the fonts asks for.

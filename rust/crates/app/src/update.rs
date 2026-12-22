@@ -224,8 +224,12 @@ pub fn open_licences(folder: &Path) -> Result<(), String> {
     open_with_system(file.as_os_str())
 }
 
-/// What the system opens an address or a file with.
-fn open_with_system(what: &OsStr) -> Result<(), String> {
+/// Opens an address or a file with what the system has for it.
+///
+/// # Errors
+///
+/// When nothing could be started.
+pub fn open_with_system(what: &OsStr) -> Result<(), String> {
     let mut command = if cfg!(target_os = "macos") {
         Command::new("/usr/bin/open")
     } else if cfg!(windows) {

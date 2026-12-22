@@ -83,6 +83,34 @@ fn a_dry_run_saves_the_program_and_a_picture_of_every_sheet() {
 }
 
 #[test]
+fn a_dry_run_with_several_pens_stops_for_each_and_changes_as_few_as_it_can() {
+    let place = Place::new("pens");
+    let out = place.out();
+    let text = "# Опыт $x$\\nТекст конспекта.";
+    let write = |more: &[&str]| place.run(&[&["write", "--text", text, "--dry-run", "--out", &out], more].concat());
+    let saved = |n: usize| std::fs::read_to_string(Path::new(&out).join(format!("note-{n}.gcode"))).expect("the program");
+    let stops = |code: &str| code.lines().filter(|l| l.starts_with("M0")).map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(write(&[]), 0);
+    let plain = saved(1);
+    assert_eq!(write(&["--pens", "text=1, heading=1"]), 0);
+    assert_eq!(saved(1), plain);
+    assert_eq!(write(&["--pens", "text=3,heading=3,formula=3"]), 0);
+    assert_eq!(saved(1), plain, "one pen is one pen");
+    assert_eq!(write(&["--pens", "heading=2", "--pens=formula=3"]), 0);
+    let code = saved(1);
+    assert!(code.starts_with("(pen 1)\n"));
+    assert_eq!(stops(&code), ["M0 (pen 2)", "M0 (pen 3)"]);
+    // the second sheet goes on with the pen the first one ended with
+    let long = "# Глава\\n\\nТекст конспекта.\\n\\n".repeat(30);
+    assert_eq!(place.run(&["write", "--text", &long, "--dry-run", "--out", &out, "--pens", "heading=2"]), 0);
+    assert_eq!((stops(&saved(1)), stops(&saved(2))), (vec!["M0 (pen 2)".to_owned()], vec!["M0 (pen 1)".to_owned()]));
+    for wrong in ["heading", "heading=0", "heading=5", "wings=2", "heading=2,", "=1"] {
+        assert_eq!(write(&["--pens", wrong]), 2, "{wrong}");
+    }
+    assert_eq!(place.run(&["write", "--text", "x", "--pens", "heading=2"]), 2, "only for a saved program");
+}
+
+#[test]
 fn the_profile_is_changed_by_its_paths() {
     let place = Place::new("profile");
     assert_eq!(place.run(&["profile", "--set", "pen.z_down=3.5", "--set", "link.port=COM7"]), 0);
@@ -167,4 +195,50 @@ fn a_failed_picture_does_not_leave_a_new_program() {
     assert!(std::fs::read_to_string(&code).unwrap().contains("G1"));
     assert!(std::fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
     assert_eq!(std::fs::read_dir(out).unwrap().count(), 2);
+}
+
+#[test]
+fn all_the_sheets_are_saved_as_one_pdf_when_asked() {
+    let place = Place::new("pdf");
+    let out = place.out();
+    let file = place.home.join("Лекция.md");
+    std::fs::write(&file, "Строка конспекта.\n\n".repeat(50)).expect("a file");
+    let file = file.to_string_lossy().into_owned();
+    let write = |options: &[&str]| place.run(&[&["write", &file, "--dry-run", "--out", &out], options].concat());
+    let named = |ending: &str| {
+        let names = std::fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.ends_with(ending)).count()
+    };
+    assert_eq!(write(&[]), 0);
+    assert_eq!(named(".pdf"), 0, "nobody asked");
+    let sheets = named(".gcode");
+    assert!(sheets > 1, "{sheets}");
+    assert_eq!(write(&["--pdf"]), 0);
+    let path = Path::new(&out).join("Лекция-sheets.pdf");
+    let pdf = std::fs::read(&path).expect("the PDF");
+    let has = |pdf: &[u8], what: &str| pdf.windows(what.len()).any(|w| w == what.as_bytes());
+    assert!(pdf.starts_with(b"%PDF-") && has(&pdf, &format!("/Count {sheets} ")));
+    assert!(has(&pdf, "/MediaBox [0 0 467.72 581.1]") && has(&pdf, "/Title <FEFF041B0435043A04460438044F>"));
+    // one sheet alone, in place of the old file
+    assert_eq!(write(&["--pdf", "--only", "2"]), 0);
+    assert!(has(&std::fs::read(&path).unwrap(), "/Count 1 "));
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2 * sheets + 1, "nothing is left over");
+    assert_eq!(place.run(&["write", &file, "--pdf"]), 2, "without --dry-run the plotter would write");
+}
+
+#[test]
+fn a_pdf_that_cannot_be_saved_leaves_the_other_files_as_they_were() {
+    let place = Place::new("blocked-pdf");
+    let out = place.out();
+    let blocked = Path::new(&out).join("note-sheets.pdf");
+    std::fs::create_dir_all(&blocked).expect("a folder in its place");
+    let code = Path::new(&out).join("note-1.gcode");
+    std::fs::write(&code, "previous program").expect("previous program");
+    let export = || place.run(&["write", "--text", "A", "--dry-run", "--pdf", "--out", &out]);
+    assert_eq!(export(), 1);
+    assert_eq!(std::fs::read_to_string(&code).unwrap(), "previous program");
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2, "nothing is left over");
+    std::fs::remove_dir(&blocked).expect("unblocked");
+    assert_eq!(export(), 0);
+    assert!(std::fs::read(&blocked).unwrap().starts_with(b"%PDF-"));
 }

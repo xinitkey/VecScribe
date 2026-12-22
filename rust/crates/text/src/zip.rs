@@ -12,6 +12,9 @@ pub struct ZipError {
     pub missing: bool,
 }
 
+/// What [`Archive::within`] says of an archive with more members than it may have.
+pub const TOO_MANY: &str = "Too many files in the archive";
+
 fn bad(message: impl Into<String>) -> ZipError {
     ZipError { message: message.into(), missing: false }
 }
@@ -66,6 +69,16 @@ impl<'a> Archive<'a> {
     ///
     /// `File is not a zip file` and the other words of `zipfile`.
     pub fn new(data: &'a [u8]) -> Result<Self, ZipError> {
+        Self::within(data, usize::MAX)
+    }
+
+    /// As [`Self::new`], for an archive that may be hostile: the directory of one with more than `most` members is not read
+    /// to its end.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`], and [`TOO_MANY`].
+    pub fn within(data: &'a [u8], most: usize) -> Result<Self, ZipError> {
         let not_zip = || bad("File is not a zip file");
         // the end record: at the very end, or before a comment of at most 64 KiB
         let end = if data.len() >= 22 && &data[data.len() - 22..data.len() - 18] == END && data[data.len() - 2..] == [0, 0] {
@@ -99,6 +112,9 @@ impl<'a> Archive<'a> {
         while at < stop {
             if data.get(at..at + 4) != Some(CENTRAL) {
                 return Err(bad("Bad magic number for central directory"));
+            }
+            if members.len() == most {
+                return Err(bad(TOO_MANY));
             }
             let field = |offset: usize| u16_at(data, at + offset).ok_or_else(|| bad("Truncated central directory"));
             let long = |offset: usize| u32_at(data, at + offset).ok_or_else(|| bad("Truncated central directory"));
@@ -138,6 +154,20 @@ impl<'a> Archive<'a> {
     /// When there is none, as `KeyError`.
     pub fn size(&self, name: &str) -> Result<u64, ZipError> {
         Ok(self.member(name)?.size)
+    }
+
+    /// The bytes it takes in the archive.
+    ///
+    /// # Errors
+    ///
+    /// When there is none, as `KeyError`.
+    pub fn packed(&self, name: &str) -> Result<u64, ZipError> {
+        Ok(self.member(name)?.packed)
+    }
+
+    /// Whether any member asks for a password.
+    pub fn is_encrypted(&self) -> bool {
+        self.members.iter().any(|m| m.flags & 1 != 0)
     }
 
     fn member(&self, name: &str) -> Result<&Member, ZipError> {
@@ -229,16 +259,26 @@ fn cp437(b: u8) -> char {
     if b < 0x80 { char::from(b) } else { HIGH.chars().nth(usize::from(b - 0x80)).unwrap_or('?') }
 }
 
+/// What a byte does to the CRC.
+const CRC: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut crc = byte as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            bit += 1;
+        }
+        table[byte] = crc;
+        byte += 1;
+    }
+    table
+};
+
 /// CRC-32 of zlib.
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
+    !data.iter().fold(!0, |crc, &byte| (crc >> 8) ^ CRC[usize::from(crc as u8 ^ byte)])
 }
 
 #[cfg(test)]
@@ -321,6 +361,18 @@ pub(crate) mod tests {
             }
             let _ = Archive::new(&whole[at..]).map(|a| a.names().filter(|name| a.read(name).is_ok()).count());
         }
+    }
+
+    #[test]
+    fn an_archive_tells_what_reading_it_would_cost() {
+        let data = zip_of(&[("a", "one"), ("b", "three")]);
+        assert_eq!(Archive::within(&data, 1).err().map(|e| e.message), Some(TOO_MANY.to_owned()));
+        let archive = Archive::within(&data, 2).expect("an archive");
+        assert_eq!((archive.packed("b"), archive.is_encrypted()), (Ok(5), false));
+        let mut locked = data.clone();
+        let central = locked.windows(4).position(|w| w == CENTRAL).expect("a directory");
+        locked[central + 8] |= 1;
+        assert!(Archive::new(&locked).expect("an archive").is_encrypted());
     }
 
     #[test]

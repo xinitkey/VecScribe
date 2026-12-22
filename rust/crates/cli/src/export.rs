@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn at(path: &Path, error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
@@ -63,16 +63,21 @@ fn install(folder: &Path, code: &Path, picture: &Path, had_picture: bool) -> io:
     Ok(())
 }
 
-pub(super) fn save(code: &Path, program: &[u8], picture: &Path, png: &[u8]) -> io::Result<()> {
-    // The same sheet cannot be installed by two exporters at once. Leave a failed recovery for its owner.
-    let folder = code.with_extension("gcode.tmp");
+/// A folder beside the destination that nobody else looks into.
+fn workplace(folder: &Path) -> io::Result<()> {
     let builder = &mut fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt as _;
         builder.mode(0o700);
     }
-    builder.create(&folder).map_err(|e| at(&folder, e))?;
+    builder.create(folder).map_err(|e| at(folder, e))
+}
+
+pub(super) fn save(code: &Path, program: &[u8], picture: &Path, png: &[u8]) -> io::Result<()> {
+    // The same sheet cannot be installed by two exporters at once. Leave a failed recovery for its owner.
+    let folder = code.with_extension("gcode.tmp");
+    workplace(&folder)?;
     let result = (|| {
         prepare(code, &folder.join("new.gcode"), program).map_err(|e| at(code, e))?;
         let previous = prepare(picture, &folder.join("new.png"), png).map_err(|e| at(picture, e))?;
@@ -83,6 +88,40 @@ pub(super) fn save(code: &Path, program: &[u8], picture: &Path, png: &[u8]) -> i
     let _ = fs::remove_file(folder.join("new.gcode"));
     let _ = fs::remove_dir(folder);
     result
+}
+
+/// A PDF made ready beside its destination, which stays as it is until [`Staged::install`]. So a place that cannot be
+/// written to is found out before any other file is replaced.
+pub(super) struct Staged {
+    folder: PathBuf,
+    path: PathBuf,
+}
+
+impl Staged {
+    pub(super) fn new(path: PathBuf, bytes: &[u8]) -> io::Result<Self> {
+        let folder = path.with_extension("pdf.tmp");
+        workplace(&folder)?;
+        let staged = Self { folder, path };
+        prepare(&staged.path, &staged.file(), bytes).map_err(|e| at(&staged.path, e))?;
+        Ok(staged)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.folder.join("new.pdf")
+    }
+
+    /// Puts it in its place and tells which that is.
+    pub(super) fn install(self) -> io::Result<PathBuf> {
+        fs::rename(self.file(), &self.path).map_err(|e| at(&self.path, e))?;
+        Ok(self.path.clone())
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.file());
+        let _ = fs::remove_dir(&self.folder);
+    }
 }
 
 #[cfg(test)]
@@ -110,6 +149,22 @@ mod tests {
             }
             assert!(!folder.join("previous.png").exists());
         }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_pdf_that_is_not_installed_leaves_the_old_one_and_no_folder() {
+        let folder = std::env::temp_dir().join(format!("vecscribe-staged-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("a.pdf");
+        fs::write(&path, b"old").unwrap();
+        let staged = Staged::new(path.clone(), b"new").unwrap();
+        assert!(Staged::new(path.clone(), b"another").is_err(), "one at a time");
+        assert!(staged.file().is_file(), "the first is left alone");
+        drop(staged);
+        assert_eq!((fs::read(&path).unwrap(), fs::read_dir(&folder).unwrap().count()), (b"old".to_vec(), 1));
+        assert_eq!(Staged::new(path.clone(), b"new").unwrap().install().unwrap(), path);
+        assert_eq!((fs::read(&path).unwrap(), fs::read_dir(&folder).unwrap().count()), (b"new".to_vec(), 1));
         fs::remove_dir_all(folder).unwrap();
     }
 }

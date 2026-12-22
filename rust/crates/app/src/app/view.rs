@@ -160,6 +160,16 @@ impl App {
             top = layers.len();
             layers.push(veil(self.settings_view()));
         }
+        if let Some(dialog) = &self.backup {
+            top = layers.len();
+            layers.push(veil(dialog.view(lang, self.look, self.plotter_status.connected).map(Message::Backup)));
+        }
+        if let Some(dialog) = self.own_hand.as_ref().filter(|d| d.open) {
+            top = layers.len();
+            let busy = self.acting || self.plotter_status.job.running() || self.rest.is_some();
+            let free = !busy && self.ready_to_write();
+            layers.push(veil(dialog.view(lang, self.look, free, &self.fonts).map(Message::Hand)));
+        }
         if let Some(dialog) = &self.keys_dialog {
             top = layers.len();
             layers.push(veil(dialog.view(&self.choices.keys, lang, self.look).map(Message::Keys)));
@@ -289,6 +299,8 @@ impl App {
         self.welcome
             || self.settings
             || self.keys_dialog.is_some()
+            || self.backup.is_some()
+            || self.own_hand.as_ref().is_some_and(|d| d.open)
             || self.table.is_some()
             || self.figure.is_some()
             || self.samples.is_some()
@@ -388,6 +400,14 @@ impl App {
                             .style(look::quiet(self.look))
                             .on_press(Message::OpenKeys)
                     ],
+                ),
+                line(
+                    lang.own("Резервная копия", "Backup"),
+                    row![
+                        one(lang.own("Сохранить", "Save"), Message::Backup(crate::backup::Msg::Save), false),
+                        one(lang.own("Вернуть из копии", "Put back"), Message::Choose(Wanted::Backup), false),
+                    ]
+                    .spacing(8),
                 ),
                 self.sleep_view(),
                 self.about_view(),
@@ -735,13 +755,26 @@ impl App {
             self.tuning.fields_of(Group::Grid, c, lang, look).map(|e| e.map(Message::Tune)),
             group(Group::Hand, lang.t("hand")),
             self.tuning.fields_of(Group::Hand, c, lang, look).map(|e| e.map(Message::Tune)),
+            group(Group::Pens, lang.own("Ручки", "Pens").to_owned()),
+            self.tuning.is_open(Group::Pens).then(|| pens::view(&c.pens, lang, look).map(Message::Pens)),
             group(Group::Font, lang.t("ownFont")),
         ]
         .spacing(10);
         if self.tuning.is_open(Group::Font) {
             let add = (free && !self.adding_font).then_some(Message::Choose(Wanted::Font));
             let remove = mine.then(|| link(lang.t("removeFont"), Some(Message::RemoveFont)));
-            groups = groups.push(column![hint(lang.t("ownFontHint")), wide(lang.t("chooseTtf"), add), remove].spacing(10));
+            groups = groups.push(
+                column![
+                    hint(lang.t("ownFontHint")),
+                    wide(lang.t("chooseTtf"), add),
+                    wide(
+                        lang.own("Сделать из моего почерка", "Make one from my handwriting").to_owned(),
+                        Some(Message::Hand(crate::own_hand::Msg::Open))
+                    ),
+                    remove
+                ]
+                .spacing(10),
+            );
         }
         groups = groups.push(group(Group::Updates, format!("{} {}", lang.t("updates"), update::VERSION)));
         if self.tuning.is_open(Group::Updates) {
@@ -1026,6 +1059,12 @@ impl App {
             }
             if let (Some(facts), true, None) = (self.facts, strokes, &self.rest) {
                 let mut words = lang.tf("facts", &[("strokes", facts.strokes.to_string()), ("time", clock(facts.seconds))]);
+                if facts.changes > 0 {
+                    words += &i18n::fill(
+                        lang.own(" · смен ручки: {n}", " · pen changes: {n}").to_owned(),
+                        &[("n", facts.changes.to_string())],
+                    );
+                }
                 if let Some(scale) = laid.scale {
                     words += " · ";
                     words += &lang.tf("factsScale", &[("scale", ratio(scale))]);
@@ -1044,6 +1083,13 @@ impl App {
             }
             if self.may_save() {
                 line.push(link(lang.t("download"), Message::SaveGcode).into());
+            }
+            if self.may_save_all() {
+                let link = link(lang.own("Скачать PDF", "Download PDF").to_owned(), Message::SavePdf);
+                let all = lang
+                    .own("Все листы одним файлом, чтобы напечатать или отправить", "All sheets in one file, to print or to send");
+                let tip = container(text(all).size(12)).padding([4, 8]).style(look::dialog(look));
+                line.push(tooltip(link, tip, tooltip::Position::Top).gap(4).into());
             }
             if self.sheet.choosing {
                 notes.push(note(lang.t("partHint"), look.text()));
@@ -1384,10 +1430,25 @@ impl App {
         let job = &s.job;
         if job.running() || matches!(job.state, "done" | "cancelled" | "stopped" | "failed") {
             if job.running() {
+                if let Some(change) = &job.change {
+                    let go = button(
+                        text(lang.own("Ручка стоит, писать дальше", "The pen is in, go on")).size(15).width(Fill).center(),
+                    );
+                    let card = column![
+                        text(pens::asked(lang, change)).size(16).font(look::BOLD),
+                        text(pens::how(lang)).size(13).color(soft),
+                        go.padding(11).width(Fill).style(look::main).on_press_maybe((!self.acting).then_some(Message::Resume)),
+                    ];
+                    parts.push(card.spacing(8).into());
+                }
                 let resume = (job.state == "paused" || job.state == "held").then_some(Message::Resume);
                 let pause = (job.state == "running").then_some(Message::Pause);
                 let buttons = row![
-                    if resume.is_some() { quiet(lang.t("resume"), resume) } else { quiet(lang.t("pause"), pause) },
+                    match resume {
+                        Some(_) if job.change.is_some() => None,
+                        Some(resume) => Some(quiet(lang.t("resume"), Some(resume))),
+                        None => Some(quiet(lang.t("pause"), pause)),
+                    },
                     quiet(lang.t("cancel"), Some(Message::Cancel)),
                 ]
                 .spacing(8);

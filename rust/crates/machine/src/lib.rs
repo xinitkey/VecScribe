@@ -6,5 +6,6 @@
 pub mod gcode;
 pub mod geometry;
 pub mod numbers;
+pub mod pens;
 pub mod plotting;
 pub mod profile;

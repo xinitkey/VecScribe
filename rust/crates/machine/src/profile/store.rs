@@ -111,6 +111,19 @@ struct Kept {
     unknown: Map<String, Value>,
 }
 
+/// The profile in the text of a file, and the fields of a newer version.
+fn read(text: &str, path: &Path) -> Result<(MachineProfile, Map<String, Value>), StoreError> {
+    let value = serde_json::from_str(text).map_err(|source| StoreError::NotJson { path: path.to_owned(), source })?;
+    let (known, unknown) = match value {
+        Value::Object(fields) => {
+            let (known, unknown) = split(fields);
+            (Value::Object(known), unknown)
+        }
+        other => (other, Map::new()),
+    };
+    Ok((MachineProfile::from_json(known)?, unknown))
+}
+
 /// Loads and saves the profile; may be used from several threads.
 #[derive(Debug)]
 pub struct ProfileStore {
@@ -131,6 +144,15 @@ impl ProfileStore {
         &self.path
     }
 
+    /// The profile in a text that is not in its place yet, read as the file is.
+    ///
+    /// # Errors
+    ///
+    /// When it is not a profile.
+    pub fn check(text: &str) -> Result<MachineProfile, StoreError> {
+        Ok(read(text, Path::new("profile.json"))?.0)
+    }
+
     /// The profile; a file that is not there means the default one.
     ///
     /// # Errors
@@ -138,6 +160,11 @@ impl ProfileStore {
     /// When the file cannot be read, or is not a profile.
     pub fn get(&self) -> Result<MachineProfile, StoreError> {
         self.loaded(&mut self.lock())
+    }
+
+    /// The file was written by somebody else: it is read anew when the profile is asked for next.
+    pub fn read_again(&self) {
+        *self.lock() = Kept::default();
     }
 
     /// Replaces (nested) values and saves the result.
@@ -170,15 +197,7 @@ impl ProfileStore {
             }
             Err(source) => return Err(StoreError::Io { path: self.path.clone(), source }),
         };
-        let value = serde_json::from_str(&text).map_err(|source| StoreError::NotJson { path: self.path.clone(), source })?;
-        let (known, unknown) = match value {
-            Value::Object(fields) => {
-                let (known, unknown) = split(fields);
-                (Value::Object(known), unknown)
-            }
-            other => (other, Map::new()),
-        };
-        let profile = MachineProfile::from_json(known)?;
+        let (profile, unknown) = read(&text, &self.path)?;
         *kept = Kept { profile: Some(profile.clone()), unknown };
         Ok(profile)
     }

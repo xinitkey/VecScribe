@@ -794,7 +794,7 @@ fn the_sheet_follows_the_pen_and_who_changes_the_text_sees_the_new_version() {
     let job = app.plotter_status.job.clone();
     assert!(job.running());
     assert_eq!(app.following, Some(job.drawn));
-    assert_eq!(app.ink.as_ref().map(|(id, s)| (*id, s.len())), Some((job.id, strokes.len())));
+    assert_eq!(app.ink.as_ref().map(|(id, s, _)| (*id, s.len())), Some((job.id, strokes.len())));
     assert!(app.look_note().is_none());
     assert!(ring(&app).is_some(), "the ring is on the sheet that is written");
     p.pause(); // a paused job still has the sheet, and it waits for the test
@@ -822,6 +822,48 @@ fn the_sheet_follows_the_pen_and_who_changes_the_text_sees_the_new_version() {
     assert_eq!(app.following, None);
     assert!(app.look_note().is_none());
     let _ = p.disconnect();
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_sheet_of_two_pens_waits_for_the_other_one_and_says_so() {
+    use crate::pens::Msg;
+    use vecscribe_layout::Part;
+    let (mut app, home) = laid_out("pens", "# Закон\n\nСила тока.");
+    let one = app.writing().expect("a sheet");
+    assert!(one.pens().list().is_empty(), "one pen writes everything until it is chosen otherwise");
+    let _ = app.update(Message::Pens(Msg::Give(Part::Heading, 2)));
+    let _ = app.update(Message::Pens(Msg::Name(2, "красная".to_owned())));
+    let writing = app.writing().expect("a sheet");
+    assert!([1, 2].iter().all(|pen| writing.pens().list().contains(pen)), "{:?}", writing.pens());
+    // kept for the next start
+    let (again, _) = App::with_home(home.clone(), Start::default());
+    assert_eq!(again.choices.pens, app.choices.pens);
+
+    let p = Arc::clone(&app.plotter);
+    p.connect("mock", 115_200, false).expect("connected");
+    p.command(Command::KeepMotorsOn).expect("held for pen changes");
+    p.command(Command::Zero).expect("zero");
+    p.draw_sheet_with_pens(&writing.strokes(), &writing.pens(), writing.width, writing.height, &writing.label).expect("writing");
+    let mut asked = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        let _ = app.update(Message::PlotterTick);
+        if let Some(change) = app.plotter_status.job.change.clone() {
+            assert!(app.title().starts_with("Поставьте ручку"), "{}", app.title());
+            asked.push(change.pen);
+            p.resume().expect("the pen is in");
+        } else if app.plotter_status.job.state == "done" {
+            break;
+        }
+    }
+    asked.dedup();
+    assert_eq!((app.plotter_status.job.state, asked.len()), ("done", 1), "{asked:?}");
+    let _ = p.disconnect();
+
+    let _ = app.update(Message::Pens(Msg::One));
+    assert!(app.writing().expect("a sheet").pens().list().is_empty());
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -1030,4 +1072,38 @@ fn everything_is_as_big_as_was_chosen_when_the_window_has_room() {
     let _ = app.update(Message::ScaleBy(Some(Turn::Down)));
     assert_eq!(app.scale(), 1.0, "never smaller than usual");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn what_comes_back_from_a_backup_is_in_the_window_at_once() {
+    use crate::backup::{Msg, Work};
+    use vecscribe_backup::Calibration;
+    let (old, new, out) = (home("backup-old"), home("backup-new"), home("backup-out"));
+    let (mut app, _) = App::with_home(old.clone(), Start::default());
+    typed(&mut app, "Закон Ома");
+    let _ = app.update(Message::SetUnits(Units::Inches));
+    let _ = app.update(Message::SetLang(Lang::En));
+    // what is typed last is in it, though it was not kept yet
+    let _ = app.update(Message::Backup(Msg::Save));
+    assert!(app.asks(), "the dialog is open");
+    let Msg::Saved(Ok((file, _))) = Work::Save.done(&old, &out, Lang::Ru) else { panic!("not saved") };
+    // while files are read and written the dialog stays, and the draft is not written
+    let _ = app.update(Message::Backup(Msg::Close));
+    assert!(app.backup.is_some());
+    app.keep_draft();
+
+    let (mut app, _) = App::with_home(new.clone(), Start::default());
+    let _ = app.update(Message::Dropped(file.clone()));
+    assert!(app.backup.is_some() && app.file.is_none(), "looked into, not laid out");
+    let _ = app.update(Message::Backup(Work::Look(file.clone()).done(&new, &out, Lang::Ru)));
+    assert_eq!(app.text(), "", "nothing yet");
+    let _ = app.update(Message::Backup(Msg::Restore));
+    let _ = app.update(Message::Backup(Work::Restore(file, Calibration::IfMissing).done(&new, &out, Lang::Ru)));
+    assert_eq!((app.text().trim_end(), app.lang, app.choices.units), ("Закон Ома", Lang::En, Units::Inches));
+    app.question = None; // a new program asks for its terms first
+    let _ = app.update(Message::Leave);
+    assert!(app.backup.is_none(), "Escape closes it when it is done");
+    for folder in [old, new, out] {
+        let _ = std::fs::remove_dir_all(folder);
+    }
 }

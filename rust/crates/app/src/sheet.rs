@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use iced::keyboard::{self, key::Named};
 use iced::widget::canvas::{self, Action, Cache, Event, Frame, Geometry, Path, Program, Stroke as Pencil, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector, alignment, color, mouse, window};
+use vecscribe_layout::Pens;
 use vecscribe_text::model::Align;
 
 use crate::frames::{self, Frame as Framed, Grip, Guides, Reach, Size as Stretch};
@@ -239,6 +240,10 @@ pub struct Sheet {
     reach: [f32; 4],
     grid: (f32, f32, f32),
     strokes: Vec<Stroke>,
+    /// The pen of each of them, from 1; empty when the first one writes them all.
+    pens: Vec<u8>,
+    /// What the pens write in, the first of them is pen 1.
+    inks: [Color; Pens::COUNT],
     /// The strokes from this one on are in pencil.
     pencil_from: Option<usize>,
     /// Where the pen goes on.
@@ -323,6 +328,8 @@ impl Sheet {
             reach: [0.0, 0.0, 165.0, 205.0],
             grid: (5.0, 0.0, 0.0),
             strokes: Vec::new(),
+            pens: Vec::new(),
+            inks: [look::INK; Pens::COUNT],
             pencil_from: None,
             dot: None,
             pen: None,
@@ -366,12 +373,21 @@ impl Sheet {
     pub fn show(&mut self, (width, height): (f32, f32), reach: [f32; 4], grid: (f32, f32, f32), strokes: Vec<Stroke>) {
         (self.width, self.height, self.reach, self.grid) = (width, height, reach, grid);
         self.strokes = strokes;
+        self.pens.clear();
         self.batches = self.strokes.chunks(BATCH).map(box_around).collect();
         self.places = self.batches.chunks(self.lot()).filter_map(|group| group.iter().copied().reduce(enclosing)).collect();
         self.lots.resize_with(self.places.len(), Cache::new);
         (self.pencil_from, self.dot, self.part) = (None, None, None);
         self.set_frames(Vec::new(), None);
         self.redraw();
+    }
+
+    /// The pen of every stroke of the sheet shown, from 1; empty when the first one writes them all. And their colours.
+    pub fn set_inks(&mut self, of: Vec<u8>, inks: [Color; Pens::COUNT]) {
+        if of != self.pens || inks != self.inks {
+            (self.pens, self.inks) = (of, inks);
+            self.clear_strokes();
+        }
     }
 
     /// The box of a part; none: the whole sheet.
@@ -612,14 +628,16 @@ impl Sheet {
     fn draw_batch(&self, frame: &mut Frame, number: usize, k: f32, corner: Vector) {
         let batch = self.strokes.chunks(BATCH).nth(number).unwrap_or_default();
         let at = |p: &Mm| Point::new(p.x * k, p.y * k) + corner;
-        // A fixed batch needs no temporary vectors. Test each stroke against the selection just once.
-        let mut inked = [false; BATCH];
+        // A fixed batch needs no temporary vectors. Test each stroke against the selection just once. 0 is the pencil.
+        let mut inked = [0; BATCH];
         for (n, stroke) in batch.iter().enumerate() {
-            inked[n] =
-                self.pencil_from.is_none_or(|first| number * BATCH + n < first) && self.part.is_none_or(|b| is_inside(stroke, b));
+            let all = number * BATCH + n;
+            if self.pencil_from.is_none_or(|first| all < first) && self.part.is_none_or(|b| is_inside(stroke, b)) {
+                inked[n] = self.pens.get(all).copied().unwrap_or(1);
+            }
         }
         // the pencil under the ink, as the page draws them
-        for (ink, colour) in [(false, look::PENCIL), (true, look::INK)] {
+        for (ink, colour) in (0..).zip(std::iter::once(look::PENCIL).chain(self.inks)) {
             if !inked[..batch.len()].contains(&ink) {
                 continue;
             }

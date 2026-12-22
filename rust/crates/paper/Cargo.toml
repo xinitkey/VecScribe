@@ -1,0 +1,20 @@
+[package]
+name = "vecscribe-paper"
+description = "Sheets as a PDF file, to print them or to send them to somebody."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+miniz_oxide = "0.8"
+vecscribe-geometry = { path = "../geometry" }
+
+[dev-dependencies]
+vecscribe-drawings = { path = "../drawings" }
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-pdfium = { path = "../pdfium" }
+
+[lints]
+workspace = true

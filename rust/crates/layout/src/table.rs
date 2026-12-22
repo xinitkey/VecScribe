@@ -9,6 +9,7 @@ use vecscribe_geometry::Point;
 use vecscribe_text::model::{Align, Cell, Span, Table};
 
 use crate::notebook::{ElementKind, Frame, NotebookLayout, Word, aligned};
+use crate::pens::Part;
 use crate::python::{ceil, largest, max, min, sum, whole};
 
 const SCALES: [f64; 7] = [1.0, 0.92, 0.85, 0.78, 0.72, 0.66, 0.6];
@@ -533,7 +534,7 @@ impl TableLayout {
                 _ => vec![true; self.count],
             };
             for (i, j) in runs(&drawn) {
-                note.line(&[Point::new(xs[i], y), Point::new(xs[j], y)]);
+                note.line_of(&[Point::new(xs[i], y), Point::new(xs[j], y)], Part::Table);
             }
         }
         let (width, height) = (xs[xs.len() - 1] - xs[0], ys[ys.len() - 1] - ys[0]);
@@ -544,7 +545,7 @@ impl TableLayout {
             let drawn: Vec<bool> =
                 numbers.iter().map(|&r| c == 0 || c == self.count || owner.get(&(r, c - 1)) != owner.get(&(r, c))).collect();
             for (i, j) in runs(&drawn) {
-                note.line(&[Point::new(x, ys[i]), Point::new(x, ys[j])]);
+                note.line_of(&[Point::new(x, ys[i]), Point::new(x, ys[j])], Part::Table);
             }
         }
         self.done = Vec::new();

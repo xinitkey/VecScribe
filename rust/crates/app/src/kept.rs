@@ -5,6 +5,7 @@ use std::path::Path;
 use vecscribe_device::plotter::{LONGEST_REST, USUAL_REST};
 
 use serde_json::{Map, Value};
+use vecscribe_layout::Pens;
 use vecscribe_machine::profile::{ProfileStore, StoreError};
 use vecscribe_store::Preferences;
 use vecscribe_text::Format;
@@ -47,6 +48,8 @@ pub struct Choices {
     pub scale: u32,
     /// The hot keys a person has changed.
     pub keys: Keys,
+    /// Which pen writes what.
+    pub pens: Pens,
 }
 
 /// The minutes till the plotter's sleep that may be chosen.
@@ -106,6 +109,7 @@ pub fn choices(home: &Path) -> Choices {
             .unwrap_or((USUAL_REST.as_secs() / 60) as u32),
         scale: SCALES.into_iter().find(|&n| kept.get("scale").and_then(Value::as_u64) == Some(n.into())).unwrap_or(100),
         keys: Keys::kept(kept.get("keys")),
+        pens: kept.get(Pens::KEY).map(Pens::from_json).unwrap_or_default(),
     }
 }
 
@@ -221,6 +225,7 @@ pub fn keep_choices(home: &Path, c: &Choices) -> Result<(), String> {
     patch.insert("sleepMinutes".to_owned(), c.sleep_minutes.into());
     patch.insert("scale".to_owned(), c.scale.into());
     patch.insert("keys".to_owned(), c.keys.to_keep());
+    patch.insert(Pens::KEY.to_owned(), c.pens.to_json());
     Preferences::new(home).update(patch).map(drop).map_err(|e| e.to_string())
 }
 

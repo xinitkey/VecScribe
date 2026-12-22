@@ -232,7 +232,9 @@ fn notes_are_laid_out_as_python_does() {
                 let a = &case.answer;
                 let missing: Vec<Value> = note.missing.iter().map(|m| Value::from(m.as_str())).collect();
                 let left_out: Map<String, Value> = note.left_out.iter().map(|(k, v)| (k.clone(), (*v).into())).collect();
-                if Value::Array(missing) != a["missing"] {
+                if !note.parts.iter().map(Vec::len).eq(note.sheets.iter().map(Vec::len)) {
+                    Some("not every stroke knows its part".to_owned())
+                } else if Value::Array(missing) != a["missing"] {
                     Some(format!("missing {:?}, Python {}", note.missing, a["missing"]))
                 } else if Value::Object(left_out) != a["left_out"] {
                     Some(format!("left out {:?}, Python {}", note.left_out, a["left_out"]))

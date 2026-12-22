@@ -16,14 +16,17 @@ iced = { version = "0.14", features = ["canvas", "advanced", "smol"] }
 png = "0.18"
 serde_json.workspace = true
 smol = "2"
+vecscribe-backup = { path = "../backup" }
 vecscribe-cli = { path = "../cli" }
 vecscribe-device = { path = "../device" }
 vecscribe-drawings = { path = "../drawings" }
 vecscribe-fonts = { path = "../fonts" }
 vecscribe-geometry = { path = "../geometry" }
+vecscribe-handwriting = { path = "../handwriting" }
 vecscribe-layout = { path = "../layout" }
 vecscribe-machine = { path = "../machine" }
 vecscribe-notes = { path = "../notes" }
+vecscribe-paper = { path = "../paper" }
 vecscribe-pdfium = { path = "../pdfium" }
 vecscribe-photos = { path = "../photos" }
 vecscribe-store = { path = "../store" }
@@ -32,11 +35,14 @@ vecscribe-text = { path = "../text" }
 # all three are there already for the window itself
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]
 vecscribe-graphics = { path = "../graphics" }
+
+[dev-dependencies]
+vecscribe-imaging = { path = "../imaging" }
 
 [build-dependencies]
 vecscribe-resources = { path = "../resources" }

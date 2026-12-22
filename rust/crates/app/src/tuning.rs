@@ -25,6 +25,8 @@ pub enum Group {
     Grid,
     /// «Почерк».
     Hand,
+    /// «Ручки».
+    Pens,
     /// «Свой шрифт из TTF».
     Font,
     /// «Обновления».
@@ -348,7 +350,7 @@ impl Tuning {
                 tick("hyphenate"),
                 reset("resetStyle"),
             ],
-            Group::Sheet | Group::Font | Group::Updates => return None,
+            Group::Sheet | Group::Pens | Group::Font | Group::Updates => return None,
         };
         Some(fields.spacing(10).into())
     }

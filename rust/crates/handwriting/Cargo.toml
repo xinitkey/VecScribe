@@ -1,0 +1,16 @@
+[package]
+name = "vecscribe-handwriting"
+description = "A font of a person's own handwriting: the form to fill in, and its photo read back as pen strokes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vecscribe-fonts = { path = "../fonts" }
+vecscribe-geometry = { path = "../geometry" }
+vecscribe-imaging = { path = "../imaging" }
+
+[lints]
+workspace = true

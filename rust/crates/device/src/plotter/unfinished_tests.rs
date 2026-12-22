@@ -10,12 +10,12 @@ use super::*;
 use crate::job::JobStatus;
 use crate::simulator::Simulator;
 
-const W: f64 = 140.0;
-const H: f64 = 180.0;
+pub(super) const W: f64 = 140.0;
+pub(super) const H: f64 = 180.0;
 const PATIENCE: u64 = 60;
 
 /// 30 strokes in three rows, each a corner.
-fn sheet() -> Vec<Stroke> {
+pub(super) fn sheet() -> Vec<Stroke> {
     let mut strokes = Vec::new();
     for y in [20.0, 30.0, 40.0] {
         for x in (20..100).step_by(8) {
@@ -38,7 +38,7 @@ fn same(got: &[(f64, f64)], want: &[(f64, f64)]) -> bool {
     got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a.0 - b.0).hypot(a.1 - b.1) < 0.01)
 }
 
-fn wait_until(what: impl Fn() -> bool) {
+pub(super) fn wait_until(what: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !what() {
         assert!(Instant::now() < deadline, "waited in vain");
@@ -53,20 +53,26 @@ enum How {
     Failure,
 }
 
-struct Studio {
-    p: Plotter,
-    home: PathBuf,
+pub(super) struct Studio {
+    pub(super) p: Plotter,
+    pub(super) home: PathBuf,
 }
 
 impl Studio {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let home = std::env::temp_dir().join(format!("vecscribe-unfinished-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).expect("a folder");
         Self { p: Plotter::new(Arc::new(ProfileStore::new(home.join("profile.json")))), home }
     }
 
-    fn board<R>(&self, f: impl FnOnce(&mut Simulator) -> R) -> R {
+    /// The program started again over the same folder.
+    pub(super) fn begun_again(mut self) -> Self {
+        self.p = Plotter::new(Arc::new(ProfileStore::new(self.home.join("profile.json"))));
+        self
+    }
+
+    pub(super) fn board<R>(&self, f: impl FnOnce(&mut Simulator) -> R) -> R {
         let controller = self.p.device.lock().controller.clone().expect("connected");
         let transport = controller.transport().expect("open");
         let mut board = transport.board().expect("simulated").board();
@@ -74,7 +80,7 @@ impl Studio {
     }
 
     /// Connected to the simulator; the slow one runs fast enough for a test and slow enough to be stopped.
-    fn plug(&self, port: &str) {
+    pub(super) fn plug(&self, port: &str) {
         self.p.connect(port, 115_200, false).expect("connected");
         if port == "demo" {
             self.board(|b| b.speed = Some(30.0));
@@ -82,7 +88,7 @@ impl Studio {
     }
 
     /// The simulator stands in for a plotter on a port that is not one.
-    fn as_real(&self) {
+    pub(super) fn as_real(&self) {
         self.p.device.lock().port = "COM-for-real".to_owned();
     }
 
@@ -92,7 +98,11 @@ impl Studio {
         let program = make_program(strokes, W, H, &profile, Order::AsGiven).map_err(not_safe)?;
         let ink = program_to_sheet(program.gcode(), W, H, &profile).expect("ink");
         let strokes = ink.into_iter().map(|s| s.points).collect();
-        self.p.draw(program.gcode(), label, Some(SheetPlan { strokes, width: W, height: H, label: label.to_owned() }))
+        self.p.draw(
+            program.gcode(),
+            label,
+            Some(SheetPlan { strokes, width: W, height: H, label: label.to_owned(), pens: SheetPens::default() }),
+        )
     }
 
     fn start(&self, port: &str, wait: Option<usize>) {
@@ -104,11 +114,11 @@ impl Studio {
         }
     }
 
-    fn job(&self) -> JobStatus {
+    pub(super) fn job(&self) -> JobStatus {
         self.p.status().job
     }
 
-    fn finish(&self) -> JobStatus {
+    pub(super) fn finish(&self) -> JobStatus {
         let job = self.p.job.lock().clone();
         if let Some(job) = job {
             assert!(job.join(Duration::from_secs(PATIENCE)), "the job did not end");
@@ -127,12 +137,12 @@ impl Studio {
         self.finish()
     }
 
-    fn trace_len(&self) -> usize {
+    pub(super) fn trace_len(&self) -> usize {
         self.board(|b| b.trace.len())
     }
 
     /// Where the pen was down since then, each point once.
-    fn pen_path(&self, since: usize) -> Vec<(f64, f64)> {
+    pub(super) fn pen_path(&self, since: usize) -> Vec<(f64, f64)> {
         let down = self.p.profile().pen.z_down;
         let mut points: Vec<(f64, f64)> =
             self.board(|b| b.trace[since..].iter().filter(|t| (t.2 - down).abs() < 1e-9).map(|t| (t.0, t.1)).collect());
@@ -140,7 +150,7 @@ impl Studio {
         points
     }
 
-    fn refused(&self, result: Result<(), PlotterError>) -> String {
+    pub(super) fn refused(&self, result: Result<(), PlotterError>) -> String {
         result.expect_err("refused").code.unwrap_or_default()
     }
 }
@@ -516,16 +526,16 @@ fn a_real_sheet_gone_on_with_is_kept_whole_and_the_count_goes_on() {
 #[test]
 fn a_sheet_gone_on_with_can_be_followed_and_paused_like_any_other() {
     let s = Studio::new("followed");
-    assert_eq!(s.p.job_ink(), (0, Vec::new()));
+    assert_eq!(s.p.job_ink(), (0, Vec::new(), SheetPens::default()));
     s.end_by(How::Cancel, 3);
     s.p.continue_sheet(2).expect("going on");
-    let (id, strokes) = s.p.job_ink();
+    let (id, strokes, _) = s.p.job_ink();
     assert_eq!((id, strokes.len()), (s.job().id, sheet().len()));
     assert!(same(&flat(&strokes), &flat(&sheet())));
     s.p.cancel();
     s.finish();
     s.p.outline(W, H).expect("outline");
-    assert_eq!(s.p.job_ink(), (s.job().id, Vec::new())); // an outline has no strokes
+    assert_eq!(s.p.job_ink(), (s.job().id, Vec::new(), SheetPens::default())); // an outline has no strokes
     s.p.cancel();
     s.finish();
 }

@@ -17,6 +17,10 @@ pub enum Wanted {
     Pictures,
     /// A TTF or OTF font traced into strokes: `#ttf`.
     Font,
+    /// Photos of the filled form of a handwriting, one or more.
+    Photos,
+    /// A backup to put back.
+    Backup,
 }
 
 impl Wanted {
@@ -28,11 +32,13 @@ impl Wanted {
             ],
             Self::Pictures => &["jpg", "jpeg", "png", "webp", "bmp", "gif", "tif", "tiff", "dxf", "svg"],
             Self::Font => &["ttf", "otf"],
+            Self::Photos => &["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"],
+            Self::Backup => &["zip"],
         }
     }
 
     fn many(self) -> bool {
-        self == Self::Pictures
+        matches!(self, Self::Pictures | Self::Photos)
     }
 }
 

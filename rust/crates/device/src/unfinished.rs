@@ -11,6 +11,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use vecscribe_geometry::python::round_to;
 use vecscribe_geometry::{Point, Stroke};
+use vecscribe_machine::pens::{MOST_PENS, SheetPens, USUAL_PEN};
 
 /// Between two notes of the progress.
 const EVERY: Duration = Duration::from_secs(1);
@@ -26,6 +27,8 @@ pub struct SheetPlan {
     pub height: f64,
     /// What the window calls it.
     pub label: String,
+    /// Which pen writes each of the strokes.
+    pub pens: SheetPens,
 }
 
 /// What the window is told of a sheet that was left.
@@ -103,6 +106,14 @@ impl Unfinished {
         }
     }
 
+    /// The progress is noted at once: a person may be busy with the plotter for a long time now.
+    pub fn note(&self) {
+        let s = self.state.lock();
+        if s.writing {
+            write(&self.count, &s.drawn.to_string());
+        }
+    }
+
     /// The job is over; what is left of it stays here unless there is nothing.
     pub fn end(&self, done: bool) {
         let mut s = self.state.lock();
@@ -151,24 +162,32 @@ fn read_count(path: &Path) -> Option<usize> {
 
 fn read_plan(path: &Path) -> Option<SheetPlan> {
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    let mut strokes = Vec::new();
-    for s in kept.get("strokes")?.as_array()? {
+    let pen_of = |n: usize| {
+        let pen = u8::try_from(kept["pens"][n].as_u64()?).ok()?;
+        (1..=MOST_PENS).contains(&pen).then_some(pen)
+    };
+    let (mut strokes, mut pens) = (Vec::new(), Vec::new());
+    for (n, s) in kept.get("strokes")?.as_array()?.iter().enumerate() {
         let values = s.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>()?;
         let points: Vec<Point> = values.as_chunks::<2>().0.iter().map(|&[x, y]| Point::new(x, y)).collect();
         if !points.is_empty() {
             strokes.push(points);
+            pens.push(if kept.get("pens").is_some() { pen_of(n)? } else { USUAL_PEN });
         }
     }
+    let names = kept["pen_names"].as_array().into_iter().flatten().map(|name| name.as_str().unwrap_or_default().to_owned());
     Some(SheetPlan {
         strokes,
         width: kept.get("width")?.as_f64()?,
         height: kept.get("height")?.as_f64()?,
         label: kept.get("label")?.as_str()?.to_owned(),
+        pens: SheetPens::new(pens, names.collect()),
     })
 }
 
 /// `json.dumps` of Python: `", "` and `": "` between, every letter beyond ASCII as `\uXXXX`, coordinates to a
-/// thousandth of a millimetre.
+/// thousandth of a millimetre. The pens are added only when there are several: Python never wrote them, and does not
+/// look at them.
 fn sheet_text(plan: &SheetPlan) -> String {
     let number = |v: f64| Value::from(v).to_string();
     let strokes: Vec<String> = plan
@@ -179,8 +198,14 @@ fn sheet_text(plan: &SheetPlan) -> String {
             format!("[{}]", values.join(", "))
         })
         .collect();
+    let mut pens = String::new();
+    if !plan.pens.list().is_empty() {
+        let of: Vec<String> = plan.pens.list().iter().map(u8::to_string).collect();
+        let names: Vec<String> = plan.pens.names().iter().map(|name| ascii_json(name)).collect();
+        pens = format!(", \"pens\": [{}], \"pen_names\": [{}]", of.join(", "), names.join(", "));
+    }
     format!(
-        "{{\"label\": {}, \"width\": {}, \"height\": {}, \"strokes\": [{}]}}",
+        "{{\"label\": {}, \"width\": {}, \"height\": {}, \"strokes\": [{}]{pens}}}",
         ascii_json(&plan.label),
         number(plan.width),
         number(plan.height),
@@ -237,6 +262,7 @@ mod tests {
             width: 100.0,
             height: 120.0,
             label: "sheet 1".to_owned(),
+            pens: SheetPens::default(),
         }
     }
 
@@ -267,6 +293,7 @@ mod tests {
             width: 100.0,
             height: 50.5,
             label: "ы\"".into(),
+            pens: SheetPens::default(),
         };
         Unfinished::new(&f).begin(p, 0, true);
         let text = std::fs::read_to_string(f.join("unfinished.json")).expect("written");
@@ -274,6 +301,28 @@ mod tests {
         assert_eq!(text, r#"{"label": "\u044b\"", "width": 100.0, "height": 50.5, "strokes": [[1.235, 2.0, 3.0, 4.0]]}"#);
         let found = Unfinished::new(&f).plan().expect("offered").0;
         assert_eq!((found.strokes, found.label.as_str()), (vec![stroke(&[(1.235, 2.0), (3.0, 4.0)])], "ы\""));
+    }
+
+    #[test]
+    fn the_pens_are_kept_beside_the_strokes_python_knows() {
+        let f = folder("pens");
+        let left = Unfinished::new(&f);
+        let several = SheetPlan { pens: SheetPens::new(vec![1, 2, 2], vec!["blue".into(), "ы".into()]), ..plan() };
+        left.begin(several.clone(), 0, true);
+        left.progress(1);
+        assert_eq!(Unfinished::new(&f).plan(), Some((several, 0)), "the count is written once a second");
+        left.note();
+        let (file, count) = (f.join("unfinished.json"), std::fs::read_to_string(f.join("unfinished.count")).expect("a count"));
+        assert_eq!(count, "1");
+        let text = std::fs::read_to_string(&file).expect("written");
+        assert!(text.ends_with(r#"[11.0, 12.0]], "pens": [1, 2, 2], "pen_names": ["blue", "\u044b"]}"#), "{text}");
+        // a stroke without points is left out with its pen, and a sheet whose pens cannot be told is not offered
+        std::fs::write(&file, text.replace("[1.0, 2.0, 3.0, 4.0]", "[]")).expect("a file");
+        assert_eq!(Unfinished::new(&f).plan().map(|(p, _)| p.pens.list().to_vec()), Some(vec![2, 2]));
+        for wrong in ["[1, 2]", "[1, 2, 5]", "[1, 0, 2]", "7"] {
+            std::fs::write(&file, text.replace("[1, 2, 2]", wrong)).expect("a file");
+            assert!(Unfinished::new(&f).plan().is_none(), "{wrong}");
+        }
     }
 
     #[test]

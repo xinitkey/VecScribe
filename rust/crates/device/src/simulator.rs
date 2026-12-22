@@ -267,8 +267,8 @@ impl Simulator {
             if !raw.starts_with('$') {
                 line = line.replace(')', ""); // a bracket that closes nothing is skipped
             }
-            if line.starts_with("G4") && !self.planner.is_empty() {
-                return; // a dwell first drains the planner
+            if (line.starts_with("G4") || line == "M0") && !self.planner.is_empty() {
+                return; // a dwell and a stop first drain the planner
             }
             self.rx.drain(..=cut);
             let raw_chars: Vec<char> = raw.chars().collect();
@@ -330,6 +330,9 @@ impl Simulator {
             return self.reply("error:20");
         }
         let get = |v: &[(char, f64)], k: char| v.iter().find(|(a, _)| *a == k).map(|(_, n)| *n);
+        if ms.contains(&0.0) {
+            self.held = true; // the "ok" comes at once here, and nothing after it is read before a `~`
+        }
         self.modal(&gs, &ms, &v);
         if gs.contains(&4.0) {
             if let Some(speed) = self.speed {
@@ -688,6 +691,16 @@ mod tests {
         let mut b = board();
         b.write(&[b'G'; 200]);
         assert_eq!((b.lost_bytes, b.max_rx_used), (73, 127));
+    }
+
+    #[test]
+    fn a_stop_holds_the_board_until_it_is_let_go() {
+        let mut b = board();
+        assert_eq!(said(&mut b, b"G0X10\nM0 (pen 2)\nG0X20\n$1=255\n"), "ok\r\nok\r\n");
+        assert!(said(&mut b, b"?").starts_with("<Hold:0|"));
+        assert_eq!((b.trace.len(), b.received_lines.len()), (1, 2), "neither a move nor a setting");
+        assert_eq!(said(&mut b, b"~"), "ok\r\nok\r\n");
+        assert_eq!(b.trace.len(), 2);
     }
 
     #[test]

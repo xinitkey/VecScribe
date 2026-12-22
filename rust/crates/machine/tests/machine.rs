@@ -5,7 +5,8 @@ use vecscribe_machine::geometry::{
     Envelope, Order, Orientation, OutOfBoundsError, Point, Stroke, distance, jog_vector, join_strokes, order_strokes,
     prepare_strokes, simplify, travel_envelope, travel_length,
 };
-use vecscribe_machine::plotting::{PlotError, make_program};
+use vecscribe_machine::pens::SheetPens;
+use vecscribe_machine::plotting::{PlotError, make_program, make_program_with_pens, rest_of_sheet, rest_of_sheet_with_pens};
 use vecscribe_machine::profile::{Axes, Corner, Direction, MachineProfile, Motion, Pen, PenMechanism, ProfileData};
 
 const AREA: Envelope = Envelope { x_min: 0.0, x_max: 300.0, y_min: 0.0, y_max: 300.0 };
@@ -393,4 +394,148 @@ fn a_refusal_names_the_line() {
     assert_eq!(refused.to_string(), "line 4 (G0X999Y0): outside the allowed area (X 0..300, Y 0..300 mm)");
     let many = require_safe(&format!("{HEAD}{}{TAIL}", "G28\n".repeat(5)), &MachineProfile::default(), AREA);
     assert!(many.expect_err("forbidden").to_string().ends_with("; and 2 more"));
+}
+
+// ---- several pens ----------------------------------------------------------------------------------------------- //
+
+/// Does what a program says and nothing else, and refuses what must never happen at the plotter. What each pen writes, in
+/// the order they are put in; 0 stands for the one that was in the holder.
+fn played(gcode: &str, profile: &MachineProfile, area: Envelope) -> Vec<(u8, Vec<Stroke>)> {
+    let pen = &profile.pen;
+    let (mut out, mut at, mut up) = (vec![(0, Vec::<Stroke>::new())], None::<Point>, None::<bool>);
+    let mut before = String::new();
+    for line in gcode.lines().filter(|line| !line.starts_with('(')) {
+        let value = |letter: char| -> Option<f64> {
+            let from = line.find(letter)? + 1;
+            let end = line[from..].find(|c: char| c.is_ascii_uppercase()).map_or(line.len(), |n| from + n);
+            line[from..end].parse().ok()
+        };
+        if let Some(said) = line.strip_prefix("M0 (pen ") {
+            assert_eq!((up, at, before.as_str()), (Some(true), Some(Point::ORIGIN), "G4P0.01"), "it waits at the zero, at rest");
+            out.push((said[..1].parse().expect("a pen"), Vec::new()));
+            up = None; // the new one may be longer
+        } else if line.starts_with("M3S") || line.contains('Z') {
+            let raised = if line.starts_with("M3S") { pen.s_up as f64 } else { pen.z_up };
+            up = Some(value('Z').or(value('S')) == Some(raised));
+            if let (Some(false), Some(at)) = (up, at) {
+                out.last_mut().expect("a pen").1.push(vec![at]);
+            }
+        } else if line.contains('X') || line.contains('Y') {
+            let from = at.unwrap_or(Point::ORIGIN);
+            let to = Point::new(value('X').unwrap_or(from.x), value('Y').unwrap_or(from.y));
+            assert!(area.contains(to), "{line} leaves the field");
+            if !up.expect("nothing travels before the pen is raised") {
+                assert!(!line.starts_with("G0"), "{line} is a travel with the pen down");
+                out.last_mut().and_then(|pen| pen.1.last_mut()).expect("a stroke").push(to);
+            }
+            at = Some(to);
+        }
+        line.clone_into(&mut before);
+    }
+    assert_eq!(up, Some(true), "it ends with the pen up");
+    out
+}
+
+fn every_pen() -> Vec<MachineProfile> {
+    let falling = profile(|d| {
+        d.go_home = false;
+        d.pen = Pen { mechanism: PenMechanism::Spindle, s_up: 25, s_down: 0, ..Pen::default() };
+    });
+    vec![MachineProfile::default(), spindle(), falling]
+}
+
+fn only<'s>(strokes: &'s [Stroke], pens: &SheetPens, pen: u8) -> Vec<Stroke> {
+    let mine = |(n, _): &(usize, &'s Stroke)| pens.of(*n) == pen;
+    strokes.iter().enumerate().filter(mine).map(|(_, stroke)| stroke.clone()).collect()
+}
+
+#[test]
+fn a_sheet_for_one_pen_is_the_same_program_whichever_pen_it_is() {
+    let mut numbers = Numbers(7);
+    let strokes: Vec<Stroke> = (0..40).map(|_| numbers.stroke(165.0, 205.0, 4)).collect();
+    for p in every_pen() {
+        for order in [Order::Best, Order::AsGiven] {
+            let plain = make_program(&strokes, 165.0, 205.0, &p, order).expect("a program");
+            for (pen, in_holder) in [(1, None), (1, Some(1)), (3, None), (3, Some(3))] {
+                let pens = SheetPens::new(vec![pen; strokes.len()], vec!["black".to_owned()]);
+                let one = make_program_with_pens(&strokes, &pens, in_holder, 165.0, 205.0, &p, order).expect("a program");
+                assert_eq!((one.gcode(), one.report()), (plain.gcode(), plain.report()), "pen {pen}, {in_holder:?} there");
+                let rest = rest_of_sheet_with_pens(&strokes, &pens, in_holder, 165.0, 205.0, &p).expect("a program");
+                assert_eq!(rest.gcode(), rest_of_sheet(&strokes, 165.0, 205.0, &p).expect("a program").gcode());
+            }
+        }
+    }
+}
+
+#[test]
+fn every_pen_writes_what_a_sheet_of_its_own_would_hold_and_is_changed_safely() {
+    let mut numbers = Numbers(11);
+    for p in every_pen() {
+        for axes in every_wiring() {
+            let p = MachineProfile::new(ProfileData { axes, ..(*p).clone() }).expect("a profile");
+            let reach = Orientation::new(&p, 165.0, 205.0).expect("a sheet").reach();
+            let strokes: Vec<Stroke> = (0..30).map(|_| numbers.stroke(165.0, 205.0, 3)).collect();
+            let of: Vec<u8> = strokes.iter().map(|_| numbers.count(1, 4).min(4) as u8).collect();
+            let pens = SheetPens::new(of, ["black", "blue", "", "green"].map(str::to_owned).to_vec());
+            let program = make_program_with_pens(&strokes, &pens, Some(3), 165.0, 205.0, &p, Order::Best).expect("a program");
+            let written = played(program.gcode(), &p, reach);
+            assert_eq!(written.iter().map(|(pen, _)| *pen).collect::<Vec<_>>(), [0, 1, 2, 4], "pen 3 was there");
+            assert_eq!((program.report().stops, program.report().is_ok()), (3, true));
+            for (pen, got) in written {
+                let mine = only(&strokes, &pens, if pen == 0 { 3 } else { pen });
+                let alone = make_program(&mine, 165.0, 205.0, &p, Order::Best).expect("a program");
+                assert_eq!(got, played(alone.gcode(), &p, reach)[0].1, "pen {pen}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_program_for_several_pens_names_them_and_waits_at_the_zero() {
+    let strokes = [stroke(&[(10.0, 10.0), (20.0, 10.0)]), stroke(&[(20.0, 10.0), (30.0, 10.0)])]; // they touch
+    let pens = SheetPens::new(vec![2, 1], vec!["black 0.5".to_owned(), "синяя".to_owned()]);
+    let program = make_program_with_pens(&strokes, &pens, None, 165.0, 205.0, &MachineProfile::default(), Order::Best);
+    let program = program.expect("a program");
+    let lines: Vec<&str> = program.gcode().lines().collect();
+    assert_eq!(lines[..2], ["(pen 1: black 0.5)", "G21"]);
+    let stop = lines.iter().position(|line| line.starts_with("M0")).expect("a stop");
+    assert_eq!(lines[stop - 4..stop + 2], ["G1Z0F500", "G4P0.2", "G0X0Y0", "G4P0.01", "M0 (pen 2)", "G1Z0F500"]);
+    assert_eq!((program.report().strokes, program.report().stops), (2, 1), "strokes of two pens are not joined");
+    assert_eq!((program.pen_at(1), program.pen_at(lines.len())), (1, 2));
+}
+
+#[test]
+fn a_pen_that_is_not_in_the_holder_is_asked_for_before_the_first_stroke() {
+    let strokes = [stroke(&[(10.0, 10.0), (20.0, 10.0)]), stroke(&[(20.0, 30.0), (30.0, 30.0)])];
+    let p = MachineProfile::default();
+    let pens = SheetPens::new(vec![2, 4], Vec::new());
+    let reach = Orientation::new(&p, 165.0, 205.0).expect("a sheet").reach();
+    let asked = |gcode: &str| played(gcode, &p, reach).iter().map(|(pen, s)| (*pen, s.len())).collect::<Vec<_>>();
+    let sheet = |held| make_program_with_pens(&strokes, &pens, held, 165.0, 205.0, &p, Order::Best).expect("a program");
+    let rest = |held| rest_of_sheet_with_pens(&strokes, &pens, held, 165.0, 205.0, &p).expect("a program");
+    for held in [Some(0), Some(1), Some(3)] {
+        assert_eq!(asked(sheet(held).gcode()), [(0, 0), (2, 1), (4, 1)], "{held:?}");
+        assert_eq!(asked(rest(held).gcode()), [(0, 0), (2, 1), (4, 1)], "{held:?}");
+    }
+    assert_eq!(asked(sheet(Some(4)).gcode()), [(0, 1), (2, 1)]);
+    assert_eq!(asked(rest(Some(2)).gcode()), [(0, 1), (4, 1)]);
+    assert_eq!(asked(rest(Some(4)).gcode()), [(0, 0), (2, 1), (4, 1)], "the rest keeps its order");
+}
+
+#[test]
+fn a_stop_is_only_taken_as_we_write_it_and_with_the_pen_up() {
+    let p = MachineProfile::default();
+    let good = format!("{HEAD}G0X1Y1\nM0 (pen 2: blue)\nG1Z0F500\nG0X5Y5{TAIL}");
+    assert!(violations(&good, &p, AREA).is_empty());
+    let said = |gcode: &str| violations(gcode, &p, AREA).join("; ");
+    for bare in ["M0", "M0 (pen 9)", "M0 (change it)", "M0 G0X1Y1 (pen 2)", "M00 (pen 2)", "M1 (pen 2)", "M2", "M30"] {
+        let told = said(&good.replace("M0 (pen 2: blue)", bare));
+        assert!(told.contains("is not allowed"), "{bare}: {told}");
+    }
+    let unraised = said(&good.replace("blue)\nG1Z0F500\n", "blue)\n"));
+    assert!(unraised.contains("line 6"), "the new pen travels before it is raised: {unraised}");
+    let down = said(&good.replace("M0 (pen", "G1Z4F500\nM0 (pen"));
+    assert!(down.contains("before it was raised"), "{down}");
+    let last = said(&format!("{HEAD}G0X1Y1\nM0 (pen 2)\n"));
+    assert!(last.contains("does not end with the pen up"), "{last}");
 }

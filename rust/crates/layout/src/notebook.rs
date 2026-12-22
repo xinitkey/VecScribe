@@ -20,6 +20,7 @@ use vecscribe_text::{is_alnum, is_alpha, is_space};
 use crate::face::{Face, Shape};
 use crate::formula::{FormulaBox, FormulaStyle, FormulaWriter};
 use crate::hand::{Bend, join};
+use crate::pens::Part;
 use crate::python::{ceil, cos_sin, expand_tabs, largest, max, min, smallest, sum, whole};
 use crate::table::TableLayout;
 use crate::{HandStyle, SheetSpec};
@@ -54,6 +55,8 @@ pub type Mark = Vec<Stroke>;
 pub struct NotePage {
     /// In the order they are written.
     pub marks: Vec<Mark>,
+    /// What each of the marks belongs to.
+    pub parts: Vec<Part>,
 }
 
 impl NotePage {
@@ -67,6 +70,14 @@ impl NotePage {
     #[must_use]
     pub fn into_strokes(self) -> Vec<Stroke> {
         self.marks.into_iter().flatten().collect()
+    }
+
+    /// [`NotePage::into_strokes`], and what each of the strokes belongs to.
+    #[must_use]
+    pub fn into_strokes_and_parts(self) -> (Vec<Stroke>, Vec<Part>) {
+        let of_mark = |(mark, &part): (&Mark, &Part)| std::iter::repeat_n(part, mark.len());
+        let parts = self.marks.iter().zip(&self.parts).flat_map(of_mark).collect();
+        (self.into_strokes(), parts)
     }
 }
 
@@ -338,6 +349,8 @@ pub(crate) struct NotebookLayout<'d> {
     words: Vec<WrittenWord>,
     /// Of the block that is laid out.
     number: usize,
+    /// What the letters and lines written now belong to.
+    part: Part,
     face: Face,
     random: PythonRandom,
     tan: f64,
@@ -389,6 +402,7 @@ impl<'d> NotebookLayout<'d> {
             elements: Vec::new(),
             words: Vec::new(),
             number: 0,
+            part: Part::Text,
             face: Face::new(typeface),
             tan,
             formulas,
@@ -694,7 +708,7 @@ impl<'d> NotebookLayout<'d> {
         let x = left(self);
         for stroke in &drawn.strokes {
             let moved: Vec<Point> = stroke.iter().map(|p| Point::new(x + p.x, top + p.y)).collect();
-            self.line(&moved);
+            self.line_of(&moved, Part::Picture);
         }
         let kind = match figure {
             Figure::Picture(p) if p.name.ends_with(".qr") => ElementKind::Qr,
@@ -753,7 +767,9 @@ impl<'d> NotebookLayout<'d> {
             2 => 1.1,
             _ => 1.0,
         };
+        self.part = Part::Heading;
         self.paragraph(&spans, b.align, 0.0, 0.0, scale, None);
+        self.part = Part::Text;
     }
 
     fn list_item(&mut self, b: &Block, level: usize, marker: &str, task: Option<Task>) {
@@ -1185,9 +1201,7 @@ impl<'d> NotebookLayout<'d> {
                             .collect()
                     })
                     .collect();
-                if let Some(page) = self.pages.last_mut() {
-                    page.marks.extend(marks);
-                }
+                marks.into_iter().for_each(|mark| self.put(mark, Part::Formula));
                 return;
             }
             Look::Glyph(shape) => shape,
@@ -1215,8 +1229,14 @@ impl<'d> NotebookLayout<'d> {
                     .collect()
             })
             .collect();
+        self.put(mark, self.part);
+    }
+
+    /// Adds a mark to the sheet that is written.
+    fn put(&mut self, mark: Mark, part: Part) {
         if let Some(page) = self.pages.last_mut() {
             page.marks.push(mark);
+            page.parts.push(part);
         }
     }
 
@@ -1226,11 +1246,13 @@ impl<'d> NotebookLayout<'d> {
         Point::new(min(max(p.x, s.min_left), s.width - s.min_right), min(max(p.y, s.min_top), s.height - s.min_bottom))
     }
 
-    pub(crate) fn line(&mut self, points: &[Point]) {
+    fn line(&mut self, points: &[Point]) {
+        self.line_of(points, self.part);
+    }
+
+    pub(crate) fn line_of(&mut self, points: &[Point], part: Part) {
         let stroke: Stroke = points.iter().map(|&p| self.on_sheet(p)).collect();
-        if let Some(page) = self.pages.last_mut() {
-            page.marks.push(vec![stroke]);
-        }
+        self.put(vec![stroke], part);
     }
 
     pub(crate) fn wrap(&mut self, words: Vec<Word>, room: f64) -> Vec<Vec<Word>> {

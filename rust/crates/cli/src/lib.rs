@@ -1,7 +1,7 @@
 //! `cli.py`: VecScribe from a terminal or a script.
 //!
 //! - `write FILE|--text TEXT`: lay the note out and write it on the plotter, or with `--dry-run` save its G-code and
-//!   a picture of what it draws;
+//!   a picture of what it draws, and with `--pdf` all its sheets as one PDF;
 //! - `query`: what the plotter says of itself, without moving it;
 //! - `profile`: the machine profile, `--set` to change it;
 //! - `fonts`: the fonts, `--add` to trace a TTF or OTF one.
@@ -27,11 +27,13 @@ use vecscribe_device::plotter::{Command, Plotter};
 use vecscribe_drawings::{DrawingOptions, Lettering, is_drawing};
 use vecscribe_fonts::{FontLibrary, FontOrigin, TECHNICAL_FONT};
 use vecscribe_geometry::{Stroke, in_parallel};
-use vecscribe_layout::SheetSpec;
+use vecscribe_layout::{Part, Pens, SheetSpec};
 use vecscribe_machine::geometry::Order;
-use vecscribe_machine::plotting::{make_program, program_to_sheet};
-use vecscribe_machine::profile::{ProfileStore, home_dir};
-use vecscribe_notes::{FileOptions, Note, NoteOptions, note_from_file, note_from_text, parse_page_list};
+use vecscribe_machine::pens::SheetPens;
+use vecscribe_machine::plotting::{Program, make_program_with_pens, program_to_sheet};
+use vecscribe_machine::profile::{MachineProfile, ProfileStore, home_dir};
+use vecscribe_notes::{FileOptions, Note, NoteOptions, note_from_file, note_from_text, parse_page_list, pens_of};
+use vecscribe_paper::{How, Ink, Ruling};
 use vecscribe_photos::{PhotoOptions, Setting};
 use vecscribe_text::Format;
 
@@ -96,7 +98,10 @@ usage: vecscribe-cli write (FILE | --text TEXT) [options]
   --drawing NAME=VALUE  for a drawing (DXF, SVG; with this option also PDF): scale=0.5 (0: fit the sheet),
                         rotate=0|90|180|270, thick=true|false, lettering=technical|chosen
   --only N              write only this sheet (1-based)
+  --pens PART=PEN,...   with --dry-run: other pens than pen 1, e.g. heading=2,formula=3; the g-code stops (M0) for each.
+                        parts: text, heading, formula, table, picture; pens: 1 to 4
   --dry-run             no device: save the g-code and a picture of what it draws
+  --pdf                 with --dry-run: also save all the sheets as one PDF, to print or to send
   --out DIR             directory for --dry-run files (vecscribe-out)
   --port PORT           COM3, /dev/cu.*, socket://host:7000, demo (default: the last used)
 
@@ -271,6 +276,20 @@ fn pairs(items: &[&str]) -> Result<Map<String, Value>, Failure> {
     Ok(out)
 }
 
+/// `PART=PEN` items, several in one option with commas between.
+fn pens(items: &[&str]) -> Result<Pens, Failure> {
+    let mut pens = Pens::default();
+    for item in items.iter().flat_map(|all| all.split(',')) {
+        let (part, pen) = item.split_once('=').unwrap_or((item, ""));
+        let known = Part::named(part.trim()).zip(pen.trim().parse().ok());
+        if !known.is_some_and(|(part, pen)| pens.give(part, pen)) {
+            let parts = Part::ALL.map(Part::as_str).join(", ");
+            return Err(Failure::Usage(format!("--pens {item:?}: expected PART=PEN, a part of {parts} and a pen from 1 to 4")));
+        }
+    }
+    Ok(pens)
+}
+
 /// `_clock`: m:ss, or h:mm:ss.
 fn clock(seconds: f64) -> String {
     let all = if seconds.is_finite() && seconds > 0.0 { seconds as u64 } else { 0 };
@@ -290,13 +309,16 @@ fn read(path: &str) -> Result<Vec<u8>, Failure> {
 // -- write --------------------------------------------------------------------------------------------------- //
 
 fn write(home: &Path, args: &[String]) -> Result<i32, Failure> {
-    let valued = ["text", "font", "sheet", "set", "pages", "photo", "drawing", "only", "out", "port"];
-    let Some(given) = parse(args, &["trace", "dry-run"], &valued, 1, WRITE_HELP)? else { return Ok(0) };
+    let valued = ["text", "font", "sheet", "set", "pages", "photo", "drawing", "only", "pens", "out", "port"];
+    let Some(given) = parse(args, &["trace", "dry-run", "pdf"], &valued, 1, WRITE_HELP)? else { return Ok(0) };
     let (file, text) = (given.positional.first().map(String::as_str), given.one("text"));
     if file.is_some() == text.is_some() {
         return Err(Failure::Usage(
             if file.is_some() { "FILE and --text cannot go together" } else { "FILE or --text is needed" }.to_owned(),
         ));
+    }
+    if given.has("pdf") && !given.has("dry-run") {
+        return Err(Failure::Usage("--pdf goes with --dry-run: without it the plotter writes".to_owned()));
     }
     let sheet = given.one("sheet").unwrap_or("notebook");
     if !SheetSpec::NAMES.contains(&sheet) {
@@ -307,6 +329,10 @@ fn write(home: &Path, args: &[String]) -> Result<i32, Failure> {
         Some(n) => Some(n.trim().parse::<i64>().map_err(|_| Failure::Usage(format!("--only {n:?} is not a number")))?),
     };
     let only = only.filter(|&n| n != 0); // as Python, which takes 0 for nothing
+    let pens = pens(&given.many("pens"))?;
+    if given.has("pens") && !given.has("dry-run") {
+        return Err(Failure::Usage("--pens needs --dry-run".to_owned()));
+    }
     let (mut style, mut overrides) = (Map::new(), Map::new());
     for (name, value) in pairs(&given.many("set"))? {
         if STYLE.contains(&name.as_str()) {
@@ -346,12 +372,29 @@ fn write(home: &Path, args: &[String]) -> Result<i32, Failure> {
     let profile = ProfileStore::new(home.join("profile.json")).get().map_err(plain)?;
     let (width, height) = (note.spec.width, note.spec.height);
     // the sheets are made on all processors, and told of in their order up to the first that cannot be written
-    let made = in_parallel(chosen.len(), |i| make_program(&note.sheets[chosen[i] - 1], width, height, &profile, Order::Best));
+    let mut in_holder = None;
+    let written: Vec<(&Vec<Stroke>, SheetPens, Option<u8>)> = chosen
+        .iter()
+        .map(|&n| {
+            let (strokes, pens, before) = (&note.sheets[n - 1], pens_of(&note.parts[n - 1], &pens), in_holder);
+            in_holder = pens.order(strokes, before).last().copied().or(before); // the next sheet finds this pen there
+            (strokes, pens, before)
+        })
+        .collect();
+    let made = in_parallel(chosen.len(), |i| {
+        let (strokes, pens, in_holder) = &written[i];
+        make_program_with_pens(strokes, pens, *in_holder, width, height, &profile, Order::Best)
+    });
     let mut programs = Vec::with_capacity(chosen.len());
     for (&n, program) in chosen.iter().zip(made) {
         let program = program.map_err(plain)?;
         let report = program.report();
-        say!("sheet {n}/{count}: {} strokes, {} lines, about {}", report.strokes, report.lines, clock(report.seconds));
+        let changes = match report.stops {
+            0 => String::new(),
+            1 => ", 1 pen change".to_owned(),
+            stops => format!(", {stops} pen changes"),
+        };
+        say!("sheet {n}/{count}: {} strokes, {} lines, about {}{changes}", report.strokes, report.lines, clock(report.seconds));
         programs.push((n, &note.sheets[n - 1], program));
     }
     if given.has("dry-run") {
@@ -359,6 +402,14 @@ fn write(home: &Path, args: &[String]) -> Result<i32, Failure> {
         std::fs::create_dir_all(&out).map_err(|e| Failure::Plain(format!("{}: {e}", out.display())))?;
         let stem =
             file.and_then(|f| Path::new(f).file_stem()).map_or_else(|| "note".to_owned(), |s| s.to_string_lossy().into_owned());
+        // not named as the file it is made from: that may be a PDF in the same folder
+        let pdf = if given.has("pdf") {
+            let written: Vec<&Program> = programs.iter().map(|(_, _, program)| program).collect();
+            let path = out.join(format!("{stem}-sheets.pdf"));
+            Some(export::Staged::new(path, &sheets_pdf(&written, &note.spec, &pens, &profile, &stem)?).map_err(plain)?)
+        } else {
+            None
+        };
         let saved = in_parallel(programs.len(), |i| {
             let (n, _, program) = &programs[i];
             let (code, picture) = (out.join(format!("{stem}-{n}.gcode")), out.join(format!("{stem}-{n}.png")));
@@ -373,10 +424,52 @@ fn write(home: &Path, args: &[String]) -> Result<i32, Failure> {
             let (code, picture) = done?;
             say!("  {}\n  {}", code.display(), picture.display());
         }
+        if let Some(pdf) = pdf {
+            say!("  {}", pdf.install().map_err(plain)?.display());
+        }
         return Ok(0);
     }
     let sheets: Vec<(usize, &Vec<Stroke>)> = programs.iter().map(|(n, strokes, _)| (*n, *strokes)).collect();
     draw(home, given.one("port"), &sheets, (width, height))
+}
+
+/// The sheets of these programs as one PDF: what would be sent, on the paper of the sheet, in the colours of the pens.
+fn sheets_pdf(
+    programs: &[&Program],
+    spec: &SheetSpec,
+    pens: &Pens,
+    profile: &MachineProfile,
+    title: &str,
+) -> Result<Vec<u8>, Failure> {
+    // of every sheet, what each pen writes, in the order they are put in
+    let traced = in_parallel(programs.len(), |i| {
+        let mut written: Vec<(u8, Vec<Stroke>)> = Vec::new();
+        for stroke in program_to_sheet(programs[i].gcode(), spec.width, spec.height, profile).map_err(plain)? {
+            let pen = programs[i].pen_at(stroke.first);
+            match written.last_mut().filter(|(of, _)| *of == pen) {
+                Some((_, strokes)) => strokes.push(stroke.points),
+                None => written.push((pen, vec![stroke.points])),
+            }
+        }
+        Ok(written)
+    });
+    let written: Vec<Vec<(u8, Vec<Stroke>)>> = traced.into_iter().collect::<Result<_, Failure>>()?;
+    let ruling = match spec.cell {
+        0.0 => None,
+        step if spec.name == "ruled" => Some(Ruling::Lines { step, y: spec.grid_y }),
+        cell => Some(Ruling::Squares { cell, x: spec.grid_x, y: spec.grid_y }),
+    };
+    let sheets: Vec<_> = written
+        .iter()
+        .map(|written| vecscribe_paper::Sheet {
+            width: spec.width,
+            height: spec.height,
+            ink: written.iter().map(|(pen, strokes)| Ink { strokes, colour: Some(pens.look(*pen).colour) }).collect(),
+            ruling,
+            margin: None,
+        })
+        .collect();
+    Ok(vecscribe_paper::pdf(&sheets, &How { title, ..How::default() }))
 }
 
 /// The options of a note in this font, with the fonts and the profile kept at `home`.

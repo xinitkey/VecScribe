@@ -12,10 +12,11 @@ use vecscribe_drawings::{DrawingOptions, draw_drawing, is_drawing, load_document
 use vecscribe_fonts::{FontError, StrokeFont, Typeface};
 use vecscribe_geometry::{Point, Stroke};
 use vecscribe_layout::{
-    Element, ElementKind, HandStyle, LayoutError, NotePage, PictureStrokes, Problem, Reach, SheetError, SheetSpec, WrittenWord,
-    is_fenced, layout_note,
+    Element, ElementKind, HandStyle, LayoutError, NotePage, Part, Pens, PictureStrokes, Problem, Reach, SheetError, SheetSpec,
+    WrittenWord, is_fenced, layout_note,
 };
 use vecscribe_machine::geometry::{Orientation, OutOfBoundsError};
+use vecscribe_machine::pens::{MOST_PENS, SheetPens};
 use vecscribe_machine::profile::MachineProfile;
 use vecscribe_parts::qr::{Level, QrError, QrText, draw_qr};
 use vecscribe_photos::{Mode, PhotoError, PhotoOptions, Setting, chosen_mode, draw_opened_photo, draw_photo, open_photo};
@@ -142,6 +143,8 @@ impl NoteOptions {
 pub struct Note {
     /// The strokes of every sheet.
     pub sheets: Vec<Vec<Stroke>>,
+    /// What each of these strokes belongs to: as many lists, each as long as its sheet.
+    pub parts: Vec<Vec<Part>>,
     /// Letters and signs that could not be drawn.
     pub missing: Vec<String>,
     /// The sheet.
@@ -169,6 +172,20 @@ impl Note {
         let s = &self.spec;
         [s.min_left, s.min_top, s.width - s.min_right, s.height - s.min_bottom]
     }
+
+    /// A sheet on which there is nothing but a picture.
+    fn push_picture(&mut self, strokes: Vec<Stroke>) {
+        self.parts.push(vec![Part::Picture; strokes.len()]);
+        self.sheets.push(strokes);
+    }
+}
+
+const _: () = assert!(Pens::COUNT == MOST_PENS as usize, "every pen that can be chosen can be asked for at the plotter");
+
+/// Which pen writes every stroke of a sheet, or of a part of it, from what the strokes belong to ([`Note::parts`]).
+#[must_use]
+pub fn pens_of(parts: &[Part], pens: &Pens) -> SheetPens {
+    SheetPens::new(parts.iter().map(|&part| pens.of(part)).collect(), pens.looks.iter().map(|look| look.name.clone()).collect())
 }
 
 /// Lays blocks out; `pictures` finds those a text only mentions by name.
@@ -188,8 +205,10 @@ pub fn note_from_blocks(
         draw_picture(picture, fonts, width, height)
     };
     let result = layout_note(&blocks, &options.sheet, typeface, &options.style, Some(&mut draw))?;
+    let (sheets, parts) = result.pages.into_iter().map(NotePage::into_strokes_and_parts).unzip();
     Ok(Note {
-        sheets: result.pages.into_iter().map(NotePage::into_strokes).collect(),
+        sheets,
+        parts,
         missing: result.missing,
         spec: options.sheet.clone(),
         left_out: result.left_out.into_iter().collect(),
@@ -276,7 +295,7 @@ pub fn note_from_file(
     };
     for number in pages {
         let (strokes, _) = trace_page(data, number, x1 - x0, y1 - y0)?;
-        note.sheets.push(strokes.into_iter().map(|s| s.into_iter().map(|p| Point::new(p.x + x0, p.y + y0)).collect()).collect());
+        note.push_picture(strokes.into_iter().map(|s| s.into_iter().map(|p| Point::new(p.x + x0, p.y + y0)).collect()).collect());
     }
     Ok(note)
 }
@@ -285,6 +304,7 @@ pub fn note_from_file(
 fn empty_note(options: &NoteOptions) -> Note {
     Note {
         sheets: Vec::new(),
+        parts: Vec::new(),
         missing: Vec::new(),
         spec: options.sheet.clone(),
         left_out: Vec::new(),
@@ -475,8 +495,9 @@ pub fn note_from_photo(data: &[u8], photo: &PhotoOptions, options: &NoteOptions)
     let (w, h) = (drawn.width, drawn.height);
     let from_zero = note.spec.from_zero;
     let (x, y) = if from_zero { (x0, y0) } else { ((x0 + x1 - w) / 2.0, (y0 + y1 - h) / 2.0) };
-    note.sheets
-        .push(drawn.strokes.into_iter().map(|s| s.into_iter().map(|(px, py)| Point::new(px + x, py + y)).collect()).collect());
+    note.push_picture(
+        drawn.strokes.into_iter().map(|s| s.into_iter().map(|(px, py)| Point::new(px + x, py + y)).collect()).collect(),
+    );
     let grown = 100.0 / photo.size;
     note.elements.push(Element {
         kind: ElementKind::Photo,
@@ -517,7 +538,7 @@ pub fn note_from_drawing(
     (note.scale, note.missing) = (Some(drawn.scale), drawn.missing);
     let (w, h) = (drawn.width, drawn.height);
     let (x, y) = if note.spec.from_zero { (x0, y0) } else { ((x0 + x1 - w) / 2.0, (y0 + y1 - h) / 2.0) };
-    note.sheets.push(drawn.strokes.into_iter().map(|s| s.into_iter().map(|p| Point::new(p.x + x, p.y + y)).collect()).collect());
+    note.push_picture(drawn.strokes.into_iter().map(|s| s.into_iter().map(|p| Point::new(p.x + x, p.y + y)).collect()).collect());
     Ok(note)
 }
 

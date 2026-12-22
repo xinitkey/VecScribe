@@ -27,6 +27,7 @@ pub enum Deed {
     Picture,
     Table,
     Gcode,
+    Pdf,
     Undo,
     Redo,
     Find,
@@ -64,7 +65,7 @@ pub enum Deed {
 /// The deeds as the dialog shows them, group by group.
 const GROUPS: [(&str, &str, &[Deed]); 5] = [
     ("Плоттер", "Plotter", &[Deed::Write, Deed::Pause, Deed::Stop]),
-    ("Конспект", "Note", &[Deed::NewNote, Deed::Notes, Deed::Open, Deed::Table, Deed::Picture, Deed::Gcode]),
+    ("Конспект", "Note", &[Deed::NewNote, Deed::Notes, Deed::Open, Deed::Table, Deed::Picture, Deed::Pdf, Deed::Gcode]),
     (
         "Текст",
         "Text",
@@ -111,6 +112,7 @@ impl Deed {
             Self::Table => ("table", "Вставить таблицу", "Insert a table", &["Mod+T"]),
             Self::Picture => ("picture", "Вставить рисунок", "Insert a picture", &["Mod+Shift+I"]),
             Self::Gcode => ("gcode", "Скачать G-code", "Download the G-code", &["Mod+Shift+S"]),
+            Self::Pdf => ("pdf", "Скачать листы в PDF", "Download the sheets as PDF", &["Mod+Shift+E"]),
             Self::Undo => ("undo", "Отменить", "Undo", &["Mod+Z"]),
             Self::Redo => ("redo", "Повторить", "Redo", &["Mod+Shift+Z", "Mod+Y"]),
             Self::Find => ("find", "Найти и заменить", "Find and replace", &["Mod+F"]),
@@ -659,7 +661,7 @@ mod tests {
                 seen.push(c);
             }
         }
-        assert_eq!(all.len(), 38, "a new deed stands in a group of the dialog too");
+        assert_eq!(all.len(), 39, "a new deed stands in a group of the dialog too");
     }
 
     #[test]

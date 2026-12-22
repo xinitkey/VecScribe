@@ -6,6 +6,7 @@ impl App {
     /// The plotter's state now: the sheet that was left, the pen on the sheet, and a word when a job has ended.
     pub(super) fn take_status(&mut self) -> Task<Message> {
         let was = self.plotter_status.job.running();
+        let waited = self.plotter_status.job.change.is_some();
         let before = self.seen();
         self.plotter_status = self.plotter.status();
         let now = self.seen();
@@ -14,6 +15,13 @@ impl App {
         }
         self.settle_rest();
         let ended = if was && !self.plotter_status.job.running() { self.job_ended() } else { Task::none() };
+        if let Some(change) = self.plotter_status.job.change.as_ref().filter(|_| !waited) {
+            // nothing goes on without a hand, so it is told also when the end of a sheet is not
+            crate::notice::chime();
+            if !self.focused {
+                crate::notice::notice(&pens::asked(self.lang, change));
+            }
+        }
         self.follow_job();
         ended
     }
@@ -73,7 +81,7 @@ impl App {
     /// version of the text. So many of its strokes are on the paper.
     pub(super) fn follows(&self) -> Option<usize> {
         let job = &self.plotter_status.job;
-        let ours = self.ink.as_ref().is_some_and(|(id, _)| *id == job.id);
+        let ours = self.ink.as_ref().is_some_and(|(id, ..)| *id == job.id);
         (job.running() && self.look_job && ours && job.label == self.sheet_label()).then_some(job.drawn)
     }
 
@@ -84,7 +92,8 @@ impl App {
         let zero = s.readiness.iter().any(|(what, ok)| *what == "origin" && *ok);
         let shown = self.laid.is_some() || self.rest.is_some();
         let written = s.job.label.strip_prefix("sheet ").and_then(|l| l.split(' ').next()).and_then(|n| n.parse().ok());
-        let elsewhere = s.job.running() && (!self.look_job || written.is_some_and(|n: usize| n != self.page + 1));
+        let elsewhere = s.job.running()
+            && (!self.look_job || s.job.label == own_hand::FORM || written.is_some_and(|n: usize| n != self.page + 1));
         if !s.connected || !zero || !shown || elsewhere {
             return None;
         }
@@ -98,10 +107,10 @@ impl App {
     /// A new job brings its strokes; the sheet view keeps up with the pen.
     pub(super) fn follow_job(&mut self) {
         let job = &self.plotter_status.job;
-        if job.running() && self.ink.as_ref().is_none_or(|(id, _)| *id != job.id) {
-            let (id, strokes) = self.plotter.job_ink();
+        if job.running() && self.ink.as_ref().is_none_or(|(id, ..)| *id != job.id) {
+            let (id, strokes, pens) = self.plotter.job_ink();
             let strokes = strokes.iter().map(work::to_mm).collect();
-            self.ink = Some((id, strokes));
+            self.ink = Some((id, strokes, pens));
             self.job_note = self.laid.as_ref().map(|l| (self.shown_run, Arc::clone(&l.sheets)));
             self.look_job = true;
         }
@@ -165,6 +174,7 @@ impl App {
         let (w, h) = rest.size();
         let grid = self.laid.as_ref().filter(|l| l.width == w && l.height == h).map_or((0.0, 0.0, 0.0), |l| l.grid);
         self.sheet.show((w, h), [0.0, 0.0, w, h], grid, rest.strokes());
+        self.sheet.set_inks(rest.pens().list().to_vec(), pens::inks(&self.choices.pens));
         self.sheet.pencil_from(Some(rest.first()), true);
     }
 
@@ -204,6 +214,12 @@ impl App {
     /// Whether the sheet shown can be saved to a file now.
     pub(super) fn may_save(&self) -> bool {
         self.shown_run == self.run && self.facts.is_some() && self.something_shown() && self.rest.is_none()
+    }
+
+    /// Whether there are sheets that can be saved together.
+    pub(super) fn may_save_all(&self) -> bool {
+        let written = self.laid.as_ref().is_some_and(|l| l.sheets.iter().any(|s| !s.is_empty()));
+        self.shown_run == self.run && written && self.rest.is_none()
     }
 
     pub(super) fn ready_to_write(&self) -> bool {
@@ -382,7 +398,10 @@ impl App {
     pub(super) fn plotter_tick(&mut self) -> Task<Message> {
         // the first of them comes right after the start, with a window in front or without
         #[cfg(target_os = "macos")]
-        crate::menu::give_up_quit_key();
+        {
+            crate::menu::stand_in_the_dock();
+            crate::menu::give_up_quit_key();
+        }
         let mut tasks = vec![self.take_status()];
         if let Some(w) = &mut self.wizard {
             if w.status(&self.plotter_status) {

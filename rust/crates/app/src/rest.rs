@@ -5,6 +5,7 @@
 use iced::widget::{column, container, row, slider, text};
 use iced::{Border, Center, Element, Fill};
 use vecscribe_device::unfinished::{Left, SheetPlan};
+use vecscribe_machine::pens::SheetPens;
 
 use crate::i18n::Lang;
 use crate::look::{self, Look};
@@ -59,6 +60,11 @@ impl Rest {
         (self.plan.width as f32, self.plan.height as f32)
     }
 
+    /// Which pen writes each of the strokes.
+    pub fn pens(&self) -> &SheetPens {
+        &self.plan.pens
+    }
+
     /// For the sheet view.
     pub fn strokes(&self) -> Vec<Stroke> {
         self.plan.strokes.iter().map(|s| s.iter().map(|p| Mm { x: p.x as f32, y: p.y as f32 }).collect()).collect()
@@ -74,6 +80,7 @@ pub fn name(lang: Lang, label: &str) -> String {
         .and_then(|n| n.parse::<u64>().ok());
     match number {
         Some(n) => lang.tf("restSheet", &[("n", n.to_string())]),
+        None if label == crate::own_hand::FORM => lang.own("Бланк почерка", "Handwriting form").to_owned(),
         None => label.to_owned(),
     }
 }
@@ -146,7 +153,7 @@ mod tests {
 
     fn plan(strokes: usize) -> SheetPlan {
         let strokes = (0..strokes).map(|n| vec![Point::new(n as f64, 1.0), Point::new(n as f64, 2.0)]).collect();
-        SheetPlan { strokes, width: 100.0, height: 120.0, label: "sheet 2".to_owned() }
+        SheetPlan { strokes, width: 100.0, height: 120.0, label: "sheet 2".to_owned(), pens: Default::default() }
     }
 
     #[test]

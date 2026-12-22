@@ -1,14 +1,14 @@
 //! «Мои конспекты» (`web/notes.js`): texts kept by name, each with its earlier versions, in the files of the Python
 //! version. The open note is written together with the draft; a text about to be replaced is kept first.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use iced::Alignment::Center;
 use iced::Element;
 use iced::Length::Fill;
-use iced::widget::{Space, column, container, row, text, text_input};
-use vecscribe_store::notes::{self, NoteError, NoteStore, Place, Save, Summary, Version, VersionSummary};
+use iced::widget::{Space, column, container, rich_text, row, span, text, text_input};
+use vecscribe_store::notes::{self, Found, NoteError, NoteStore, Place, Save, Snippet, Summary, Version, VersionSummary};
 use vecscribe_text::Format;
 
 use crate::i18n::Lang;
@@ -18,12 +18,16 @@ use crate::reach::button;
 
 /// A text shorter than this, in characters, is not worth a note of its own.
 const MIN_KEPT: usize = 20;
+/// The field with the words looked for.
+pub const SEARCH: &str = "notes search";
 
 /// What the window shows of the notes, while it is open.
 #[derive(Debug, Default)]
 pub struct Dialog {
     search: String,
     notes: Vec<Summary>,
+    /// The notes with the words looked for; none when there are no words, or until they are found the first time.
+    found: Option<Vec<Found>>,
     trash: Vec<Summary>,
     trash_open: bool,
     versions: Vec<VersionSummary>,
@@ -31,6 +35,14 @@ pub struct Dialog {
     chosen: Option<Version>,
     /// The note whose name is a field, and the field.
     renaming: Option<(String, String)>,
+}
+
+impl Dialog {
+    /// What was found in the text of a note, as it is written there.
+    fn place_in(&self, id: &str) -> Option<String> {
+        let place = self.found.as_ref()?.iter().find(|f| f.summary.id == id)?.snippet.as_ref()?;
+        place.matches.first().map(|r| place.text[r.clone()].to_owned())
+    }
 }
 
 /// The note that is open, if any, and the dialog of all of them.
@@ -60,6 +72,8 @@ pub enum Msg {
     Open,
     Close,
     Search(String),
+    /// What was found, and the words it was looked for with.
+    Found(String, Vec<Found>),
     OpenNote(String),
     Rename(String),
     RenameField(String),
@@ -83,6 +97,10 @@ pub enum Effect {
     Tell(String, bool),
     /// A word with a button that puts the note back.
     Deleted(String, String),
+    /// Looks for the notes with these words, aside from the window: [`look_for`].
+    Search(String),
+    /// Shows where this stands in the text that was put in the editor.
+    Find(String),
 }
 
 fn store_format(format: Format) -> notes::Format {
@@ -103,6 +121,26 @@ fn reason(lang: Lang, e: &NoteError) -> String {
     let key = format!("e.{}", e.code());
     let said = lang.t(&key);
     if said == key { e.to_string() } else { said }
+}
+
+/// The notes with all these words, which are looked for in every file.
+pub fn look_for(folder: PathBuf, query: String) -> Msg {
+    let found = NoteStore::new(folder).search(&query, Place::Notes);
+    Msg::Found(query, found)
+}
+
+/// The text a found note is shown with: the words looked for stand out.
+fn shown_place<'a>(place: &'a Snippet, look: Look) -> Element<'a, Msg> {
+    let mut spans = Vec::new();
+    let accent = look.theme().palette().primary;
+    let mut at = 0;
+    for r in &place.matches {
+        spans.push(span(&place.text[at..r.start]));
+        spans.push(span(&place.text[r.clone()]).font(look::BOLD).color(accent));
+        at = r.end;
+    }
+    spans.push(span(&place.text[at..]));
+    rich_text::<(), _, _, _>(spans).size(12).into()
 }
 
 impl Notebook {
@@ -147,6 +185,11 @@ impl Notebook {
     /// The open note, as the draft names it: empty for none.
     pub fn open_id(&self) -> &str {
         self.id.as_deref().unwrap_or_default()
+    }
+
+    /// What the open note is called, by hand or by its first words; empty when none is open or it has none.
+    pub fn name(&self) -> String {
+        if self.field.trim().is_empty() { self.title.clone() } else { self.field.trim().to_owned() }
     }
 
     /// The title of the open note for the name field when it is not typed in: the first words of an unnamed one.
@@ -209,7 +252,7 @@ impl Notebook {
     }
 
     /// The name field asks for a name: a new note when none is open, or a new name for the open one.
-    fn name(&mut self, text: &str, format: Format) -> Result<(), NoteError> {
+    fn take_name(&mut self, text: &str, format: Format) -> Result<(), NoteError> {
         let title = self.field.trim().to_owned();
         match self.id.clone() {
             None if title.is_empty() => Ok(()),
@@ -243,11 +286,26 @@ impl Notebook {
 
     /// A step of the notebook, with the text of the editor as it is.
     pub fn update(&mut self, msg: Msg, lang: Lang, text: &str, format: Format) -> Vec<Effect> {
+        // what was found is looked for again when the notes are others now
+        let others =
+            matches!(msg, Msg::Search(_) | Msg::RenameDone | Msg::Copy(_) | Msg::Delete(_) | Msg::Restore(_) | Msg::Undo(_));
+        let mut effects = self.step(msg, lang, text, format);
+        if let Some(d) = self.dialog.as_mut().filter(|_| others) {
+            if d.search.trim().is_empty() {
+                d.found = None;
+            } else {
+                effects.push(Effect::Search(d.search.clone()));
+            }
+        }
+        effects
+    }
+
+    fn step(&mut self, msg: Msg, lang: Lang, text: &str, format: Format) -> Vec<Effect> {
         let told = |e: &NoteError| vec![Effect::Tell(reason(lang, e), true)];
         match msg {
             Msg::Name(field) => self.field = field,
             Msg::NameNow => {
-                if let Err(e) = self.name(text, format) {
+                if let Err(e) = self.take_name(text, format) {
                     return told(&e);
                 }
             }
@@ -272,10 +330,16 @@ impl Notebook {
                     d.search = search;
                 }
             }
+            Msg::Found(query, found) => {
+                // the words may be others by now
+                if let Some(d) = self.dialog.as_mut().filter(|d| d.search == query) {
+                    d.found = Some(found);
+                }
+            }
             Msg::OpenNote(id) => {
-                self.dialog = None;
+                let place = self.dialog.take().and_then(|d| d.place_in(&id)).map(Effect::Find);
                 if self.id.as_deref() == Some(id.as_str()) {
-                    return Vec::new();
+                    return place.into_iter().collect();
                 }
                 let mut effects = match self.keep_text(lang, text, format, false) {
                     Ok(effects) => effects,
@@ -285,6 +349,7 @@ impl Notebook {
                     Ok(note) => {
                         self.attach(&note.summary, &note.text);
                         effects.push(Effect::Text(note.text, text_format(note.summary.format)));
+                        effects.extend(place);
                     }
                     Err(e) => effects.extend(told(&e)),
                 }
@@ -397,11 +462,12 @@ impl Notebook {
         let now = seconds_now();
         let facts =
             |n: &Summary| format!("{} · {}", when(lang, n.changed, now), lang.tf("noteSize", &[("n", n.size.to_string())]));
-        let words: Vec<String> = d.search.to_lowercase().split_whitespace().map(str::to_owned).collect();
-        let shown: Vec<&Summary> =
-            d.notes.iter().filter(|n| words.iter().all(|w| title_of(lang, &n.title).to_lowercase().contains(w))).collect();
+        let shown: Vec<(&Summary, Option<&Snippet>)> = match &d.found {
+            Some(found) => found.iter().map(|f| (&f.summary, f.snippet.as_ref())).collect(),
+            None => d.notes.iter().map(|note| (note, None)).collect(),
+        };
         let mut list = column![].spacing(4);
-        for note in &shown {
+        for &(note, place) in &shown {
             let open = self.id.as_deref() == Some(note.id.as_str());
             let mut hint = facts(note);
             if open {
@@ -415,12 +481,19 @@ impl Notebook {
                     .padding([4, 6])
                     .style(look::input(look))
                     .into(),
-                _ => button(column![text(title_of(lang, &note.title)).size(15), text(hint).size(12).color(soft)].spacing(2))
-                    .padding([4, 6])
-                    .width(Fill)
-                    .style(look::line(look, open))
-                    .on_press(Msg::OpenNote(note.id.clone()))
-                    .into(),
+                _ => button(
+                    column![
+                        text(title_of(lang, &note.title)).size(15),
+                        place.map(|place| shown_place(place, look)),
+                        text(hint).size(12).color(soft)
+                    ]
+                    .spacing(2),
+                )
+                .padding([4, 6])
+                .width(Fill)
+                .style(look::line(look, open))
+                .on_press(Msg::OpenNote(note.id.clone()))
+                .into(),
             };
             let rename = match &d.renaming {
                 Some((id, _)) if *id == note.id => small(lang.own("Готово", "Done").to_owned(), Msg::RenameDone),
@@ -447,7 +520,12 @@ impl Notebook {
                 button(text(lang.t("close")).size(14)).padding([8, 16]).style(look::quiet(look)).on_press(Msg::Close),
             ]
             .align_y(Center),
-            text_input(&lang.t("notesSearch"), &d.search).on_input(Msg::Search).style(look::input(look)).size(14).padding(7),
+            text_input(lang.own("Найти в названиях и текстах", "Find in titles and texts"), &d.search)
+                .id(SEARCH)
+                .on_input(Msg::Search)
+                .style(look::input(look))
+                .size(14)
+                .padding(7),
             look::scrolled(container(list).padding(iced::Padding::ZERO.right(14)), look).height(iced::Length::Shrink),
         ]
         .spacing(14);
@@ -516,7 +594,7 @@ impl Notebook {
     }
 }
 
-fn seconds_now() -> f64 {
+pub fn seconds_now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
@@ -601,6 +679,11 @@ fn date(lang: Lang, seconds: f64, now: f64) -> String {
 /// Year, month and day of a moment, in the local time of the computer as far as the system tells it; UTC otherwise.
 fn civil(seconds: f64) -> (i64, i64, i64) {
     date_of((seconds + local_offset()).div_euclid(86_400.0) as i64)
+}
+
+/// Year, month and day by the clock of the person.
+pub fn today() -> (i64, i64, i64) {
+    civil(seconds_now())
 }
 
 /// Year, month and day of a day counted from 1970-01-01 (Howard Hinnant's `civil_from_days`).
@@ -704,6 +787,44 @@ mod tests {
         assert_eq!(book.open_id(), "");
         book.update(Msg::Undo(id.clone()), lang, "x", Format::Markdown);
         assert!(book.store.get(&id).is_ok());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn notes_are_found_by_their_text_and_opened_at_the_place() {
+        let home = home();
+        let store = NoteStore::new(home.join("notes"));
+        let kept = |text: &str| store.save(None, text, notes::Format::Markdown, Save::default()).expect("made").id;
+        let ohm = kept("Закон Ома\n\nСила тока равна напряжению, делённому на сопротивление.");
+        let newton = kept("Законы Ньютона\n\nСила равна массе на ускорение.");
+        let mut book = Notebook::new(&home, &serde_json::Value::Null);
+        let lang = Lang::Ru;
+        book.update(Msg::Open, lang, "", Format::Markdown);
+        // every change of the words asks for a search, and an answer to other words is not taken
+        let asked = book.update(Msg::Search("сопротив".into()), lang, "", Format::Markdown);
+        let [Effect::Search(query)] = &asked[..] else { panic!("{asked:?}") };
+        let found = look_for(home.join("notes"), query.clone());
+        book.update(Msg::Search("сопротивление".into()), lang, "", Format::Markdown);
+        book.update(found, lang, "", Format::Markdown);
+        assert!(book.dialog.as_ref().is_some_and(|d| d.found.is_none()));
+        book.update(look_for(home.join("notes"), "сопротивление".into()), lang, "", Format::Markdown);
+        let shown: Vec<_> = book.dialog.iter().flat_map(|d| d.found.iter().flatten()).map(|f| f.summary.id.as_str()).collect();
+        assert_eq!(shown, [ohm.as_str()]);
+        let effects = book.update(Msg::OpenNote(ohm.clone()), lang, "", Format::Markdown);
+        assert!(matches!(&effects[..], [Effect::Text(..), Effect::Find(words)] if words == "сопротивление"), "{effects:?}");
+        // the open note is shown at the place as well
+        book.update(Msg::Open, lang, "Закон Ома", Format::Markdown);
+        book.update(Msg::Search("ток".into()), lang, "Закон Ома", Format::Markdown);
+        store.save(Some(&ohm), "Закон Ома: ток", notes::Format::Markdown, Save::default()).expect("kept");
+        book.update(look_for(home.join("notes"), "ток".into()), lang, "Закон Ома: ток", Format::Markdown);
+        let effects = book.update(Msg::OpenNote(ohm), lang, "Закон Ома: ток", Format::Markdown);
+        assert!(matches!(&effects[..], [Effect::Find(words)] if words == "ток"), "{effects:?}");
+        // a note that is deleted among the found ones is looked for again; without words the whole list is back
+        book.update(Msg::Open, lang, "", Format::Markdown);
+        book.update(Msg::Search("сила".into()), lang, "", Format::Markdown);
+        let effects = book.update(Msg::Delete(newton), lang, "", Format::Markdown);
+        assert!(matches!(effects.last(), Some(Effect::Search(words)) if words == "сила"), "{effects:?}");
+        assert!(book.update(Msg::Search(" ".into()), lang, "", Format::Markdown).is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }
 

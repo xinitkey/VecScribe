@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use vecscribe_machine::gcode::{ProgramReport, check_program, clean_lines, pen_up_lines, trace_program};
 use vecscribe_machine::geometry::{Orientation, Point, Stroke, join_strokes, order_strokes, simplify, travel_envelope};
 use vecscribe_machine::numbers::{coordinate, rounded};
-use vecscribe_machine::plotting::{make_program, program_to_sheet, rest_of_sheet};
+use vecscribe_machine::pens::SheetPens;
+use vecscribe_machine::plotting::{make_program, make_program_with_pens, program_to_sheet, rest_of_sheet};
 use vecscribe_machine::profile::MachineProfile;
 use vecscribe_parts::random::PythonRandom;
 
@@ -111,6 +112,13 @@ fn every_program_is_the_same_to_the_byte() {
             let want = case.file(&format!("{}.gcode", n + 1));
             assert!(program.gcode() == want, "{} {}: {}", case.id, n + 1, first_difference(&want, program.gcode()));
             assert!(same(&report(program.report()), &answer["program"]), "{} {}", case.id, n + 1);
+            if programs % 12 == 0 {
+                // the same sheet with every stroke given to another pen, which is in the holder
+                let pens = SheetPens::new(vec![3; sheet.strokes.len()], Vec::new());
+                let (w, h) = (sheet.width, sheet.height);
+                let other = make_program_with_pens(&sheet.strokes, &pens, Some(3), w, h, &profile, sheet.order);
+                assert!(other.expect("a program").gcode() == want, "{} {} with pen 3", case.id, n + 1);
+            }
             programs += 1;
             bytes += want.len();
         }

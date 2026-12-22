@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use super::pen::PenState;
+use super::stop::pen_stops;
 use crate::geometry::{Envelope, Point, distance};
 use crate::numbers::{general, greater, leading_number, lesser};
 use crate::profile::{MachineProfile, PenMechanism};
@@ -69,6 +70,8 @@ pub enum Fault {
     Empty,
     /// The pen stays down.
     EndsDown,
+    /// A stop for another pen with this one on the paper.
+    StopDown,
 }
 
 impl fmt::Display for Fault {
@@ -94,6 +97,7 @@ impl fmt::Display for Fault {
             Self::RapidDown => write!(f, "rapid move with the pen down"),
             Self::Empty => write!(f, "the program is empty"),
             Self::EndsDown => write!(f, "the program does not end with the pen up"),
+            Self::StopDown => write!(f, "a stop to change the pen before it was raised"),
         }
     }
 }
@@ -136,8 +140,10 @@ pub struct ProgramReport {
     pub draw_mm: f64,
     /// Way with the pen up, mm.
     pub travel_mm: f64,
-    /// How long it takes.
+    /// How long it takes, without the waiting for another pen.
     pub seconds: f64,
+    /// How often it stops for another pen.
+    pub stops: usize,
     /// Where the ink is; none without any.
     pub bounds: Option<Bounds>,
     /// What is wrong, the first twenty.
@@ -211,12 +217,15 @@ fn commands(gcode: &str) -> impl Iterator<Item = Cow<'_, str>> {
     lines.flatten().filter(|line| !line.is_empty() && line != "%")
 }
 
-fn split_lines(text: &str) -> impl Iterator<Item = &str> {
-    let is_end = |c| matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}');
-    text.split(is_end) // an empty line more or less makes no difference
+pub(super) fn split_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split(ends_line) // an empty line more or less makes no difference
 }
 
-fn clean(raw: &str) -> String {
+pub(super) fn ends_line(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+pub(super) fn clean(raw: &str) -> String {
     let mut line = String::with_capacity(raw.len());
     let mut rest = raw;
     while let Some(c) = rest.chars().next() {
@@ -309,6 +318,8 @@ struct Checker<'p, 'l> {
     ink: Option<Vec<InkStroke>>,
     /// Whether the pen is up after each line.
     up: Vec<bool>,
+    /// The lines that stop for another pen.
+    stops: Vec<usize>,
     number: usize,
     line: Cow<'l, str>,
     /// Of the line, kept here so that not every line needs memory of its own.
@@ -330,6 +341,7 @@ impl<'p, 'l> Checker<'p, 'l> {
             absolute: false,
             ink,
             up: Vec::new(),
+            stops: pen_stops(gcode).iter().map(|stop| stop.line).collect(),
             number: 0,
             line: Cow::Borrowed(""),
             words: Vec::new(),
@@ -363,10 +375,22 @@ impl<'p, 'l> Checker<'p, 'l> {
         if self.line.len() >= LONGEST_LINE && self.line.chars().count() + 1 > LONGEST_LINE {
             return Err(Fault::TooLong);
         }
+        if self.line == "M0" && self.stops.contains(&self.number) {
+            return self.stop();
+        }
         let mut words = std::mem::take(&mut self.words);
         let done = split_words(&self.line, &mut words).ok_or(Fault::NotPlain).and_then(|()| self.check_words(&words));
         self.words = words;
         done
+    }
+
+    /// A person takes the pen out and puts another one in. Where that one is, nobody knows before it is raised.
+    fn stop(&mut self) -> Result<(), Fault> {
+        self.report.stops += 1;
+        match self.pen.take() {
+            Some(PenState::Up) => Ok(()),
+            _ => Err(Fault::StopDown),
+        }
     }
 
     fn check_words(&mut self, words: &[Word]) -> Result<(), Fault> {

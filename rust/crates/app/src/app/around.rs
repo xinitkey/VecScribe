@@ -233,6 +233,10 @@ impl App {
             Message::Samples(samples::Msg::Close)
         } else if self.figure.is_some() || self.table.is_some() {
             return Task::none();
+        } else if self.backup.is_some() {
+            Message::Backup(backup::Msg::Close)
+        } else if self.own_hand.as_ref().is_some_and(|d| d.open) {
+            Message::Hand(own_hand::Msg::Close)
         } else if self.keys_dialog.is_some() {
             Message::Keys(keys::Msg::Close)
         } else if !self.settings {
@@ -241,6 +245,119 @@ impl App {
             Message::CloseSettings
         };
         self.handle(close)
+    }
+
+    /// The backup is saved or put back; the first word of it opens its dialog.
+    pub(super) fn backup_said(&mut self, msg: backup::Msg) -> Task<Message> {
+        let restored = match &msg {
+            backup::Msg::Close => {
+                if !self.backup.as_ref().is_some_and(backup::Dialog::busy) {
+                    self.backup = None;
+                }
+                return Task::none();
+            }
+            // what is written now belongs into it, and stays as it is while files are added beside it
+            backup::Msg::Save | backup::Msg::Restore => {
+                self.keep_draft();
+                None
+            }
+            backup::Msg::Restored(done) => Some(matches!(&**done, Ok(report) if report.draft == vecscribe_backup::Draft::New)),
+            _ => None,
+        };
+        let work = self.backup.get_or_insert_with(backup::Dialog::new).update(msg, self.lang);
+        if let Some(work) = work {
+            let (home, lang) = (self.home.clone(), self.lang);
+            return Task::perform(smol::unblock(move || work.done(&home, &work::downloads(), lang)), Message::Backup);
+        }
+        restored.map_or_else(Task::none, |draft| self.read_again(draft))
+    }
+
+    /// Something was said in the dialog of the person's handwriting; the first word opens it.
+    pub(super) fn hand_said(&mut self, msg: own_hand::Msg) -> Task<Message> {
+        use own_hand::{Msg, Step};
+        let lang = self.lang;
+        let dialog = self.own_hand.get_or_insert_with(|| own_hand::Dialog::new(lang, &self.fonts));
+        match dialog.update(msg, lang, &self.fonts) {
+            Step::Nothing => Task::none(),
+            Step::SaveForm(which) => {
+                Task::perform(smol::unblock(move || own_hand::save_form(&work::downloads(), which, lang)), |saved| {
+                    Message::Hand(Msg::FormSaved(saved))
+                })
+            }
+            Step::OpenForm(path) => {
+                Task::perform(smol::unblock(move || update::open_with_system(path.as_os_str())), Message::PageOpened)
+            }
+            Step::AskToDraw(sheet) => {
+                let question = lang.own(
+                    "Положите чистый лист А4, верхним левым углом в ноль плоттера, и поставьте ручку. Он напишет бланк: рамки, подписи и квадраты по углам.",
+                    "Put a clean A4 sheet with its top left corner at the zero of the plotter, and a pen in it. It writes the form: frames, letters to follow and the corner squares.",
+                );
+                self.asking = Some(Asking {
+                    question: question.to_owned(),
+                    yes: lang.own("Лист на месте, писать", "The sheet is there, write").to_owned(),
+                    no: lang.own("Отмена", "Cancel").to_owned(),
+                    then: Box::new(Message::Hand(Msg::DrawNow(sheet))),
+                });
+                Task::none()
+            }
+            Step::Draw(sheet) => {
+                let page = vecscribe_handwriting::form_page(sheet, vecscribe_handwriting::Way::Drawn, own_hand::told_in(lang));
+                self.act(move |p| p.draw_sheet(&page.pen_strokes(own_hand::PEN), page.width, page.height, own_hand::FORM))
+            }
+            Step::Choose => self.choose(Wanted::Photos),
+            Step::Read(paths) => {
+                Task::perform(smol::unblock(move || own_hand::read_photos(&paths, lang)), |read| Message::Hand(Msg::Read(read)))
+            }
+            Step::Add(font) => {
+                let folder = self.home.join("fonts");
+                let add = move || FontLibrary::new(folder).add_font(&font, &font.name).map_err(|e| e.to_string());
+                Task::perform(smol::unblock(add), Message::HandAdded)
+            }
+        }
+    }
+
+    /// The font of the handwriting is chosen for the note, and its letters are not needed any more.
+    pub(super) fn hand_added(&mut self, added: Result<FontInfo, String>) -> Task<Message> {
+        match added {
+            Ok(info) => {
+                self.own_hand = None;
+                self.font_added(Ok(info))
+            }
+            Err(why) => {
+                if let Some(dialog) = &mut self.own_hand {
+                    dialog.refused(why);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// The files of the program were added to: what the window knows of them is read again, the text too if there was
+    /// none and it has come.
+    fn read_again(&mut self, draft: bool) -> Task<Message> {
+        // refused while a plotter is connected, and then its calibration was not touched either
+        if self.plotter.read_profile_again().is_ok() {
+            self.profile = self.plotter.profile();
+            self.port = self.port.take().or_else(|| Some(self.profile.link.port.clone()).filter(|p| !p.is_empty()));
+        }
+        self.fonts = FontLibrary::new(self.home.join("fonts")).list();
+        let was = std::mem::replace(&mut self.choices, kept::choices(&self.home));
+        if !kept::has_lang(&self.home) {
+            self.choices.lang = was.lang;
+        }
+        self.lang = self.choices.lang;
+        self.sheet.lang = self.lang;
+        self.put_on(self.choices.look.unwrap_or(self.system_look));
+        self.step = units::same_step(self.step, was.units.jog_steps(), self.choices.units.jog_steps());
+        self.tuning.forget_typed();
+        self.plotter.sleep_after(Duration::from_secs(u64::from(self.choices.sleep_minutes) * 60));
+        let fitted = self.fit();
+        if !draft {
+            return Task::batch([fitted, self.lay_out_now()]);
+        }
+        let Draft { text, format, note } = kept::draft(&self.home);
+        self.notebook = Notebook::new(&self.home, &note);
+        Task::batch([fitted, self.replace_text((text, format))])
     }
 
     /// Something was said in the dialog of the hot keys.
@@ -272,6 +389,7 @@ impl App {
             Deed::Table if self.tools_on() => Message::OpenTable(None),
             Deed::Picture if self.tools_on() => Message::Choose(Wanted::Pictures),
             Deed::Gcode if self.may_save() => Message::SaveGcode,
+            Deed::Pdf if self.may_save_all() => Message::SavePdf,
             Deed::Undo if text => Message::Undo,
             Deed::Redo if text => Message::Redo,
             Deed::Find => Message::Seek(seek::Msg::Open),

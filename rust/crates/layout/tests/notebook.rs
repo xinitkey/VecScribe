@@ -3,9 +3,9 @@
 use serde_json::Map;
 use vecscribe_fonts::{FontLibrary, Typeface};
 use vecscribe_layout::{
-    HandStyle, HandStyleData, LayoutError, MAX_PAGES, NoteResult, PictureStrokes, Problem, Reach, SheetSpec, layout_note,
+    HandStyle, HandStyleData, LayoutError, MAX_PAGES, NoteResult, Part, PictureStrokes, Problem, Reach, SheetSpec, layout_note,
 };
-use vecscribe_text::model::{Block, Figure, Kind, Picture};
+use vecscribe_text::model::{Block, Figure, Kind, Picture, Span};
 use vecscribe_text::{Format, parse_text};
 
 fn typeface() -> Typeface {
@@ -115,4 +115,58 @@ fn pictures_that_are_not_drawn_are_counted() {
     assert_eq!(counted, [("equation", 1), ("file", 1), ("picture", 1)]);
     assert_eq!(note.problems.len(), 1, "a fenced picture says why it is not drawn");
     assert!(note.pages[0].marks.is_empty());
+}
+
+/// How many strokes of a note belong to each part, in the order of [`Part::ALL`].
+fn counted(note: NoteResult) -> [usize; Part::ALL.len()] {
+    let mut count = [0; Part::ALL.len()];
+    for page in note.pages {
+        let strokes = page.strokes();
+        let (same, parts) = page.into_strokes_and_parts();
+        assert_eq!((strokes == same, parts.len()), (true, strokes.len()), "one part for every stroke, and no stroke changed");
+        parts.iter().for_each(|&part| count[part as usize] += 1);
+    }
+    count
+}
+
+#[test]
+fn every_stroke_knows_what_it_belongs_to() {
+    let style = HandStyle::default();
+    let of = |text: &str| counted(lay_out(text, &style));
+    let [text, rest @ ..] = of("Текст ~~зачёркнутый~~ и <u>подчёркнутый</u>\n\n> цитата\n\n- пункт\n\n---\n\n`код`");
+    assert!(text > 40 && rest == [0; 4], "{text} {rest:?}");
+    let [text, heading, formula, ..] = of("# Заголовок $x^2$");
+    assert!(text == 0 && heading >= 9 && formula >= 2, "{text} {heading} {formula}");
+    let [text, heading, formula, table, picture] = of("Слово\n\n$$\\int_0^1 x\\,dx$$\n");
+    assert!(text >= 5 && heading == 0 && formula >= 4 && table + picture == 0);
+    // four lines of a table of two rows and one column, or more when they are drawn in pieces; the words in it are text
+    let [text, _, formula, table, picture] = of("| а | $b$ |\n|---|---|\n| б | в |\n");
+    assert!(text >= 3 && formula >= 1 && table >= 6 && picture == 0, "{text} {formula} {table}");
+}
+
+#[test]
+fn the_strokes_of_a_picture_are_told_from_the_words_below_it() {
+    let draw = &mut |_: &Picture, _: f64, _: f64| -> Result<PictureStrokes, Problem> {
+        let line = |y: f64| vec![(0.0, y).into(), (20.0, y).into()];
+        let strokes = (0..7).map(f64::from).map(line).collect();
+        Ok(PictureStrokes { strokes, width: 20.0, height: 6.0, missing: Vec::new(), least: 10.0 })
+    };
+    let file = Picture { name: "photo.jpg".into(), data: b"x".to_vec(), ..Picture::default() };
+    let blocks = [Block::new(Kind::Picture(Figure::Picture(file)), vec![Span::new("подпись")])];
+    let note = layout_note(&blocks, &sheet(), typeface(), &HandStyle::default(), Some(draw)).expect("a note");
+    let [text, _, _, _, picture] = counted(note);
+    assert!(text >= 7 && picture == 7, "{text} {picture}");
+}
+
+#[test]
+fn parts_follow_their_strokes_over_the_sheets_and_through_a_shaky_joined_hand() {
+    let style = HandStyleData { jitter: 0.5, joined: true, ..HandStyleData::default() };
+    let style = HandStyle::new(style).expect("a style");
+    let text = "# Глава\n\nТекст с формулой $a+b$ в строке.\n\n| а | б |\n|---|---|\n| в | г |\n\n".repeat(25);
+    let note = lay_out(&text, &style);
+    assert!(note.pages.len() > 2);
+    let once = counted(lay_out("# Глава\n\n", &style));
+    let [_, heading, formula, table, picture] = counted(note);
+    assert_eq!((heading, picture), (25 * once[1], 0));
+    assert!(formula >= 75 && table >= 150);
 }

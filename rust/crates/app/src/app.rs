@@ -21,9 +21,11 @@ use vecscribe_device::ports::PortInfo;
 use vecscribe_fonts::{DEFAULT_FONT, FontInfo, FontLibrary, FontOrigin};
 use vecscribe_layout::SheetSpec;
 use vecscribe_machine::geometry::Orientation;
+use vecscribe_machine::pens::SheetPens;
 use vecscribe_machine::profile::{Direction, MachineProfile, ProfileStore};
 use vecscribe_text::Format;
 
+use crate::backup;
 use crate::calibration::{self, Calibration};
 use crate::chooser::{self, Wanted};
 use crate::crash::{self, Crash};
@@ -38,6 +40,8 @@ use crate::look::{self, Look};
 use crate::marks::{self, Tool};
 use crate::notebook::{self, Notebook};
 use crate::opened;
+use crate::own_hand;
+use crate::pens;
 use crate::pictures::PictureStore;
 use crate::reach::{self, Taken, Way, button, checkbox};
 use crate::report;
@@ -266,6 +270,11 @@ pub enum Message {
     /// A hot key was pressed.
     Key(Heard),
     OpenKeys,
+    Backup(backup::Msg),
+    /// The font from the person's handwriting.
+    Hand(own_hand::Msg),
+    /// That font is among the others now, or why not.
+    HandAdded(Result<FontInfo, String>),
     Keys(keys::Msg),
     SetLang(Lang),
     /// Light, dark, or as the system (none).
@@ -346,7 +355,10 @@ pub enum Message {
     Totals(u64, Option<Arc<work::Timed>>),
     /// The program of the sheet on screen to a file.
     SaveGcode,
-    Saved(Result<PathBuf, String>),
+    Pens(pens::Msg),
+    SavePdf,
+    /// What was saved, and where.
+    Saved(&'static str, Result<PathBuf, String>),
     Notes(notebook::Msg),
     /// A field of the sheet or of the hand.
     Tune(tuning::Msg),
@@ -358,6 +370,8 @@ type FactsKey = (u64, usize, Option<[f32; 4]>);
 /// A sheet to write: strokes from its top left corner, its size in mm, and what the job is called.
 struct Writing {
     sheets: Arc<work::Sheets>,
+    parts: Arc<Vec<Vec<vecscribe_layout::Part>>>,
+    pens: vecscribe_layout::Pens,
     page: usize,
     part: Option<[f32; 4]>,
     width: f64,
@@ -372,6 +386,18 @@ impl Writing {
         match self.part {
             Some(b) => Cow::Owned(strokes.iter().filter(|s| sheet::selected(s, b)).cloned().collect()),
             None => Cow::Borrowed(strokes),
+        }
+    }
+
+    /// Which pen writes each of [`Writing::strokes`].
+    fn pens(&self) -> SheetPens {
+        let parts = self.parts.get(self.page).map_or(&[][..], Vec::as_slice);
+        match self.part {
+            Some(b) => {
+                let of = self.sheets[self.page].iter().zip(parts).filter(|(s, _)| sheet::selected(s, b)).map(|(_, part)| *part);
+                vecscribe_notes::pens_of(&of.collect::<Vec<_>>(), &self.pens)
+            }
+            None => vecscribe_notes::pens_of(parts, &self.pens),
         }
     }
 }
@@ -519,6 +545,10 @@ pub struct App {
     settings: bool,
     /// The hot keys, to see and to change.
     keys_dialog: Option<keys::Dialog>,
+    /// The backup being saved or put back.
+    backup: Option<backup::Dialog>,
+    /// The letters of the person's handwriting; they stay while the dialog is closed.
+    own_hand: Option<own_hand::Dialog>,
     /// A word of the window: what, whether it is bad news, its number.
     toast: Option<(String, bool, u64)>,
     toasts: u64,
@@ -529,7 +559,7 @@ pub struct App {
     /// A sheet that was not finished, opened to go on with: the sheet view shows it instead of the page.
     rest: Option<Rest>,
     /// The strokes of the running job in drawing order, and its number.
-    ink: Option<(u64, Vec<work::Stroke>)>,
+    ink: Option<(u64, Vec<work::Stroke>, SheetPens)>,
     /// The layout that was on screen when the job began, and its sheets.
     job_note: Option<(u64, Arc<work::Sheets>)>,
     /// While a sheet is written, the sheet view follows the pen; who changes the text sees the new version instead.
@@ -657,6 +687,8 @@ impl App {
             asking: None,
             settings: false,
             keys_dialog: None,
+            backup: None,
+            own_hand: None,
             toast: None,
             toasts: 0,
             auto_open: None,
@@ -733,6 +765,9 @@ impl App {
         if job.running() {
             let (part, whole) = if job.strokes > 0 { (job.drawn, job.strokes) } else { (job.sent, job.total) };
             let share = if whole > 0 { (part as f64 / whole as f64).clamp(0.0, 1.0) } else { 0.0 };
+            if let Some(change) = &job.change {
+                return format!("{} · VecScribe", pens::asked(self.lang, change));
+            }
             let waiting = matches!(job.state, "paused" | "held");
             let said = if waiting { self.lang.t("titlePaused") } else { format!("{}%", (share * 100.0).round()) };
             return format!("{said} · VecScribe");
@@ -769,6 +804,14 @@ impl App {
                 task
             }
             notebook::Effect::Tell(words, bad) => self.tell(words, bad),
+            notebook::Effect::Search(query) => {
+                let folder = self.home.join("notes");
+                Task::perform(smol::unblock(move || notebook::look_for(folder, query)), Message::Notes)
+            }
+            notebook::Effect::Find(words) => {
+                self.file = None;
+                Task::batch([self.sought(seek::Msg::Open), self.sought(seek::Msg::What(words))])
+            }
             notebook::Effect::Deleted(words, id) => {
                 let task = self.tell_for(words, false, UNDO_FOR);
                 self.toast_undo = Some((self.toasts, id));
@@ -791,6 +834,9 @@ impl App {
             Message::Seek(m) => return self.sought(m),
             Message::Key(Heard::Do(deed)) => return self.by_key(deed),
             Message::Key(Heard::Choose(msg)) | Message::Keys(msg) => self.keys_said(msg),
+            Message::Backup(msg) => return self.backup_said(msg),
+            Message::Hand(msg) => return self.hand_said(msg),
+            Message::HandAdded(added) => return self.hand_added(added),
             Message::OpenKeys => self.keys_dialog = Some(keys::Dialog::default()),
             Message::StartWriting => {
                 use iced::widget::operation::{RelativeOffset, focus, snap_to};
@@ -864,8 +910,11 @@ impl App {
                 self.timed = timed;
             }
             Message::Totals(..) => {}
+            Message::Pens(msg) => self.pens_said(msg),
             Message::SaveGcode => return self.save_gcode(),
+            Message::SavePdf => return self.save_pdf(),
             Message::Notes(msg) => {
+                let opens = matches!(msg, notebook::Msg::Open);
                 let said = self.notebook.update(msg, self.lang, &self.text(), self.format);
                 // a text that comes in is kept with the draft once it is there; anything else now, for the note's name
                 if said.iter().any(|e| matches!(e, notebook::Effect::Text(..))) {
@@ -874,14 +923,19 @@ impl App {
                     self.keep_draft();
                 }
                 self.effects.extend(said);
+                if opens {
+                    return iced::widget::operation::focus(notebook::SEARCH);
+                }
             }
-            Message::Saved(Ok(path)) => {
-                let words = self.lang.own("G-code сохранён: ", "G-code saved: ").to_owned() + &path.display().to_string();
-                return self.tell(words, false);
-            }
-            Message::Saved(Err(why)) => {
-                let words = self.lang.own("G-code не сохранён: ", "G-code not saved: ").to_owned() + &why;
-                return self.tell(words, true);
+            Message::Saved(what, saved) => {
+                let bad = saved.is_err();
+                let said = if bad {
+                    self.lang.own("{what} не сохранён: {why}", "{what} not saved: {why}")
+                } else {
+                    self.lang.own("{what} сохранён: {why}", "{what} saved: {why}")
+                };
+                let why = saved.map_or_else(|why| why, |path| path.display().to_string());
+                return self.tell(i18n::fill(said.to_owned(), &[("what", what.to_owned()), ("why", why)]), bad);
             }
             Message::KeepDraft(edits) if edits == self.edits => self.keep_draft(),
             Message::KeepDraft(_) => {}
@@ -896,6 +950,10 @@ impl App {
             }
             Message::Dropped(path) => {
                 self.hovering = false;
+                let photo = path.file_name().is_some_and(|name| figures::is_picture_file(&name.to_string_lossy()));
+                if photo && self.own_hand.as_ref().is_some_and(|d| d.open) {
+                    return self.hand_said(own_hand::Msg::Photos(vec![path]));
+                }
                 return self.open(path, true);
             }
             Message::BackToText => {
@@ -1003,7 +1061,7 @@ impl App {
             Message::WriteSheet => {
                 let Some(job) = self.writing() else { return Task::none() };
                 self.written_from = Some(self.made_from());
-                return self.act(move |p| p.draw_sheet(&job.strokes(), job.width, job.height, &job.label));
+                return self.act(move |p| p.draw_sheet_with_pens(&job.strokes(), &job.pens(), job.width, job.height, &job.label));
             }
             Message::Rest(said) => return self.rest_said(said),
             Message::Zoom(step) => self.sheet.zoom_by(step),
@@ -1345,6 +1403,10 @@ fn explain(lang: Lang, r: &Refusal) -> String {
         "file_unknown" => lang.own(
             "Файлы {ext} программа не читает. Подойдут TXT, MD, DOCX, PDF, XLSX, ODS, CSV, фото JPEG и PNG, чертежи DXF и SVG",
             "The program does not read {ext} files. TXT, MD, DOCX, PDF, XLSX, ODS, CSV, JPEG and PNG photos, DXF and SVG drawings will do",
+        ),
+        "motors" => lang.own(
+            "Чтобы менять ручки посреди листа, моторы должны держать каретку. Нажмите «Держать моторы» в настройке плоттера",
+            "To change pens in the middle of a sheet the motors must hold the carriage. Press “Keep the motors on” in the settings of the plotter",
         ),
         "file_broken" => lang.own(
             "Файл не читается: он повреждён или на самом деле не {ext}",

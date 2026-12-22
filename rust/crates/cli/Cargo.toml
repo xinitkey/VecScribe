@@ -27,6 +27,7 @@ vecscribe-geometry = { path = "../geometry" }
 vecscribe-layout = { path = "../layout" }
 vecscribe-machine = { path = "../machine" }
 vecscribe-notes = { path = "../notes" }
+vecscribe-paper = { path = "../paper" }
 vecscribe-pdfium = { path = "../pdfium" }
 vecscribe-photos = { path = "../photos" }
 vecscribe-text = { path = "../text" }

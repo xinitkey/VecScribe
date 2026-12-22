@@ -3292,7 +3292,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-app"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "iced",
  "objc2 0.6.5",
@@ -3301,15 +3301,19 @@ dependencies = [
  "png",
  "serde_json",
  "smol",
+ "vecscribe-backup",
  "vecscribe-cli",
  "vecscribe-device",
  "vecscribe-drawings",
  "vecscribe-fonts",
  "vecscribe-geometry",
  "vecscribe-graphics",
+ "vecscribe-handwriting",
+ "vecscribe-imaging",
  "vecscribe-layout",
  "vecscribe-machine",
  "vecscribe-notes",
+ "vecscribe-paper",
  "vecscribe-pdfium",
  "vecscribe-photos",
  "vecscribe-resources",
@@ -3318,8 +3322,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vecscribe-backup"
+version = "1.0.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "serde_json",
+ "vecscribe-fonts",
+ "vecscribe-machine",
+ "vecscribe-store",
+ "vecscribe-text",
+]
+
+[[package]]
 name = "vecscribe-bridge"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "vecscribe-device",
  "vecscribe-resources",
@@ -3327,7 +3343,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-cli"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "async-signal",
  "png",
@@ -3340,6 +3356,7 @@ dependencies = [
  "vecscribe-layout",
  "vecscribe-machine",
  "vecscribe-notes",
+ "vecscribe-paper",
  "vecscribe-pdfium",
  "vecscribe-photos",
  "vecscribe-resources",
@@ -3348,7 +3365,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-device"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "libc",
  "parking_lot",
@@ -3361,7 +3378,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-drawings"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "png",
  "roxmltree",
@@ -3377,7 +3394,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-dxf"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3390,7 +3407,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-fonts"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "serde_json",
@@ -3401,18 +3418,27 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-geometry"
-version = "0.3.12"
+version = "1.0.0"
 
 [[package]]
 name = "vecscribe-graphics"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "wgpu",
 ]
 
 [[package]]
+name = "vecscribe-handwriting"
+version = "1.0.0"
+dependencies = [
+ "vecscribe-fonts",
+ "vecscribe-geometry",
+ "vecscribe-imaging",
+]
+
+[[package]]
 name = "vecscribe-imaging"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "vecscribe-geometry",
@@ -3420,7 +3446,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-layout"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "vecscribe-fonts",
@@ -3431,7 +3457,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-machine"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "vecscribe-geometry",
@@ -3440,7 +3466,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-notes"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "vecscribe-drawings",
@@ -3455,8 +3481,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vecscribe-paper"
+version = "1.0.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "vecscribe-drawings",
+ "vecscribe-fonts",
+ "vecscribe-geometry",
+ "vecscribe-pdfium",
+]
+
+[[package]]
 name = "vecscribe-parts"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3465,14 +3502,14 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-pdfium"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "libloading",
 ]
 
 [[package]]
 name = "vecscribe-photos"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "gif",
  "image-webp",
@@ -3487,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-pictures"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "vecscribe-fonts",
@@ -3499,11 +3536,11 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-resources"
-version = "0.3.12"
+version = "1.0.0"
 
 [[package]]
 name = "vecscribe-store"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.3.4",
  "serde_json",
@@ -3512,7 +3549,7 @@ dependencies = [
 
 [[package]]
 name = "vecscribe-text"
-version = "0.3.12"
+version = "1.0.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "roxmltree",
