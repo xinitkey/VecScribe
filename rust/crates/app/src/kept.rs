@@ -5,6 +5,7 @@ use std::path::Path;
 use vecscribe_device::plotter::{LONGEST_REST, USUAL_REST};
 
 use serde_json::{Map, Value};
+use vecscribe_machine::profile::{ProfileStore, StoreError};
 use vecscribe_store::Preferences;
 use vecscribe_text::Format;
 
@@ -113,6 +114,35 @@ pub fn keep_draft(home: &Path, draft: &Draft) -> Result<(), String> {
     Preferences::draft(home).update(patch).map(drop).map_err(|e| e.to_string())
 }
 
+/// A calibration that cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Spoiled {
+    /// Damaged: put aside under this name, and the calibration begins anew.
+    Aside(String),
+    /// It cannot be read just now, for this reason; it was left as it is.
+    Unread(String),
+}
+
+/// Looks at the calibration once, before the window needs it. A damaged one is put aside: left in its place it would
+/// refuse every new one, and the plotter would draw as if it had never been set up without a word about it.
+pub fn spoiled_profile(home: &Path) -> Option<Spoiled> {
+    let path = home.join("profile.json");
+    let why = match ProfileStore::new(&path).get() {
+        Ok(_) => return None,
+        Err(StoreError::Io { source, .. }) if source.kind() != std::io::ErrorKind::InvalidData => source.to_string(),
+        Err(damaged) => {
+            let free = (1..100)
+                .map(|n| if n == 1 { "profile.damaged.json".to_owned() } else { format!("profile.damaged-{n}.json") })
+                .find(|name| !home.join(name).exists());
+            match free {
+                Some(name) if std::fs::rename(&path, home.join(&name)).is_ok() => return Some(Spoiled::Aside(name)),
+                _ => damaged.to_string(),
+            }
+        }
+    };
+    Some(Spoiled::Unread(why))
+}
+
 /// Whether the first-run tour was taken or put aside, as the page remembers it.
 pub fn toured(home: &Path) -> bool {
     Preferences::new(home).get().get("tutorial").and_then(Value::as_str) == Some("done")
@@ -205,6 +235,31 @@ mod tests {
         }
         assert_eq!((sleep_minutes(" 45 "), sleep_minutes("1"), sleep_minutes("90")), (Some(45), Some(1), Some(90)));
         assert!(["", "0", "91", "1.5", "-3", "ten"].iter().all(|t| sleep_minutes(t).is_none()));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_damaged_calibration_is_put_aside_and_a_good_one_stays() {
+        let home = std::env::temp_dir().join(format!("vecscribe-kept-spoiled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("a folder");
+        assert_eq!(spoiled_profile(&home), None, "there is none yet");
+        let file = home.join("profile.json");
+        let damaged: [(&[u8], &str); 3] = [
+            (b"{\"pen\": {", "profile.damaged.json"),
+            (&[0; 40], "profile.damaged-2.json"),
+            (&[0xff, 0xfe, 0x80], "profile.damaged-3.json"),
+        ];
+        for (bytes, aside) in damaged {
+            std::fs::write(&file, bytes).expect("written");
+            assert_eq!(spoiled_profile(&home), Some(Spoiled::Aside(aside.to_owned())));
+            assert_eq!(std::fs::read(home.join(aside)).expect("put aside"), bytes, "nothing of it is lost");
+            assert_eq!(spoiled_profile(&home), None, "the calibration begins anew");
+        }
+        ProfileStore::new(&file).update(&serde_json::json!({"travel_x": 150.0})).expect("written");
+        let good = std::fs::read(&file).expect("a file");
+        assert_eq!(spoiled_profile(&home), None);
+        assert_eq!(std::fs::read(&file).expect("a file"), good);
         let _ = std::fs::remove_dir_all(&home);
     }
 

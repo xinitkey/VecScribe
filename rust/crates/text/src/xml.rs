@@ -119,12 +119,19 @@ fn decoded(raw: &[u8]) -> Result<String, String> {
     if let Some(rest) = raw.strip_prefix(b"\xFE\xFF") {
         return utf16(rest, true);
     }
-    let head = String::from_utf8_lossy(&raw[..raw.len().min(200)]).to_lowercase();
-    let latin = ["iso-8859-1", "latin-1", "latin1", "us-ascii"].iter().any(|e| head.contains(&format!("encoding=\"{e}\"")));
-    if latin {
-        return Ok(raw.iter().map(|&b| char::from(b)).collect());
+    if let Some(text) = declared_encoding(raw).and_then(|page| crate::files::decode_page(raw, &page)) {
+        return Ok(text);
     }
     String::from_utf8(raw.to_vec()).map_err(|e| e.to_string())
+}
+
+/// The encoding a file names in its first line, in small letters.
+pub fn declared_encoding(raw: &[u8]) -> Option<String> {
+    let head = String::from_utf8_lossy(&raw[..raw.len().min(200)]).to_lowercase();
+    let line = head.strip_prefix("<?xml")?.split("?>").next()?;
+    let value = line.split_once("encoding")?.1.trim_start().strip_prefix('=')?.trim_start();
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    value[1..].split_once(quote).map(|(name, _)| name.to_owned())
 }
 
 /// `{namespace}name` of an element.
@@ -215,6 +222,21 @@ mod tests {
         assert_eq!(parse(&deep).err(), Some(XmlError::Broken("too deeply nested".to_owned())));
         let fine = format!("{}{}", "<a>".repeat(MAX_NESTING), "</a>".repeat(MAX_NESTING));
         assert_eq!(with_room(|| parse(&fine).map(|doc| doc.descendants().count())), Ok(MAX_NESTING + 1));
+    }
+
+    #[test]
+    fn a_part_is_read_in_the_encoding_it_names() {
+        let named = |first: &str, letters: &[u8]| {
+            let raw = [first.as_bytes(), b"<a>", letters, b"</a>"].concat();
+            read(&raw).map(|source| parse(&source).map(|doc| text(doc.root_element()).unwrap_or_default()))
+        };
+        let read_as = |text: &str| Ok(Ok(text.to_owned()));
+        assert_eq!(named("<?xml version=\"1.0\" encoding=\"windows-1251\"?>", b"\xCE\xEC"), read_as("Ом"));
+        assert_eq!(named("<?xml version='1.0' encoding = 'Windows-1251' standalone='yes'?>", b"\xCE\xEC"), read_as("Ом"));
+        assert_eq!(named("<?xml version='1.0' encoding='ISO-8859-1'?>", b"\xE9"), read_as("é"));
+        assert_eq!(named("<?xml version='1.0' encoding='UTF-8'?>", "Ом".as_bytes()), read_as("Ом"));
+        assert_eq!(named("", "encoding='windows-1251' Ом".as_bytes()), read_as("encoding='windows-1251' Ом"));
+        assert!(named("<?xml version='1.0'?>", b"\xCE\xEC").is_err());
     }
 
     #[test]

@@ -321,7 +321,11 @@ impl TableLayout {
         self.top = self.start(note);
         self.done = Vec::new();
         let header = self.header_height(note);
-        for (a, b) in self.bands() {
+        let bands = self.bands();
+        if note.has_free() {
+            self.pass_whole(note);
+        }
+        for (n, &(a, b)) in bands.iter().enumerate() {
             let height: usize = self.heights[a..b].iter().sum();
             let fits = height as i64 <= self.page_lines(note) - if a >= self.header { header as i64 } else { 0 };
             if b - a == 1 && !fits {
@@ -329,7 +333,13 @@ impl TableLayout {
                 continue;
             }
             if height as i64 > self.room(note) && self.started(note) {
-                self.turn(note, a >= self.header && fits);
+                self.turn(note, a >= self.header && fits, height);
+            }
+            if note.has_free() {
+                // the names of the columns are not left alone above a picture
+                let next = bands.get(n + 1).filter(|_| b <= self.header);
+                let with = next.map_or(0, |&(a, b)| self.heights[a..b].iter().sum());
+                self.pass(note, a >= self.header && fits, height + with);
             }
             for r in a..b {
                 self.draw_row(note, r, 0, self.heights[r]);
@@ -362,10 +372,20 @@ impl TableLayout {
         if height as f64 <= self.page_lines(note) as f64 / 3.0 { height } else { 0 }
     }
 
-    fn turn(&mut self, note: &mut NotebookLayout<'_>, header: bool) {
+    /// To the next sheet, where `lines` are to follow.
+    fn turn(&mut self, note: &mut NotebookLayout<'_>, header: bool, lines: usize) {
         self.rules(note);
         note.new_page();
         self.top = self.start(note);
+        let all = lines + if header { self.header_height(note) } else { 0 };
+        while note.has_free() && !note.too_long {
+            self.skip_free(note, all);
+            if all as i64 <= self.room(note) {
+                break;
+            }
+            note.new_page();
+            self.top = self.start(note);
+        }
         if header && self.header_height(note) != 0 {
             for r in 0..self.header {
                 self.draw_row(note, r, 0, self.heights[r]);
@@ -374,20 +394,69 @@ impl TableLayout {
         }
     }
 
+    // -- free pictures: the table stands above and below them --------------------------- //
+    /// Down to where so many lines are clear of them.
+    fn skip_free(&mut self, note: &NotebookLayout<'_>, lines: usize) {
+        let (x, width) = (self.x(note), sum(self.widths.iter().copied()));
+        loop {
+            let top = note.below_free(x, width, self.top, lines as f64 * self.step);
+            if top <= self.top {
+                return;
+            }
+            self.top = note.snap(top);
+        }
+    }
+
+    /// A table one of them would part goes below it if there is room for all of it.
+    fn pass_whole(&mut self, note: &NotebookLayout<'_>) {
+        let (begun, all) = (self.top, self.heights.iter().sum::<usize>());
+        self.skip_free(note, all);
+        if all as i64 > self.room(note) {
+            self.top = begun;
+        }
+    }
+
+    /// Goes on below those in the way of the next lines, or on the next sheet.
+    fn pass(&mut self, note: &mut NotebookLayout<'_>, header: bool, lines: usize) {
+        let written = self.top;
+        self.skip_free(note, lines);
+        if self.top == written {
+            return;
+        }
+        let below = std::mem::replace(&mut self.top, written);
+        self.rules(note);
+        self.top = below;
+        if lines as i64 > self.room(note) {
+            self.turn(note, header, lines);
+        }
+    }
+
     /// One row higher than a sheet.
     fn draw_in_pieces(&mut self, note: &mut NotebookLayout<'_>, r: usize) {
         let mut begun = 0;
         while begun < self.heights[r] {
-            if self.room(note) < 2.min(self.heights[r] - begun) as i64 && self.started(note) {
-                self.turn(note, r >= self.header);
+            let least = 2.min(self.heights[r] - begun);
+            if self.room(note) < least as i64 && self.started(note) {
+                self.turn(note, r >= self.header, least);
+            }
+            if note.has_free() {
+                self.pass(note, r >= self.header, least);
             }
             let n = (self.room(note).min((self.heights[r] - begun) as i64)).max(1) as usize;
+            let n = self.clear_lines(note, n);
             self.draw_row(note, r, begun, n);
             begun += n;
-            if begun < self.heights[r] {
-                self.turn(note, r >= self.header);
+            if begun < self.heights[r] && self.room(note) < 1 {
+                self.turn(note, r >= self.header, 1);
             }
         }
+    }
+
+    /// How many of the next `n` lines are above the next free picture.
+    fn clear_lines(&self, note: &NotebookLayout<'_>, n: usize) -> usize {
+        let (x, width) = (self.x(note), sum(self.widths.iter().copied()));
+        let clear = |lines: &usize| note.below_free(x, width, self.top, *lines as f64 * self.step) <= self.top;
+        if note.has_free() { (1..=n).rev().find(clear).unwrap_or(1) } else { n }
     }
 
     /// n lines of row r, from line `begun` on.

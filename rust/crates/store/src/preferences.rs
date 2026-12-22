@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -79,17 +80,18 @@ impl Preferences {
     #[must_use]
     pub fn get(&self) -> Map<String, Value> {
         let _one = self.lock.lock().expect("no thread panics while it holds the preferences");
-        self.read()
+        self.read().unwrap_or_default()
     }
 
     /// Remembers values besides the others, and gives back all.
     ///
     /// # Errors
     ///
-    /// When it would be more than the limit, and when it cannot be written; the file stays as it was.
+    /// When it would be more than the limit, when it cannot be written, and when what is there cannot be read just now
+    /// (no right to, or another program holds it): it would be lost. The file stays as it was.
     pub fn update(&self, patch: Map<String, Value>) -> Result<Map<String, Value>, PreferencesError> {
         let _one = self.lock.lock().expect("no thread panics while it holds the preferences");
-        let mut data = self.read();
+        let mut data = self.read().map_err(PreferencesError::Io)?;
         data.extend(patch);
         let text = serde_json::to_string_pretty(&data).map_err(|e| PreferencesError::Io(e.into()))?;
         if text.len() > self.limit {
@@ -99,11 +101,25 @@ impl Preferences {
         Ok(data)
     }
 
-    fn read(&self) -> Map<String, Value> {
-        let text = fs::read_to_string(&self.path).unwrap_or_default();
-        match serde_json::from_str(&text) {
+    /// What the file holds: nothing when there is none or it is damaged.
+    fn read(&self) -> io::Result<Map<String, Value>> {
+        let mut read = fs::read(&self.path);
+        // Windows: a program that looks at the file for a moment, as antivirus and sync programs do, keeps others out
+        for _ in 0..10 {
+            if !(cfg!(windows) && read.as_ref().is_err_and(|e| matches!(e.raw_os_error(), Some(32 | 33)))) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            read = fs::read(&self.path);
+        }
+        let text = match read {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+            Err(e) => return Err(e),
+        };
+        Ok(match serde_json::from_slice(&text) {
             Ok(Value::Object(data)) => data,
             _ => Map::new(),
-        }
+        })
     }
 }

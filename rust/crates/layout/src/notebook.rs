@@ -24,6 +24,10 @@ use crate::python::{ceil, cos_sin, expand_tabs, largest, max, min, smallest, sum
 use crate::table::TableLayout;
 use crate::{HandStyle, SheetSpec};
 
+mod free;
+
+use free::{Free, in_flow};
+
 const SCRIPT_SCALE: f64 = 0.6;
 const DASHES: [char; 4] = ['—', '–', '-', '―'];
 const BREAK_AFTER: [char; 4] = ['-', '/', '—', '–'];
@@ -103,6 +107,8 @@ pub enum ElementKind {
     Picture,
     /// A photo on a sheet of its own.
     Photo,
+    /// A drawing on a sheet of its own.
+    Drawing,
     /// A QR code.
     Qr,
     /// A graph.
@@ -120,6 +126,7 @@ impl ElementKind {
         match self {
             Self::Picture => "picture",
             Self::Photo => "photo",
+            Self::Drawing => "drawing",
             Self::Qr => "qr",
             Self::Graph => "graph",
             Self::Table => "table",
@@ -157,6 +164,8 @@ pub struct Element {
     pub columns: Vec<f64>,
     /// Of a formula.
     pub scale: f64,
+    /// Whether it stands at a place of its own and not in the text.
+    pub free: bool,
 }
 
 /// Where a word was written.
@@ -338,7 +347,11 @@ pub(crate) struct NotebookLayout<'d> {
     pub(crate) pages: Vec<NotePage>,
     /// Baseline of the last written line.
     pub(crate) y: f64,
-    too_long: bool,
+    pub(crate) too_long: bool,
+    /// The pictures with a place of their own, until they are drawn.
+    free: Vec<Free>,
+    /// The lines of the last paragraph: the left edge each was written from, and its baseline.
+    lines: Vec<(f64, f64)>,
 }
 
 /// Lays a note out.
@@ -383,6 +396,8 @@ impl<'d> NotebookLayout<'d> {
             pages: Vec::new(),
             y: 0.0,
             too_long: false,
+            free: Vec::new(),
+            lines: Vec::new(),
         };
         layout.new_page();
         layout
@@ -390,25 +405,28 @@ impl<'d> NotebookLayout<'d> {
 
     // -- public ------------------------------------------------------------- //
     fn layout(mut self, blocks: &[Block]) -> Result<NoteResult, LayoutError> {
+        self.make_free(blocks);
+        let flow = in_flow(blocks);
         // starting from zero, the first line starts at zero too
-        let unindented = if self.sheet.from_zero { blocks.iter().position(|b| b.kind != Kind::Blank) } else { None };
-        let last = blocks.iter().rposition(|b| b.kind != Kind::Blank);
-        for (i, block) in blocks.iter().enumerate() {
+        let said = |&i: &usize| blocks[i].kind != Kind::Blank;
+        let unindented = if self.sheet.from_zero { flow.iter().copied().find(said) } else { None };
+        let last = flow.iter().copied().rfind(said);
+        for (n, &i) in flow.iter().enumerate() {
             if self.too_long {
                 break;
             }
             self.number = i;
-            if block.kind == Kind::Blank && i > 0 && matches!(blocks[i - 1].kind, Kind::Heading { level } if level > 1) {
+            if blocks[i].kind == Kind::Blank && n > 0 && matches!(blocks[flow[n - 1]].kind, Kind::Heading { level } if level > 1)
+            {
                 continue; // a sub-heading stays with its text
             }
-            self.block(block, last > Some(i), unindented == Some(i));
+            self.block(&blocks[i], last > Some(i), unindented == Some(i));
         }
         if self.too_long {
             return Err(LayoutError::TooLong);
         }
-        while self.pages.len() > 1 && self.pages.last().is_some_and(|p| p.marks.is_empty()) {
-            self.pages.pop();
-        }
+        self.drop_empty();
+        self.put_free();
         Ok(NoteResult {
             missing: self.face.missing(),
             pages: self.pages,
@@ -417,6 +435,16 @@ impl<'d> NotebookLayout<'d> {
             elements: self.elements,
             words: self.words,
         })
+    }
+
+    /// Takes the last sheets away if there is nothing on them.
+    fn drop_empty(&mut self) {
+        while let sheet @ 1.. = self.pages.len() - 1
+            && self.pages[sheet].marks.is_empty()
+            && !self.free.iter().any(|f| f.sheet == sheet)
+        {
+            self.pages.pop();
+        }
     }
 
     // -- page geometry ------------------------------------------------------- //
@@ -540,7 +568,7 @@ impl<'d> NotebookLayout<'d> {
     fn block(&mut self, b: &Block, following: bool, unindented: bool) {
         match &b.kind {
             Kind::PageBreak => {
-                if !self.page_is_fresh() {
+                if !self.page_is_fresh() || self.has_free() {
                     self.new_page();
                 }
             }
@@ -556,8 +584,13 @@ impl<'d> NotebookLayout<'d> {
             Kind::Code => self.code(b),
             Kind::Rule => {
                 self.advance(&[]);
+                let (from, to) = if self.has_free() {
+                    self.make_way(self.line_reach(&[], 1.0), self.least_beside(None))
+                } else {
+                    (self.left(), self.right())
+                };
                 let y = self.y - self.xh() / 2.0;
-                self.line(&[Point::new(self.left(), y), Point::new(self.right(), y)]);
+                self.line(&[Point::new(from, y), Point::new(to, y)]);
             }
             Kind::Table(table) => {
                 if table.rows.first().is_some_and(|row| !row.is_empty()) {
@@ -606,9 +639,8 @@ impl<'d> NotebookLayout<'d> {
         );
     }
 
-    fn picture(&mut self, b: &Block, figure: &Figure) {
-        let step = self.sheet.line_step;
-        let caption = if b.text().chars().any(|c| !is_space(c)) { 1.2 * step } else { 0.0 };
+    /// The strokes of a picture within a width and a height; one that cannot be drawn is told, and its kind is counted.
+    fn drawn(&mut self, figure: &Figure, width: f64, height: f64) -> Result<PictureStrokes, Untold> {
         let picture = match figure {
             Figure::Picture(picture) => Some(picture),
             Figure::LostPicture | Figure::LostEquation => None,
@@ -617,14 +649,15 @@ impl<'d> NotebookLayout<'d> {
         let mut drawn = None;
         if let Some(picture) = picture
             && (!picture.data.is_empty() || fenced)
+            && let Some(draw) = self.draw_picture.as_mut()
         {
-            let (width, height) = (self.right() - self.left(), self.bottom() - self.sheet.top_edge() - caption);
-            if let Some(draw) = self.draw_picture.as_mut() {
-                match draw(picture, width, height) {
-                    Ok(found) => drawn = Some(found),
-                    Err(problem) if fenced => return self.problems.push(problem),
-                    Err(_) => {}
+            match draw(picture, width, height) {
+                Ok(found) => drawn = Some(found),
+                Err(problem) if fenced => {
+                    self.problems.push(problem);
+                    return Err(Untold);
                 }
+                Err(_) => {}
             }
         }
         let Some(drawn) = drawn else {
@@ -634,25 +667,38 @@ impl<'d> NotebookLayout<'d> {
                 _ => "picture",
             };
             *self.left_out.entry(why.to_owned()).or_insert(0) += 1;
-            return;
+            return Err(Untold);
         };
         for name in &drawn.missing {
             self.face.lose(name);
         }
+        Ok(drawn)
+    }
+
+    fn picture(&mut self, b: &Block, figure: &Figure) {
+        let step = self.sheet.line_step;
+        let caption = if b.text().chars().any(|c| !is_space(c)) { 1.2 * step } else { 0.0 };
+        let (width, height) = (self.right() - self.left(), self.bottom() - self.sheet.top_edge() - caption);
+        let Ok(drawn) = self.drawn(figure, width, height) else { return };
+        let left = |me: &Self| me.left() + aligned(b.align, max(0.0, me.right() - me.left() - drawn.width));
+        let below_free = |me: &Self, top: f64| me.below_free(left(me), drawn.width, top, drawn.height + caption);
         let mut top = if self.page_is_fresh() { self.top_edge() } else { self.y + self.hang + 0.5 * step };
-        if top + drawn.height + caption > self.bottom() + 1e-6 && top > self.sheet.top_edge() + 1e-6 {
+        top = below_free(self, top);
+        while top + drawn.height + caption > self.bottom() + 1e-6 && top > self.sheet.top_edge() + 1e-6 {
             self.new_page();
-            top = self.top_edge();
+            top = below_free(self, self.top_edge());
+            if self.too_long || !self.has_free() {
+                break;
+            }
         }
-        let slack = max(0.0, self.right() - self.left() - drawn.width);
-        let x = self.left() + aligned(b.align, slack);
+        let x = left(self);
         for stroke in &drawn.strokes {
             let moved: Vec<Point> = stroke.iter().map(|p| Point::new(x + p.x, top + p.y)).collect();
             self.line(&moved);
         }
-        let kind = match picture.map(|p| p.name.as_str()) {
-            Some(name) if fenced && name.ends_with(".qr") => ElementKind::Qr,
-            Some(name) if fenced && name.ends_with(".graph") => ElementKind::Graph,
+        let kind = match figure {
+            Figure::Picture(p) if p.name.ends_with(".qr") => ElementKind::Qr,
+            Figure::Picture(p) if p.name.ends_with(".graph") => ElementKind::Graph,
             _ => ElementKind::Picture,
         };
         let tallest = self.bottom() - self.sheet.top_edge() - caption;
@@ -692,6 +738,7 @@ impl<'d> NotebookLayout<'d> {
             tallest,
             columns,
             scale,
+            free: false,
         });
     }
 
@@ -730,8 +777,23 @@ impl<'d> NotebookLayout<'d> {
         let bar = self.left() + unit * (level as f64 - 0.5);
         let (page, top) = (self.pages.len() - 1, self.y + self.sheet.line_step - 1.5 * self.xh());
         self.paragraph(&b.spans, Align::Left, 0.0, unit * (level as f64 + 0.4), 1.0, None);
-        if self.pages.len() - 1 == page {
-            self.line(&[Point::new(bar, top), Point::new(bar, self.y + 0.4 * self.xh())]);
+        if self.pages.len() - 1 != page {
+            return;
+        }
+        if !self.has_free() {
+            return self.line(&[Point::new(bar, top), Point::new(bar, self.y + 0.4 * self.xh())]);
+        }
+        // beside a picture and below it the bar stands by its lines
+        let mut bars: Vec<(f64, f64, f64)> = Vec::new();
+        for (from, y) in std::mem::take(&mut self.lines) {
+            let x = from + bar - self.left();
+            match bars.last_mut() {
+                Some((at, _, last)) if *at == x && self.below_free(x, 0.0, *last, y - *last) == *last => *last = y,
+                _ => bars.push((x, y, y)),
+            }
+        }
+        for (x, first, last) in bars {
+            self.line(&[Point::new(x, first - 1.5 * self.xh()), Point::new(x, last + 0.4 * self.xh())]);
         }
     }
 
@@ -740,10 +802,18 @@ impl<'d> NotebookLayout<'d> {
         let pitch = self.xh() * 1.25;
         let room = whole((self.right() - self.left()) / pitch).max(1) as usize;
         let text: Vec<char> = expand_tabs(&b.text()).chars().collect();
-        for start in (0..text.len().max(1)).step_by(room) {
+        let mut start = 0;
+        while start < text.len().max(1) {
             self.advance(&[]);
-            let mut x = self.left();
-            for &ch in &text[start..(start + room).min(text.len())] {
+            let (mut x, mut end) = (self.left(), (start + room).min(text.len()));
+            if self.has_free() {
+                // a line of code is not broken to stand beside a picture
+                let (from, to) = self.make_way(self.line_reach(&[], 1.0), (end - start) as f64 * pitch);
+                (x, end) = (from, text.len().min(start + whole((to - from) / pitch + 1e-6).max(1) as usize));
+            }
+            let begun = start;
+            start = end.max(start + 1);
+            for &ch in &text[begun..end] {
                 let letters = if ch == ' ' { Vec::new() } else { self.letters(&ch.to_string(), Style::default(), 1.0) };
                 for mut letter in letters {
                     if let Some(width) = letter.shape_width() {
@@ -770,6 +840,7 @@ impl<'d> NotebookLayout<'d> {
     ) {
         let mut words = VecDeque::from(self.words_of(spans, scale));
         let mut first = true;
+        self.lines.clear();
         while !self.too_long && (!words.is_empty() || (first && marker.is_some())) {
             let begin = |me: &Self, first: bool| me.left() + left + if first { indent } else { 0.0 };
             let mut x0 = begin(self, first);
@@ -781,23 +852,31 @@ impl<'d> NotebookLayout<'d> {
                 x0 = begin(self, first);
                 fitting = self.fill(&words, self.right() - x0);
             }
+            let (mut from, mut to) = (self.left(), self.right());
+            if self.has_free() {
+                let before = left + if first { indent } else { 0.0 };
+                let reach = self.line_reach(fitting.line(&words), scale);
+                (from, to) = self.make_way(reach, before + self.least_beside(words.front()));
+                x0 = from + before;
+                fitting = self.fill(&words, to - x0);
+            }
             let line = fitting.take(&mut words);
             let drop = self.first_line_drop(&line);
             self.y += drop;
             if first && let Some((sign, offset)) = &marker {
-                let x = self.left() + offset;
-                self.write_line(std::slice::from_ref(sign), x);
+                self.write_line(std::slice::from_ref(sign), from + offset);
             }
             let width = self.line_width(&line);
-            let slack = self.right() - x0 - width;
+            let slack = to - x0 - width;
             match align {
                 Align::Center => {
-                    x0 = self.left() + left + max(0.0, (self.right() - self.left() - left - width) / 2.0);
+                    x0 = from + left + max(0.0, (to - from - left - width) / 2.0);
                 }
                 Align::Right => x0 += max(0.0, slack),
                 Align::Left => {}
             }
             self.write_line(&line, x0);
+            self.lines.push((from, self.y));
             if drop < 0.3 * self.sheet.line_step {
                 self.y -= drop; // the next line is back on the grid
             }
@@ -1176,6 +1255,10 @@ struct Joining {
     /// On the page that is written.
     mark: usize,
 }
+
+/// A picture that is not drawn; why is told or counted already.
+#[derive(Debug)]
+struct Untold;
 
 /// A frame on a sheet.
 #[derive(Debug, Clone, Copy)]

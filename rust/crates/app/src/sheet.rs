@@ -15,7 +15,7 @@ use iced::widget::canvas::{self, Action, Cache, Event, Frame, Geometry, Path, Pr
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector, alignment, color, mouse, window};
 use vecscribe_text::model::Align;
 
-use crate::frames::{self, Frame as Framed, Grip, Size as Stretch};
+use crate::frames::{self, Frame as Framed, Grip, Guides, Reach, Size as Stretch};
 use crate::i18n::Lang;
 use crate::look::{self, Look};
 use crate::work::{Mm, Stroke};
@@ -60,6 +60,12 @@ const HOVERED: Color = color!(0x5b78d8);
 const GRIP_REACH: f32 = 12.0;
 /// A press that moves less than this is a click, in points.
 const STILL: f32 = 3.0;
+/// What stands in the text or in the middle leaves its place only when it is really pulled.
+const STILL_IN_TEXT: f32 = 8.0;
+/// A frame that is moved clings to an edge or a middle this near, in points, but no farther than in mm.
+const CLING: (f32, f32) = (7.0, 3.0);
+/// A picture in the hand is drawn with about so many points: it is painted anew at every move.
+const RAISED: usize = 6000;
 
 /// What the person does on the sheet.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,11 +74,11 @@ pub enum Chose {
     Moved([f32; 4]),
     /// The button was let go.
     Done,
-    /// The frame of this number was stretched to a size.
+    /// The frame of this number was stretched to a size or put to a place.
     Stretched(usize, Stretch),
     /// The frame was moved to a side.
     Sided(usize, Align),
-    /// The frame was stretched by the keys: the size stands until they rest.
+    /// The same by the keys: the size and the place stand until they rest.
     Keyed(usize, Stretch),
     /// The frame is opened: in its dialog, or its lines in the text.
     Open(usize),
@@ -93,14 +99,41 @@ pub enum Chose {
 #[derive(Debug, Clone)]
 struct Drag {
     n: usize,
-    /// None: the frame is moved to a side.
+    /// None: the frame is moved.
     grip: Option<Grip>,
     /// Where the button went down, in points of the canvas.
     from: Point,
     size: Stretch,
     side: Align,
-    /// How far the frame was moved, mm, and the side it is nearer to then; none while it was hardly moved.
+    /// How far a frame that only goes to a side was moved, mm, and the side it is nearer to then; none while it was
+    /// hardly moved.
     moved: Option<(f32, Align)>,
+    /// The guides the frame clings to: one across the sheet, one down.
+    clings: [Option<f64>; 2],
+}
+
+/// A stroke without the points nearer to its line than so many mm. It is looked at in short parts: the time a whole one
+/// takes can grow with the square of its points.
+fn smoothed(stroke: &Stroke, tolerance: f64) -> Stroke {
+    const PART: usize = 128;
+    let points: Vec<_> = stroke.iter().map(|p| vecscribe_geometry::Point { x: p.x.into(), y: p.y.into() }).collect();
+    let mut kept: Stroke = stroke.first().copied().into_iter().collect();
+    for start in (0..points.len().saturating_sub(1)).step_by(PART) {
+        let part = &points[start..points.len().min(start + PART + 1)];
+        let rest = vecscribe_machine::geometry::simplify(part, tolerance);
+        kept.extend(rest.iter().skip(1).map(|p| Mm { x: p.x as f32, y: p.y as f32 }));
+    }
+    kept
+}
+
+/// The strokes of a frame that is moved or stretched, in mm where they stand on the sheet: they are seen in its new
+/// place until the layout has it.
+#[derive(Debug, Clone)]
+struct Raised {
+    n: usize,
+    /// The showing of the frames they are of.
+    shown: u64,
+    strokes: Vec<Stroke>,
 }
 
 /// Left, top, right, bottom of two corners.
@@ -226,6 +259,8 @@ pub struct Sheet {
     pub choosing: bool,
     /// What can be stretched on this sheet.
     frames: Vec<Framed>,
+    /// What they cling to as they are moved.
+    guides: Guides,
     /// So many times frames were shown: a size chosen by the keys holds until the next ones come.
     shown: u64,
     /// For the names on the frames.
@@ -259,6 +294,9 @@ pub struct Place {
     click: Option<iced::advanced::mouse::Click>,
     /// The size the keys gave a frame, at a showing of the frames.
     keyed: Option<(usize, Stretch, u64)>,
+    raised: Option<Raised>,
+    /// Alt is held: a frame clings to nothing.
+    alt: bool,
 }
 
 impl Default for Place {
@@ -274,6 +312,8 @@ impl Default for Place {
             drag: None,
             click: None,
             keyed: None,
+            raised: None,
+            alt: false,
         }
     }
 }
@@ -296,6 +336,7 @@ impl Sheet {
             part: None,
             choosing: false,
             frames: Vec::new(),
+            guides: Guides::default(),
             shown: 0,
             lang: Lang::default(),
             under: Cache::new(),
@@ -309,9 +350,15 @@ impl Sheet {
     }
 
     /// What can be stretched on the sheet on screen; none while a part is chosen or the pen is followed.
-    pub fn set_frames(&mut self, frames: Vec<Framed>) {
+    /// `column` is where the text of the sheet stands: its left and its right edge, mm.
+    pub fn set_frames(&mut self, frames: Vec<Framed>, column: Option<[f64; 2]>) {
         self.frames = frames;
+        self.guides = Guides::new(self.reach_mm(), column);
         self.shown += 1;
+    }
+
+    fn reach_mm(&self) -> Reach {
+        self.reach.map(f64::from)
     }
 
     /// A frame of the sheet on screen.
@@ -327,7 +374,7 @@ impl Sheet {
         self.places = self.batches.chunks(self.lot()).filter_map(|group| group.iter().copied().reduce(enclosing)).collect();
         self.lots.resize_with(self.places.len(), Cache::new);
         (self.pencil_from, self.dot, self.part) = (None, None, None);
-        self.set_frames(Vec::new());
+        self.set_frames(Vec::new(), None);
         self.redraw();
     }
 
@@ -658,7 +705,7 @@ impl Sheet {
         let f = self.frames.get(n)?;
         let drag = place.drag.as_ref().filter(|d| d.n == n);
         let keyed = place.keyed.as_ref().filter(|(m, _, shown)| *m == n && *shown == self.shown).map(|(_, size, _)| size.clone());
-        let size = drag.filter(|d| d.grip.is_some()).map(|d| d.size.clone()).or(keyed).unwrap_or_else(|| Stretch::of(f));
+        let size = drag.map(|d| d.size.clone()).or(keyed).unwrap_or_else(|| Stretch::of(f));
         let (x, y) = frames::stretched_place(f, &size);
         let moved = drag.and_then(|d| d.moved).map_or(0.0, |(by, _)| by);
         let at = Point::new((x as f32 + moved) * k, y as f32 * k) + corner;
@@ -704,10 +751,122 @@ impl Sheet {
         None
     }
 
-    /// What the tag over a frame says: its size, or the side it goes to.
-    fn tag(&self, f: &Framed, size: &Stretch, side: Option<Align>) -> String {
+    /// Takes up the strokes of a frame that is changed, once for each showing of the frames.
+    fn raise(&self, place: &mut Place, n: usize) {
+        if place.raised.as_ref().is_some_and(|r| r.n == n && r.shown == self.shown) {
+            return;
+        }
+        let Some(f) = self.frames.get(n) else { return };
+        let around = [f.x - 0.5, f.y - 0.5, f.x + f.width + 0.5, f.y + f.height + 0.5].map(|v| v as f32);
+        let inside: Vec<&Stroke> = self.strokes.iter().filter(|s| is_inside(s, around)).collect();
+        let count = |strokes: &[Stroke]| strokes.iter().map(Vec::len).sum::<usize>();
+        let mut strokes: Vec<Stroke> = inside.into_iter().cloned().collect();
+        // first go the points that hardly change a line, by tolerances in mm
+        for tolerance in [0.05, 0.1, 0.2, 0.4] {
+            if count(&strokes) <= RAISED {
+                break;
+            }
+            strokes = strokes.iter().map(|s| smoothed(s, tolerance)).collect();
+        }
+        let every = count(&strokes).div_ceil(RAISED).max(1);
+        if every > 1 && strokes.len() > 20 * every {
+            // of a photo some of its many strokes are enough
+            strokes = strokes.into_iter().step_by(every).collect();
+        } else if every > 1 {
+            strokes = strokes.iter().map(|s| s.iter().step_by(every).chain(s.last()).copied().collect()).collect();
+        }
+        place.raised = Some(Raised { n, shown: self.shown, strokes });
+    }
+
+    /// The picture in the hand, over a sheet that shows faintly where it was.
+    fn draw_raised(&self, frame: &mut Frame, place: &Place, k: f32, corner: Vector) {
+        let Some(raised) = place.raised.as_ref().filter(|r| r.shown == self.shown) else { return };
+        let Some((f, (to, _))) = self.frames.get(raised.n).zip(self.frame_rect(place, raised.n, k, corner)) else { return };
+        let was = Point::new(f.x as f32, f.y as f32);
+        let from = Rectangle::new(Point::new(was.x * k, was.y * k) + corner, Size::new(f.width as f32 * k, f.height as f32 * k));
+        let (wide, high) = (to.width / from.width, to.height / from.height);
+        let still = (to.x - from.x).abs().max((to.y - from.y).abs()) < 0.5 && (wide - 1.0).abs() < 1e-3;
+        if still || (wide - high).abs() > 0.03 {
+            return; // a table or a graph is written another way in its new size
+        }
+        touch(frame, from.expand(NIB * k));
+        frame.fill_rectangle(from.position(), from.size(), look::PAPER.scale_alpha(0.8));
+        frame.fill_rectangle(to.position(), to.size(), look::PAPER.scale_alpha(0.8));
+        let at = |p: &Mm| Point::new(to.x + (p.x - was.x) * k * wide, to.y + (p.y - was.y) * k * high);
+        let path = Path::new(|b| {
+            for stroke in &raised.strokes {
+                let Some(first) = stroke.first() else { continue };
+                b.move_to(at(first));
+                stroke[1..].iter().for_each(|p| b.line_to(at(p)));
+            }
+        });
+        frame.stroke(&path, Pencil::default().with_color(look::INK.scale_alpha(0.75)).with_width((NIB * k).max(0.8)));
+    }
+
+    /// The guides a moved frame clings to, over the whole sheet.
+    fn draw_guides(&self, frame: &mut Frame, [across, down]: [Option<f64>; 2], k: f32, corner: Vector) {
+        let line = Pencil::default().with_color(look::NEXT).with_width(1.0);
+        let end = Point::new(self.width * k, self.height * k) + corner;
+        if let Some(x) = across.map(|x| x as f32 * k + corner.x) {
+            touch(frame, Rectangle::new(Point::new(x, corner.y), Size::new(0.0, end.y - corner.y)));
+            frame.stroke(&Path::line(Point::new(x, corner.y), Point::new(x, end.y)), line);
+        }
+        if let Some(y) = down.map(|y| y as f32 * k + corner.y) {
+            touch(frame, Rectangle::new(Point::new(corner.x, y), Size::new(end.x - corner.x, 0.0)));
+            frame.stroke(&Path::line(Point::new(corner.x, y), Point::new(end.x, y)), line);
+        }
+    }
+
+    /// What can be done with the chosen frame, along the bottom of the canvas: as much of it as there is room for.
+    fn draw_hint(&self, frame: &mut Frame, f: &Framed) {
+        let own = |ru, en| self.lang.own(ru, en);
+        let corner = own("Уголок меняет размер", "A corner changes the size");
+        let hints: &[String] = &match (f.moves_freely(), f.lines.is_some(), f.grips().is_empty()) {
+            (true, true, _) => vec![
+                format!(
+                    "{}. {corner}. {}",
+                    own("Тяните рисунок, куда нужно", "Drag the picture anywhere"),
+                    own("Двойной щелчок: настройки, Delete: убрать", "Double click: settings, Delete: remove")
+                ),
+                format!("{}. {corner}", own("Тяните рисунок, куда нужно", "Drag the picture anywhere")),
+                own("Тяните рисунок, куда нужно", "Drag the picture anywhere").to_owned(),
+            ],
+            (true, false, false) => vec![format!("{}. {corner}", own("Тяните фото, куда нужно", "Drag the photo anywhere"))],
+            (true, false, true) => vec![own("Тяните чертёж, куда нужно", "Drag the drawing anywhere").to_owned()],
+            (false, ..) => vec![self.lang.t("stretchHint")],
+        };
+        self.draw_pill(frame, hints);
+    }
+
+    /// The first of the texts there is room for, along the bottom of the canvas.
+    fn draw_pill(&self, frame: &mut Frame, texts: &[String]) {
+        let wide = |text: &String| text.chars().count() as f32 * 6.6 + 24.0;
+        let Some(text) = texts.iter().find(|text| wide(text) < frame.width() - RULER.1 - 16.0) else { return };
+        let middle = Point::new((RULER.1 + frame.width()) / 2.0, frame.height() - 20.0);
+        let size = Size::new(wide(text), 24.0);
+        let pill = Rectangle::new(Point::new(middle.x - size.width / 2.0, middle.y - size.height / 2.0), size);
+        touch(frame, pill);
+        frame.fill(&Path::rounded_rectangle(pill.position(), size, 12.0.into()), look::INK.scale_alpha(0.88));
+        frame.fill_text(Text {
+            content: text.clone(),
+            position: middle,
+            color: Color::WHITE,
+            size: 12.0.into(),
+            align_x: iced::widget::text::Alignment::Center,
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+    }
+
+    /// What the tag over a frame says: its size, or where it goes.
+    fn tag(&self, f: &Framed, size: &Stretch, drag: Option<&Drag>) -> String {
         let lang = self.lang;
-        if let Some(side) = side {
+        if let (Some((x, y)), Some(Drag { grip: None, .. })) = (size.place, drag) {
+            let words = lang.own("слева {x}, сверху {y} мм", "left {x}, top {y} mm").to_owned();
+            let tenth = |v: f64| ((v * 10.0).round() / 10.0).to_string();
+            return crate::i18n::fill(words, &[("x", tenth(x)), ("y", tenth(y))]);
+        }
+        if let Some((_, side)) = drag.and_then(|d| d.moved) {
             return lang.t(match side {
                 Align::Left => "alignLeft",
                 Align::Center => "alignCenter",
@@ -716,11 +875,25 @@ impl Sheet {
         }
         let whole = |v: f64| format!("{}", (v + 0.5).floor());
         let key = if f.only_wide() { "stretchWide" } else { "stretchSize" };
-        lang.tf(key, &[("name", lang.t(&f.name_key())), ("w", whole(size.width)), ("h", whole(size.height))])
+        lang.tf(key, &[("name", f.name(lang)), ("w", whole(size.width)), ("h", whole(size.height))])
     }
 
     /// The frames under the pointer and the chosen one, with their grips; the pointer on the rulers.
     fn draw_live(&self, frame: &mut Frame, place: &Place, k: f32, corner: Vector) {
+        self.draw_raised(frame, place, k, corner);
+        if let Some(drag) = &place.drag {
+            self.draw_guides(frame, drag.clings, k, corner);
+            if drag.clings != [None; 2] {
+                let key = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+                let long = self.lang.own(
+                    "Прилипает к краям и серединам. С {key} встаёт свободно",
+                    "It clings to edges and middles. Hold {key} to place it freely",
+                );
+                let short = self.lang.own("С {key} не прилипает", "Hold {key} to place it freely");
+                let said = |words: &str| crate::i18n::fill(words.to_owned(), &[("key", key.to_owned())]);
+                self.draw_pill(frame, &[said(long), said(short)]);
+            }
+        }
         let hovered = place.pointer.filter(|_| place.drag.is_none()).and_then(|p| self.hit(place, p, k, corner)).map(|(n, _)| n);
         for (n, f) in self.frames.iter().enumerate() {
             let dragged = place.drag.as_ref().filter(|d| d.n == n);
@@ -752,7 +925,7 @@ impl Sheet {
                 frame.stroke(&shape, Pencil::default().with_color(Color::WHITE).with_width(2.0));
             }
             if chosen {
-                let label = self.tag(f, &size, dragged.and_then(|d| d.moved).map(|(_, side)| side));
+                let label = self.tag(f, &size, dragged);
                 let width = label.chars().count() as f32 * 7.0 + 18.0;
                 let top = Point::new(r.center_x() - width / 2.0, r.y - 32.0);
                 touch(frame, Rectangle::new(top, Size::new(width, 22.0)));
@@ -767,6 +940,9 @@ impl Sheet {
                     ..Text::default()
                 });
             }
+        }
+        if let Some(f) = place.picked.filter(|_| place.drag.is_none()).and_then(|n| self.frames.get(n)) {
+            self.draw_hint(frame, f);
         }
         if let Some(p) = place.pointer {
             let (top, left) = RULER;
@@ -868,14 +1044,14 @@ fn ruler_marks(length: f32, pixels: f32) -> Vec<(f32, usize, Option<u32>)> {
 }
 
 impl Sheet {
-    /// A key while a frame is chosen: Escape lets it go, Delete takes it away, Enter opens it, the arrows stretch it.
+    /// A key while a frame is chosen: Escape lets it go, Delete takes it away, Enter opens it, the arrows stretch it and
+    /// with Alt move it.
     fn key(&self, place: &mut Place, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Action<Chose>> {
         let n = place.picked?;
         let f = self.frames.get(n)?;
         if modifiers.command() && key.as_ref() == keyboard::Key::Character("z") {
-            // the text has the undo; a photo is not in the text
-            let undo = f.kind != vecscribe_layout::ElementKind::Photo;
-            return undo.then(|| Action::publish(Chose::Undo { again: modifiers.shift() }).and_capture());
+            // the text has the undo; a file opened alone is not in it
+            return f.lines.is_some().then(|| Action::publish(Chose::Undo { again: modifiers.shift() }).and_capture());
         }
         let keyboard::Key::Named(key) = key else { return None };
         let step = match key {
@@ -897,16 +1073,28 @@ impl Sheet {
             Named::ArrowUp => (0.0, -1.0),
             _ => return None,
         };
-        if modifiers.command() || modifiers.alt() || f.only_wide() && step.1 != 0.0 {
+        // a drawing has a scale and no size of its own: it is only moved
+        let moves = modifiers.alt() || f.kind == vecscribe_layout::ElementKind::Drawing;
+        if modifiers.command() || if moves { !f.moves_freely() } else { f.only_wide() && step.1 != 0.0 } {
             return None;
         }
         let by = if modifiers.shift() { 5.0 } else { 1.0 };
         let now = place.keyed.as_ref().filter(|(m, _, shown)| *m == n && *shown == self.shown).map(|(_, size, _)| size.clone());
         let now = now.unwrap_or_else(|| Stretch::of(f));
-        let from = Framed { width: now.width, height: now.height, align: Align::Left, ..f.clone() };
-        let wide = if from.keeps_shape() && step.0 == 0.0 { step.1 } else { step.0 };
-        let grip = if wide != 0.0 { Grip::E } else { Grip::S };
-        let size = frames::stretched_size(&from, grip, by * wide, by * step.1);
+        let (x, y) = now.place.unwrap_or((f.x, f.y));
+        let size = if moves {
+            let place = Some(((x + by * step.0).round(), (y + by * step.1).round()));
+            Stretch { place, ..now }
+        } else {
+            let from = Framed { width: now.width, height: now.height, align: Align::Left, x, y, ..f.clone() };
+            let wide = if from.keeps_shape() && step.0 == 0.0 { step.1 } else { step.0 };
+            let grip = if wide != 0.0 { Grip::E } else { Grip::S };
+            let size = frames::stretched_size(&from, grip, by * wide, by * step.1);
+            // one the keys moved a moment ago is not put back into the text
+            Stretch { place: size.place.or(now.place), ..size }
+        };
+        let size = size.within(f, self.reach_mm());
+        self.raise(place, n);
         place.keyed = Some((n, size.clone(), self.shown));
         Some(Action::publish(Chose::Keyed(n, size)).and_capture())
     }
@@ -935,7 +1123,7 @@ impl Sheet {
                 let f = &self.frames[n];
                 if grip.is_some() || f.moves() {
                     let size = Stretch::of(f);
-                    place.drag = Some(Drag { n, grip, from: at, size, side: f.align, moved: None });
+                    place.drag = Some(Drag { n, grip, from: at, size, side: f.align, moved: None, clings: [None; 2] });
                 }
             }
             None => {
@@ -952,15 +1140,25 @@ impl Sheet {
         let Some(drag) = &mut place.drag else { return };
         let Some(f) = self.frames.get(drag.n) else { return };
         let (dx, dy) = (at.x - drag.from.x, at.y - drag.from.y);
-        let moved = dx.hypot(dy) > STILL;
+        let still = if drag.grip.is_none() && f.moves_freely() && !f.free { STILL_IN_TEXT } else { STILL };
+        let moved = dx.hypot(dy) > still;
         let (mm_x, mm_y) = (f64::from(dx / k), f64::from(dy / k));
+        let reach = self.reach_mm();
         match drag.grip {
-            Some(grip) => drag.size = if moved { frames::stretched_size(f, grip, mm_x, mm_y) } else { Stretch::of(f) },
-            None if moved => {
+            _ if !moved => (drag.size, drag.clings) = (Stretch::of(f), [None; 2]),
+            Some(grip) => drag.size = frames::stretched_size(f, grip, mm_x, mm_y).within(f, reach),
+            None if f.moves_freely() => {
+                let near = if place.alt { -1.0 } else { f64::from((CLING.0 / k).min(CLING.1)) };
+                (drag.size, drag.clings) = frames::moved_place(f, (mm_x, mm_y), reach, &self.guides, near);
+            }
+            None => {
                 drag.side = frames::moved_side(f, mm_x);
                 drag.moved = Some((dx / k, drag.side));
             }
-            None => {}
+        }
+        if moved {
+            let n = drag.n;
+            self.raise(place, n);
         }
     }
 
@@ -968,17 +1166,16 @@ impl Sheet {
     fn release(&self, place: &mut Place) -> Option<Chose> {
         let drag = place.drag.take()?;
         let f = self.frames.get(drag.n)?;
-        match drag.grip {
-            Some(_) => {
-                let same = drag.size.width == f.width && drag.size.height == f.height;
-                let same = same && drag.size.columns.as_ref().is_none_or(|c| *c == f.columns);
-                (!same).then(|| {
-                    place.keyed = Some((drag.n, drag.size.clone(), self.shown)); // it stays so until the layout has it
-                    Chose::Stretched(drag.n, drag.size)
-                })
-            }
-            None => drag.moved.filter(|_| drag.side != f.align).map(|_| Chose::Sided(drag.n, drag.side)),
+        if drag.grip.is_none() && !f.moves_freely() {
+            return drag.moved.filter(|_| drag.side != f.align).map(|_| Chose::Sided(drag.n, drag.side));
         }
+        let same = drag.size.width == f.width && drag.size.height == f.height;
+        let same = same && drag.size.columns.as_ref().is_none_or(|c| *c == f.columns);
+        let same = same && drag.size.place == Stretch::of(f).place;
+        (!same).then(|| {
+            place.keyed = Some((drag.n, drag.size.clone(), self.shown)); // it stays so until the layout has it
+            Chose::Stretched(drag.n, drag.size)
+        })
     }
 }
 
@@ -992,6 +1189,12 @@ impl Program<Chose> for Sheet {
         }
         if place.picked.is_some_and(|n| n >= self.frames.len()) {
             place.picked = None;
+        }
+        if let Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) = event {
+            let changed = std::mem::replace(&mut place.alt, modifiers.alt()) != modifiers.alt();
+            let at = place.pointer.filter(|_| changed && place.drag.is_some())?;
+            self.pull(place, bounds, at); // the frame in the hand goes to its guide, or from it, at once
+            return Some(Action::request_redraw());
         }
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event {
             return self.key(place, key, *modifiers);
@@ -1323,6 +1526,7 @@ mod tests {
             tallest: 40.0,
             columns: Vec::new(),
             scale: 1.0,
+            free: false,
             lines: Some(0..1),
         };
         let table = Framed {
@@ -1334,7 +1538,7 @@ mod tests {
             lines: Some(2..5),
             ..picture.clone()
         };
-        sheet.set_frames(vec![picture, table]);
+        sheet.set_frames(vec![picture, table], Some([10.0, 90.0]));
         let (top, left) = RULER;
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(left + 400.0 + 2.0 * ROOM, top + 200.0 + 2.0 * ROOM));
         let place = Place { seen: bounds.size(), ..Place::default() };
@@ -1427,6 +1631,89 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_is_dragged_anywhere_on_the_sheet() {
+        let (mut sheet, bounds, mut place) = framed();
+        let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+        let drag = |sheet: &Sheet, place: &mut Place, by: Vector| {
+            place.click = None;
+            let from = at(sheet, place, bounds, 30.0, 20.0);
+            mouse(sheet, place, bounds, press, from);
+            let to = from + by;
+            mouse(sheet, place, bounds, mouse::Event::CursorMoved { position: to }, to);
+            let clings = place.drag.as_ref().map(|d| d.clings);
+            (mouse(sheet, place, bounds, release, to), clings)
+        };
+        // a hand that shakes does not take it out of the text
+        assert_eq!(drag(&sheet, &mut place, Vector::new(5.0, 3.0)).0, None);
+        // 33 mm to the right and 5 mm down, 4 points a millimetre
+        let (Some(Chose::Stretched(0, size)), clings) = drag(&sheet, &mut place, Vector::new(133.0, 21.0)) else {
+            panic!("not moved")
+        };
+        assert_eq!((size.width, size.height, size.place), (40.0, 20.0, Some((43.0, 15.0))));
+        assert_eq!(clings, Some([None, Some(25.0)]), "its middle is on the middle of the sheet");
+        // with Alt it stands where the hand put it; pressed on the way, the key works at once
+        let from = at(&sheet, &place, bounds, 30.0, 20.0);
+        let to = from + Vector::new(133.0, 17.0);
+        (place.click, place.keyed) = (None, None);
+        mouse(&sheet, &mut place, bounds, press, from);
+        mouse(&sheet, &mut place, bounds, mouse::Event::CursorMoved { position: to }, to);
+        let held = |place: &Place| place.drag.as_ref().and_then(|d| d.size.place);
+        assert_eq!(held(&place), Some((43.0, 15.0)));
+        for (keys, y) in [(keyboard::Modifiers::ALT, 14.0), (keyboard::Modifiers::empty(), 15.0)] {
+            let changed = Event::Keyboard(keyboard::Event::ModifiersChanged(keys));
+            assert!(sheet.update(&mut place, &changed, bounds, mouse::Cursor::Available(to)).is_some());
+            assert_eq!(held(&place), Some((43.0, y)));
+        }
+        assert!(mouse(&sheet, &mut place, bounds, release, to).is_some());
+        // until the layout has it the frame stands there, with its strokes
+        let (k, origin) = sheet.scale(&place, bounds.size());
+        let (there, _) = sheet.frame_rect(&place, 0, k, origin).expect("its frame");
+        assert_eq!(there.position(), at(&sheet, &place, bounds, 43.0, 15.0));
+        assert!(place.raised.as_ref().is_some_and(|r| r.n == 0));
+        // never off the sheet; one that is free already follows the hand at once
+        let mut free = sheet.frames.clone();
+        free[0].free = true;
+        sheet.set_frames(free, None);
+        let (Some(Chose::Stretched(0, size)), _) = drag(&sheet, &mut place, Vector::new(-4000.0, 4000.0)) else { panic!() };
+        assert_eq!(size.place, Some((0.0, 20.0)), "there is room for its caption");
+        sheet.set_frames(sheet.frames.clone(), None);
+        let (Some(Chose::Stretched(0, size)), _) = drag(&sheet, &mut place, Vector::new(5.0, 0.0)) else { panic!() };
+        assert_eq!(size.place, Some((11.0, 10.0)));
+    }
+
+    #[test]
+    fn the_picture_in_the_hand_is_drawn_with_few_points() {
+        let (mut sheet, _, mut place) = framed();
+        let hatch = |n: usize| (0..n).map(|i| stroke(&[(12.0, 12.0 + 0.001 * i as f32), (40.0, 12.0)])).collect::<Vec<_>>();
+        // a scribble all over the picture: none of its points is near the line of the others
+        let scribble: Vec<(f32, f32)> =
+            (0..90_000).map(|i| (12.0 + 27.0 * (i as f32 * 0.618).fract(), 12.0 + 15.0 * (i as f32 * 0.755).fract())).collect();
+        for strokes in [hatch(30_000), vec![stroke(&scribble), stroke(&[(80.0, 40.0), (81.0, 40.0)])]] {
+            let frames = sheet.frames.clone();
+            sheet.show((100.0, 50.0), [0.0, 0.0, 100.0, 50.0], (0.0, 0.0, 0.0), strokes);
+            sheet.set_frames(frames, None);
+            sheet.raise(&mut place, 0);
+            let raised = place.raised.as_ref().expect("its strokes");
+            let points: usize = raised.strokes.iter().map(Vec::len).sum();
+            assert!((RAISED / 2..=RAISED + 2).contains(&points), "{points}");
+            assert!(raised.strokes.iter().flatten().all(|p| p.x < 50.0), "only what is in the frame");
+        }
+        // a line of many points keeps its shape, and none of the strokes beside it is lost
+        let round = |i: usize| (30.0 + 8.0 * (i as f32 * 0.001).cos(), 20.0 + 8.0 * (i as f32 * 0.001).sin());
+        let circle: Vec<(f32, f32)> = (0..=6284).map(round).collect();
+        let frames = sheet.frames.clone();
+        let strokes = vec![stroke(&circle), stroke(&circle), stroke(&[(28.0, 18.0), (28.5, 18.0)])];
+        sheet.show((100.0, 50.0), [0.0, 0.0, 100.0, 50.0], (0.0, 0.0, 0.0), strokes);
+        sheet.set_frames(frames, None);
+        sheet.raise(&mut place, 0);
+        let raised = &place.raised.as_ref().expect("its strokes").strokes;
+        assert_eq!(raised.len(), 3);
+        assert!(raised[0].len() > 15 && raised[0].len() < 400, "{}", raised[0].len());
+        assert!(raised[0].iter().all(|p| ((p.x - 30.0).hypot(p.y - 20.0) - 8.0).abs() < 0.01));
+    }
+
+    #[test]
     fn a_double_click_opens_a_frame_or_finds_a_word() {
         let (sheet, bounds, mut place) = framed();
         let press = mouse::Event::ButtonPressed(mouse::Button::Left);
@@ -1456,8 +1743,15 @@ mod tests {
         // they go on from the size they gave, and down grows a picture too
         let Some(Chose::Keyed(0, size)) = key(&sheet, &mut place, bounds, arrow(Named::ArrowDown), none) else { panic!() };
         assert_eq!(size.width, 46.0);
+        // with Alt they move it, and it keeps the size they gave
+        let alt = keyboard::Modifiers::ALT;
+        let Some(Chose::Keyed(0, size)) = key(&sheet, &mut place, bounds, arrow(Named::ArrowDown), alt) else { panic!() };
+        assert_eq!((size.width, size.place), (46.0, Some((10.0, 11.0))));
+        let Some(Chose::Keyed(0, size)) = key(&sheet, &mut place, bounds, arrow(Named::ArrowRight), none) else { panic!() };
+        assert_eq!((size.width, size.place), (47.0, Some((10.0, 11.0))));
         // a table is only made wider
         place.picked = Some(1);
+        assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::ArrowRight), alt), None);
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::ArrowDown), none), None);
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::Delete), none), Some(Chose::Remove(1)));
         assert_eq!(place.picked, None);

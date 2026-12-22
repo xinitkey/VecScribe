@@ -118,3 +118,32 @@ fn a_sheet_is_written_on_the_simulated_plotter() {
     assert_eq!(plotter.status().job.state, "done");
     plotter.close(Duration::from_secs(2));
 }
+
+/// Dragging changes the position of the ink itself, even after a note is saved
+/// and opened outside the editor. Plotter travel back to zero is not ink.
+#[test]
+fn moving_a_picture_translates_its_exported_strokes_without_resizing_it() {
+    let place = Place::new("move-picture");
+    let pictures = place.home.join("pictures");
+    std::fs::create_dir(&pictures).expect("pictures");
+    let svg = r#"<svg width="40mm" height="20mm" viewBox="0 0 40 20" xmlns="http://www.w3.org/2000/svg">
+        <path fill="none" stroke="black" d="M0 0 L40 0 40 20 0 20 Z M0 0 L40 20"/>
+    </svg>"#;
+    std::fs::write(pictures.join("box.svg"), svg).expect("saved picture");
+    let spec = SheetSpec::named("notebook", &Map::new()).expect("notebook");
+    let profile = ProfileStore::new(place.home.join("profile.json")).get().expect("profile");
+    let exported = |x, y| {
+        let note = format!("![](box.svg){{width=40 x={x} y={y} sheet=1}}");
+        assert_eq!(place.run(&["write", "--text", &note, "--sheet", "notebook", "--dry-run", "--out", &place.out()]), 0);
+        let code = std::fs::read_to_string(place.home.join("out/note-1.gcode")).expect("export");
+        let ink = program_to_sheet(&code, spec.width, spec.height, &profile).expect("safe strokes");
+        ink.into_iter().flat_map(|stroke| stroke.points).collect::<Vec<_>>()
+    };
+    let before = exported(25, 35);
+    let after = exported(68, 114);
+    assert!(before.len() >= 5);
+    assert_eq!(before.len(), after.len());
+    for (a, b) in before.iter().zip(after) {
+        assert!((b.x - a.x - 43.0).abs() < 0.01 && (b.y - a.y - 79.0).abs() < 0.01, "{a:?} -> {b:?}");
+    }
+}

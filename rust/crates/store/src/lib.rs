@@ -7,5 +7,6 @@ pub mod notes;
 mod preferences;
 mod unfinished;
 
+pub use files::touch;
 pub use preferences::{MAX_DRAFT, MAX_PREFERENCES, Preferences, PreferencesError};
 pub use unfinished::{Keep, SheetPlan, Unfinished};

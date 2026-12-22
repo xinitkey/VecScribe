@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -194,7 +194,11 @@ impl ProfileStore {
             if let Some(folder) = self.path.parent() {
                 fs::create_dir_all(folder)?;
             }
-            fs::write(&part, format!("{plain:#}\n"))?;
+            let mut file = fs::File::create(&part)?;
+            file.write_all(format!("{plain:#}\n").as_bytes())?;
+            // on the disk itself before it takes its place: a calibration must outlive a power cut
+            file.sync_all()?;
+            drop(file);
             fs::rename(&part, &self.path)
         })();
         saved.map_err(|source| StoreError::Io { path: self.path.clone(), source })

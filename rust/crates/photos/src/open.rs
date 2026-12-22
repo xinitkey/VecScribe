@@ -106,7 +106,7 @@ fn high_bytes(raw: &[u8]) -> Vec<u8> {
 }
 
 /// Samples of fewer than 8 bits, one byte each, as they are (0..2^bits - 1).
-fn unpacked(raw: &[u8], bits: u8, width: usize, height: usize) -> Vec<u8> {
+pub(crate) fn unpacked(raw: &[u8], bits: u8, width: usize, height: usize) -> Vec<u8> {
     let per_row = (width * usize::from(bits)).div_ceil(8);
     let mask = (1_u16 << bits) - 1;
     let mut out = Vec::with_capacity(width * height);
@@ -122,7 +122,10 @@ fn unpacked(raw: &[u8], bits: u8, width: usize, height: usize) -> Vec<u8> {
 
 fn png(data: &[u8]) -> Result<Decoded, PhotoError> {
     use png::{BitDepth, ColorType, Decoder, Transformations};
-    let mut decoder = Decoder::new(Cursor::new(data));
+    // a wrong checksum is no reason to refuse a picture that unpacks; Pillow does not look at those of the pixels either
+    let mut options = png::DecodeOptions::default();
+    options.set_ignore_crc(true);
+    let mut decoder = Decoder::new_with_options(Cursor::new(data), options);
     decoder.set_transformations(Transformations::IDENTITY);
     let mut reader = decoder.read_info().map_err(|e| unreadable(&e.to_string()))?;
     let (width, height) = {

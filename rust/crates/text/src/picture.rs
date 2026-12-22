@@ -7,7 +7,7 @@ use crate::qr::read_qr_with_align;
 const PHOTOS: [&str; 8] = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"];
 const DRAWINGS: [&str; 2] = [".dxf", ".svg"];
 /// What can be said about a photo or a drawing, in the order it is kept.
-const SETTINGS: [&str; 5] = ["dark", "detail", "mode", "rotate", "thick"];
+const SETTINGS: [&str; 8] = ["dark", "detail", "mode", "rotate", "thick", "x", "y", "sheet"];
 /// Letters of a line of a fenced block that are looked at for a setting.
 const SETTING_LENGTH: usize = 80;
 const WIDEST: f64 = 1000.0;
@@ -42,7 +42,12 @@ pub(crate) fn picture_line(line: &str) -> Option<(&str, Picture, Align)> {
     }
     let options: Vec<(&str, &str)> = words(options).map(|word| key_and_value(word).unwrap_or((word, ""))).collect();
     let value = |key: &str| options.iter().rev().find(|option| option.0 == key).map(|option| option.1);
-    let known = |key: &str| value(key).filter(|value| !value.is_empty()).map(|value| (key.to_owned(), value.to_owned()));
+    let says = |key: &str, value: &str| match key {
+        "x" | "y" => length(value).is_some(),
+        "sheet" => value.parse::<usize>().is_ok(),
+        _ => !value.is_empty(),
+    };
+    let known = |key: &str| value(key).filter(|value| says(key, value)).map(|value| (key.to_owned(), value.to_owned()));
     let picture = Picture {
         name: name.to_owned(),
         data: Vec::new(),
@@ -60,6 +65,25 @@ pub(crate) fn write_picture(picture: &Picture, caption: &str, align: Align) -> S
     let options: Vec<String> = width.into_iter().chain(options).chain(align).collect();
     let written = format!("![{caption}]({})", picture.name);
     if options.is_empty() { written } else { format!("{written}{{{}}}", options.join(" ")) }
+}
+
+/// Where a picture stands that is not in the text but at a place of its own on a sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FreePlace {
+    /// Counted from 1.
+    pub sheet: usize,
+    /// Of its left edge, mm from the left edge of the sheet.
+    pub x: f64,
+    /// Of its top edge, mm from the top of the sheet.
+    pub y: f64,
+}
+
+/// `x=20 y=40 sheet=2`: the place a picture has of its own. It takes both lengths; the first sheet need not be said.
+pub fn free_place(picture: &Picture) -> Option<FreePlace> {
+    let value = |key: &str| picture.options.iter().rev().find(|(k, _)| k == key).map(|(_, value)| value.as_str());
+    let length = |key: &str| value(key).and_then(length).map(|mm| mm.clamp(0.0, WIDEST));
+    let sheet = value("sheet").and_then(|sheet| sheet.parse().ok()).unwrap_or(1);
+    Some(FreePlace { sheet: sheet.max(1), x: length("x")?, y: length("y")? })
 }
 
 // -- fenced blocks: their picture is made from what is written in them -------------------- //
@@ -154,6 +178,10 @@ pub(crate) fn write_fenced(picture: &Picture) -> Vec<String> {
 }
 
 fn millimetres(text: &str) -> Option<f64> {
-    let value = float(&text.strip_suffix("mm").unwrap_or(text).replace(',', "."))?;
-    (value.is_finite() && value > 0.0).then(|| value.min(WIDEST))
+    length(text).filter(|&value| value > 0.0).map(|value| value.min(WIDEST))
+}
+
+/// `60`, `6,5` or `60mm`.
+fn length(text: &str) -> Option<f64> {
+    float(&text.strip_suffix("mm").unwrap_or(text).replace(',', ".")).filter(|value| value.is_finite())
 }

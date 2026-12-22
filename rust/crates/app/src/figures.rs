@@ -10,7 +10,7 @@ use crate::i18n::Lang;
 use crate::look::{self, Look};
 
 /// The options a picture line keeps, in the order they are written.
-const ORDER: [&str; 7] = ["width", "dark", "detail", "mode", "rotate", "thick", "align"];
+const ORDER: [&str; 10] = ["width", "dark", "detail", "mode", "rotate", "thick", "x", "y", "sheet", "align"];
 
 /// A picture line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +40,23 @@ impl Figure {
         }
     }
 
+    /// Puts it at a place of its own on a sheet, counted from 1; none: back into the text.
+    pub fn put(&mut self, spot: Option<Spot>) {
+        let say = |v: Option<String>| v.unwrap_or_default();
+        self.set("x", &say(spot.map(|s| s.x.to_string())));
+        self.set("y", &say(spot.map(|s| s.y.to_string())));
+        self.set("sheet", &say(spot.map(|s| s.sheet.to_string())));
+        if spot.is_some() {
+            self.set("align", "");
+        }
+    }
+
+    /// Whether the line says a place of its own.
+    fn is_free(&self) -> bool {
+        let says = |key| millimetres(self.get(key)).is_some();
+        says("x") && says("y")
+    }
+
     /// A drawing, not a photo: it has no options of a photo.
     pub fn is_drawing(&self) -> bool {
         let lower = self.name.to_lowercase();
@@ -57,6 +74,15 @@ impl Figure {
         let options = if options.is_empty() { String::new() } else { format!("{{{}}}", options.join(" ")) };
         format!("![{caption}]({}){options}", self.name)
     }
+}
+
+/// A place of its own on a sheet: mm from its left edge and its top.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    /// Counted from 1.
+    pub sheet: usize,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// Whether a name is of a picture the program draws.
@@ -120,6 +146,8 @@ pub fn remove_lines(text: &str, a: usize, b: usize) -> String {
 
 // ---- the dialog ---------------------------------------------------------------------------------------------------
 
+/// Of the choice of places: anywhere on the sheet.
+const FREE: &str = "free";
 const ALIGNS: [(&str, &str); 3] = [("left", "alignLeft"), ("center", "alignCenter"), ("right", "alignRight")];
 pub(crate) const TURNS: [&str; 4] = ["0", "90", "180", "270"];
 pub(crate) const MODES: [(&str, &str); 7] = [
@@ -141,7 +169,12 @@ pub struct Dialog {
     figure: Figure,
     caption: String,
     width: String,
+    /// A side, or [`FREE`].
     align: String,
+    /// What the fields of a free place say: from the left, from the top, the sheet.
+    x: String,
+    y: String,
+    sheet: String,
     rotate: String,
     mode: String,
     detail: String,
@@ -155,6 +188,9 @@ pub enum Msg {
     Caption(String),
     Width(String),
     Align(Choice),
+    X(String),
+    Y(String),
+    Sheet(String),
     Rotate(Choice),
     Mode(Choice),
     Detail(Choice),
@@ -183,17 +219,40 @@ pub enum Outcome {
 
 /// `![...](...)`, with what the field says: a width in mm more than nothing, comma or point.
 fn width_of(typed: &str) -> Option<f64> {
-    typed.trim().replace(',', ".").parse::<f64>().ok().filter(|w| w.is_finite() && *w > 0.0)
+    length_of(typed).filter(|w| *w > 0.0)
+}
+
+/// A number of mm, with a comma or a point.
+fn millimetres(typed: &str) -> Option<f64> {
+    let typed = typed.trim();
+    let bare = typed.strip_suffix("mm").unwrap_or(typed).replace(',', ".");
+    bare.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// The same from an edge of the sheet inwards.
+fn length_of(typed: &str) -> Option<f64> {
+    millimetres(typed).filter(|v| *v >= 0.0)
+}
+
+fn sheet_of(typed: &str) -> Option<usize> {
+    typed.trim().parse().ok().filter(|n| *n > 0)
 }
 
 impl Dialog {
-    pub fn new(at: usize, figure: Figure) -> Self {
+    /// `spot` is where it stands on its sheet now: there it stays when it is taken out of the text.
+    pub fn new(at: usize, figure: Figure, spot: Option<Spot>) -> Self {
         let or = |value: &str, default: &str| if value.is_empty() { default.to_owned() } else { value.to_owned() };
+        let tenth = |v: f64| ((v * 10.0).round() / 10.0).to_string();
+        let now = |v: Option<String>, default: &str| v.unwrap_or_else(|| default.to_owned());
+        let free = figure.is_free();
         Self {
+            x: or(figure.get("x"), &now(spot.map(|s| tenth(s.x)), "20")),
+            y: or(figure.get("y"), &now(spot.map(|s| tenth(s.y)), "20")),
+            sheet: or(figure.get("sheet"), &now(spot.filter(|_| !free).map(|s| s.sheet.to_string()), "1")),
             at,
             caption: figure.caption.clone(),
             width: figure.get("width").to_owned(),
-            align: or(figure.get("align"), "center"),
+            align: if free { FREE.to_owned() } else { or(figure.get("align"), "center") },
             rotate: or(figure.get("rotate"), "0"),
             mode: or(figure.get("mode"), "auto"),
             detail: or(figure.get("detail"), "normal"),
@@ -208,6 +267,9 @@ impl Dialog {
             Msg::Caption(caption) => self.caption = caption,
             Msg::Width(width) => self.width = width,
             Msg::Align(choice) => self.align = choice.key,
+            Msg::X(x) => self.x = x,
+            Msg::Y(y) => self.y = y,
+            Msg::Sheet(sheet) => self.sheet = sheet,
             Msg::Rotate(choice) => self.rotate = choice.key,
             Msg::Mode(choice) => self.mode = choice.key,
             Msg::Detail(choice) => self.detail = choice.key,
@@ -235,7 +297,16 @@ impl Dialog {
             f.set("dark", &if self.dark == 0 { String::new() } else { self.dark.to_string() });
         }
         f.set("width", &width_of(&self.width).map(|w| format!("{w}")).unwrap_or_default());
-        f.set("align", &self.align);
+        if self.align == FREE {
+            // a field that says nothing leaves its place as it was
+            let x = length_of(&self.x).or_else(|| length_of(f.get("x"))).unwrap_or(0.0);
+            let y = length_of(&self.y).or_else(|| length_of(f.get("y"))).unwrap_or(0.0);
+            let sheet = sheet_of(&self.sheet).or_else(|| sheet_of(f.get("sheet"))).unwrap_or(1);
+            f.put(Some(Spot { sheet, x, y }));
+        } else {
+            f.put(None);
+            f.set("align", &self.align);
+        }
         f.set("rotate", if self.rotate == "0" { "" } else { &self.rotate });
         f.write()
     }
@@ -257,6 +328,8 @@ impl Dialog {
             .padding(6)
             .width(110)
             .style(look::number(look, wrong));
+        let mut aligns = choices(&ALIGNS);
+        aligns.push(Choice::new(FREE.to_owned(), lang.own("свободно на листе", "anywhere on the sheet").to_owned()));
         let turns = TURNS.iter().map(|t| Choice::new((*t).to_owned(), format!("{t}°"))).collect();
         let mut body = column![
             row![text(lang.t("pictureTitle")).size(19), text(self.figure.name.as_str()).size(12).color(soft).width(Fill),]
@@ -269,12 +342,32 @@ impl Dialog {
             .spacing(4),
             row![
                 column![label("pictureWidth"), width].spacing(4),
-                column![label("pictureAlign"), pick(choices(&ALIGNS), &self.align, Msg::Align)].spacing(4),
+                column![label("pictureAlign"), pick(aligns, &self.align, Msg::Align)].spacing(4),
                 column![label("photoRotate"), pick(turns, &self.rotate, Msg::Rotate)].spacing(4),
             ]
             .spacing(12),
         ]
         .spacing(14);
+        if self.align == FREE {
+            let own = |ru, en| text(lang.own(ru, en)).size(12).color(soft);
+            let field = |value: &str, wrong: bool, on: fn(String) -> Msg| {
+                text_input("", value).on_input(on).size(13).padding(6).width(110).style(look::number(look, wrong))
+            };
+            body = body.push(
+                row![
+                    column![own("От левого края, мм", "From the left, mm"), field(&self.x, length_of(&self.x).is_none(), Msg::X)]
+                        .spacing(4),
+                    column![own("От верха, мм", "From the top, mm"), field(&self.y, length_of(&self.y).is_none(), Msg::Y)]
+                        .spacing(4),
+                    column![own("Лист", "Sheet"), field(&self.sheet, sheet_of(&self.sheet).is_none(), Msg::Sheet)].spacing(4),
+                ]
+                .spacing(12),
+            );
+            body = body.push(own(
+                "Текст обходит рисунок. Его можно и просто перетащить на листе.",
+                "The text goes around the picture. It can also be dragged on the sheet.",
+            ));
+        }
         if !self.figure.is_drawing() {
             body = body.push(column![label("photoMode"), pick(choices(&MODES), &self.mode, Msg::Mode).width(Fill)].spacing(4));
             let read = lang.t(if self.reading { "readingText" } else { "pictureRead" });
@@ -415,7 +508,7 @@ mod tests {
     #[test]
     fn the_dialog_writes_what_its_fields_say() {
         let figure = picture_line("![старая](a.png){width=60 mode=waves dark=10 bogus=1}").expect("a picture");
-        let mut d = Dialog::new(4, figure);
+        let mut d = Dialog::new(4, figure, None);
         assert_eq!((d.align.as_str(), d.rotate.as_str(), d.mode.as_str(), d.dark), ("center", "0", "waves", 10));
         for msg in [
             Msg::Caption("Схема".into()),
@@ -429,11 +522,37 @@ mod tests {
         }
         let Outcome::Save(line) = d.update(Msg::Save) else { panic!("saved") };
         assert_eq!(line, "![Схема](a.png){width=72.5 rotate=90 align=right}");
-        let mut d = Dialog::new(0, picture_line("![](b.svg){mode=lines}").expect("a drawing"));
+        let mut d = Dialog::new(0, picture_line("![](b.svg){mode=lines}").expect("a drawing"), None);
         let _ = d.update(Msg::Width("0".into()));
         let Outcome::Save(line) = d.update(Msg::Save) else { panic!("saved") };
         assert_eq!(line, "![](b.svg){mode=lines}", "a drawing keeps what it had, a width of nothing is none");
         assert!(matches!(d.update(Msg::Alone), Outcome::Alone(name) if name == "b.svg"));
+    }
+
+    #[test]
+    fn the_dialog_takes_a_picture_out_of_the_text_and_back() {
+        let free = || Msg::Align(Choice::new(FREE.into(), String::new()));
+        let line = |d: &mut Dialog| match d.update(Msg::Save) {
+            Outcome::Save(line) => line,
+            _ => panic!("saved"),
+        };
+        let figure = picture_line("![a](a.png){width=60 align=right}").expect("a picture");
+        let mut d = Dialog::new(0, figure, Some(Spot { sheet: 2, x: 31.26, y: 40.0 }));
+        assert_eq!(line(&mut d), "![a](a.png){width=60 align=right}", "its place on the sheet is not said unasked");
+        let _ = d.update(free());
+        assert_eq!(line(&mut d), "![a](a.png){width=60 x=31.3 y=40 sheet=2}", "it stays where it was");
+        for msg in [Msg::X("12,5".into()), Msg::Y("oops".into()), Msg::Sheet("0".into())] {
+            let _ = d.update(msg);
+        }
+        assert_eq!(line(&mut d), "![a](a.png){width=60 x=12.5 y=0 sheet=1}");
+        // the line of a free picture says more than where it is drawn, and a wrong field leaves what it said
+        let figure = picture_line("![a](a.png){x=300 y=40mm sheet=7}").expect("a picture");
+        let mut d = Dialog::new(0, figure.clone(), Some(Spot { sheet: 1, x: 100.0, y: 40.0 }));
+        assert_eq!((d.align.as_str(), d.x.as_str(), d.sheet.as_str()), (FREE, "300", "7"));
+        let _ = d.update(Msg::X("-".into()));
+        assert_eq!(line(&mut d), "![a](a.png){x=300 y=40 sheet=7}");
+        let _ = d.update(Msg::Align(Choice::new("left".into(), String::new())));
+        assert_eq!(line(&mut d), "![a](a.png){align=left}");
     }
 
     #[test]

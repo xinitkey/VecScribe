@@ -370,6 +370,29 @@ fn a_removed_note_waits_in_the_trash_and_comes_back() {
 }
 
 #[test]
+fn a_note_that_may_only_be_read_is_removed_with_the_date_of_today() {
+    let folder = Folder::new();
+    let (store, _) = store(&folder);
+    let note = save(&store, None, "text").id;
+    let path = folder.notes().join(format!("{note}.json"));
+    let file = fs::File::options().append(true).open(&path).expect("a file");
+    file.set_modified(SystemTime::now() - Duration::from_secs(90 * 86_400)).expect("a time");
+    let mut rights = file.metadata().expect("a file").permissions();
+    rights.set_readonly(true);
+    fs::set_permissions(&path, rights).expect("set");
+    store.remove(&note).expect("removed");
+    let there = folder.notes().join("trash").join(format!("{note}.json"));
+    let age = fs::metadata(&there).expect("in the trash").modified().expect("a time").elapsed().unwrap_or_default();
+    assert!(age < Duration::from_secs(3600), "its month in the trash begins now, not {age:?} ago");
+    #[expect(clippy::permissions_set_readonly_false, reason = "a file of this test, about to be removed")]
+    {
+        let mut rights = fs::metadata(&there).expect("a file").permissions();
+        rights.set_readonly(false);
+        fs::set_permissions(&there, rights).expect("set");
+    }
+}
+
+#[test]
 fn the_trash_is_emptied_of_old_things_on_a_later_save() {
     let folder = Folder::new();
     let (store, clock) = store(&folder);

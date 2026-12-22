@@ -118,6 +118,15 @@ struct OpenFile {
     pictures: bool,
     /// What is done with a PDF.
     mode: PdfMode,
+    /// Where a photo or a drawing was moved to on its sheet, mm.
+    place: Option<(f64, f64)>,
+}
+
+impl OpenFile {
+    /// A file as it is opened: nothing is asked of it yet.
+    fn new(name: String, data: Arc<Vec<u8>>) -> Self {
+        Self { name, data, pages: String::new(), pictures: true, mode: PdfMode::Text, place: None }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -513,6 +522,8 @@ impl App {
     /// The window over the files of a folder of its own.
     pub fn with_home(home: PathBuf, start: Start) -> (Self, Task<Message>) {
         let answers = start.ordinary();
+        // before anything asks for the calibration
+        let spoiled = kept::spoiled_profile(&home);
         let Draft { text, format, note } = kept::draft(&home);
         let mut choices = kept::choices(&home);
         choices.lang = start.lang.unwrap_or(choices.lang);
@@ -646,7 +657,15 @@ impl App {
             Task::none()
         };
         let system = iced::system::theme().map(Message::SystemLook);
-        (app, Task::batch([first, picture, ports, calibrate, notes, releases, told, system]))
+        let spoiled = match spoiled {
+            Some(what) => {
+                let words = calibration_lost(app.lang, &what);
+                app.plotter_said = Some(words.clone());
+                app.tell_for(words, true, Duration::from_secs(30))
+            }
+            None => Task::none(),
+        };
+        (app, Task::batch([first, picture, ports, calibrate, notes, releases, told, system, spoiled]))
     }
 
     /// As the page's tab: progress while a job runs, «Готово» after a sheet until the window is looked at.
@@ -813,7 +832,9 @@ impl App {
             _ => Vec::new(),
         };
         self.sheet.lang = self.lang;
-        self.sheet.set_frames(frames);
+        // a photo or a drawing that is the whole note has no column of text to stand in
+        let column = self.laid.as_ref().filter(|_| self.file.is_none()).and_then(|laid| laid.columns.get(self.page).copied());
+        self.sheet.set_frames(frames, column);
     }
 
     /// The text as the editor has it and where its cursor is, if the sheet on screen was laid out from it: what is done
@@ -847,14 +868,16 @@ impl App {
         }
     }
 
-    /// A frame was given a size: a photo that is the whole note is made larger or smaller, the rest in the text.
+    /// A frame was given a size or a place: a photo that is the whole note is made larger or smaller, the rest in the text.
     fn stretch(&mut self, n: usize, size: frames::Size) -> Task<Message> {
         let Some(f) = self.sheet.frame(n).cloned() else { return Task::none() };
-        if f.kind == vecscribe_layout::ElementKind::Photo {
-            if self.file.is_none() {
-                return Task::none();
+        if f.lines.is_none() {
+            // the whole note: there is no text to say it in
+            let Some(file) = &mut self.file else { return Task::none() };
+            file.place = size.place.or(file.place);
+            if size.width != f.width {
+                self.opened.grow(size.width / f.width);
             }
-            self.opened.grow(size.width / f.width);
             return self.lay_out_now();
         }
         self.edit_frame(|text, at| frames::stretch_text(text, &f, &size).map(|t| (t, at)))
@@ -987,7 +1010,7 @@ impl App {
         let pos = line_offset(&new, at);
         let done = self.apply_edit(&old, marks::Edit { text: new, start: pos, end: pos });
         if let Some(figure) = figures::picture_line(&line) {
-            self.figure = Some(figures::Dialog::new(at, figure));
+            self.figure = Some(figures::Dialog::new(at, figure, None));
         }
         done
     }
@@ -1074,7 +1097,7 @@ impl App {
             Some(f) => {
                 let (name, data, pages) = (f.name.clone(), Arc::clone(&f.data), f.pages.clone());
                 let (photo, drawing) = (self.opened.photo(), self.opened.drawing());
-                Source::File { name, data, pages, pictures: f.pictures, mode: f.mode, photo, drawing }
+                Source::File { name, data, pages, pictures: f.pictures, mode: f.mode, photo, drawing, place: f.place }
             }
             None => Source::Text { text: self.text(), format: self.format },
         };
@@ -1528,7 +1551,10 @@ impl App {
             Message::OpenFigure(at) => {
                 let (written, _, _) = self.marked();
                 if let Some(figure) = written.split('\n').nth(at).and_then(figures::picture_line) {
-                    self.figure = Some(figures::Dialog::new(at, figure));
+                    let stands = |f: &&frames::Frame| f.lines.as_ref().is_some_and(|lines| lines.start == at);
+                    let frame = self.text_on_sheet().and(self.laid.as_ref()).and_then(|laid| laid.frames.iter().find(stands));
+                    let spot = frame.map(|f| figures::Spot { sheet: f.sheet + 1, x: f.x, y: f.y });
+                    self.figure = Some(figures::Dialog::new(at, figure, spot));
                 }
             }
             Message::Figure(msg) => {
@@ -1555,13 +1581,7 @@ impl App {
                             return self.tell(format!("{name}: {}", self.lang.own("нет файла", "no such file")), true);
                         };
                         let gone = self.change_line(at, None);
-                        self.file = Some(OpenFile {
-                            name,
-                            data: Arc::new(data),
-                            pages: String::new(),
-                            pictures: true,
-                            mode: PdfMode::Text,
-                        });
+                        self.file = Some(OpenFile::new(name, Arc::new(data)));
                         self.page = 0;
                         return Task::batch([gone, self.lay_out_now()]);
                     }
@@ -2551,7 +2571,7 @@ impl App {
             }
             Dropped::Drawn => {
                 let data = Arc::new(data);
-                self.file = Some(OpenFile { name, data, pages: String::new(), pictures: true, mode: PdfMode::Text });
+                self.file = Some(OpenFile::new(name, data));
                 self.page = 0;
                 self.lay_out_now()
             }
@@ -2730,6 +2750,29 @@ fn job_values(job: &JobStatus) -> [(&'static str, String); 6] {
     ]
 }
 
+/// What is said when the calibration could not be used at the start.
+fn calibration_lost(lang: Lang, what: &kept::Spoiled) -> String {
+    match what {
+        kept::Spoiled::Aside(name) => i18n::fill(
+            lang.own(
+                "Файл калибровки повреждён. Он отложен в папку программы как {name}. Пройдите калибровку заново, прежде чем писать.",
+                "The calibration file is damaged. It was put aside in the program's folder as {name}. Calibrate again before \
+                 you write.",
+            )
+            .to_owned(),
+            &[("name", name.clone())],
+        ),
+        kept::Spoiled::Unread(why) => i18n::fill(
+            lang.own(
+                "Калибровка не прочиталась: {why}. Не пишите на плоттере, закройте программу и откройте её снова.",
+                "The calibration could not be read: {why}. Do not write with the plotter: close the program and open it again.",
+            )
+            .to_owned(),
+            &[("why", why.clone())],
+        ),
+    }
+}
+
 /// A scale as the page writes it: 2.5:1 or 1:4.
 fn ratio(scale: f64) -> String {
     let n = |v: f64| {
@@ -2790,6 +2833,18 @@ mod tests {
         let _ = app.update(Message::Port(Choice::new("/dev/cu.Buds".to_owned(), String::new())));
         near.push(port("/dev/cu.usbmodem3", true));
         assert_eq!(list(&mut app, near).as_deref(), Some("/dev/cu.Buds"), "what the person chose stays");
+    }
+
+    #[test]
+    fn a_damaged_calibration_is_told_of_at_the_start() {
+        let home = home("spoiled");
+        std::fs::write(home.join("profile.json"), "{\"pen\": {").expect("written");
+        let (app, _) = App::with_home(home.clone(), Start::default());
+        let said = app.plotter_said.clone().unwrap_or_default();
+        assert!(said.contains("profile.damaged.json") && said.contains("заново"), "{said}");
+        assert_eq!(app.toast.as_ref().map(|t| &t.0), Some(&said));
+        assert!(app.plotter.update_profile(&serde_json::json!({"travel_x": 150.0})).is_ok(), "a new one can be made");
+        assert!(App::with_home(home, Start::default()).0.plotter_said.is_none(), "it is told of once");
     }
 
     #[test]
@@ -3053,6 +3108,7 @@ mod tests {
             mode: f.mode,
             photo: app.opened.photo(),
             drawing: app.opened.drawing(),
+            place: f.place,
         };
         let asked = Asked {
             home: app.home.clone(),
@@ -3229,7 +3285,7 @@ mod tests {
         assert!(app.toast.as_ref().is_some_and(|t| t.0 == "На фото не найдено текста" && t.1), "{:?}", app.toast);
         // what is read on a photo arrives after another file was opened: that file stays
         let data = Arc::new(b"x".to_vec());
-        app.file = Some(OpenFile { name: "b.pdf".to_owned(), data, pages: String::new(), pictures: true, mode: PdfMode::Text });
+        app.file = Some(OpenFile::new("b.pdf".to_owned(), data));
         let _ = app.update(Message::TextRead("a.jpg".to_owned(), Ok("Поздно".to_owned())));
         assert!(app.file.is_some() && app.text() == "Строка с фото");
         let _ = std::fs::remove_dir_all(&home);
@@ -3290,7 +3346,7 @@ mod tests {
         assert!(!counts.exists(), "only whole sheets are sheets");
         write(&mut app, "sheet 1");
         let data = Arc::new(Vec::new());
-        app.file = Some(OpenFile { name: "a.jpg".to_owned(), data, pages: String::new(), pictures: true, mode: PdfMode::Text });
+        app.file = Some(OpenFile::new("a.jpg".to_owned(), data));
         write(&mut app, "sheet 2");
         let told = Usage::new(&home).next(stats::today(), &system::Place::default());
         assert_eq!(told["sheets"], serde_json::json!({"photo": 1, "text": 1}));
@@ -3347,7 +3403,7 @@ mod tests {
         let table = app.sheet.frame(0).cloned().expect("the table has a frame");
         assert_eq!((table.kind, table.lines.clone()), (vecscribe_layout::ElementKind::Table, Some(2..5)));
         // made narrower by its grip: the text says how wide it is
-        let narrower = frames::Size { width: table.width - 20.0, height: table.height, columns: None };
+        let narrower = frames::Size { width: table.width - 20.0, ..frames::Size::of(&table) };
         let _ = app.update(Message::Chose(Chose::Stretched(0, narrower)));
         assert!(app.text().contains("<!-- table:"), "{}", app.text());
         assert!(app.text().starts_with("Кот и пёс."));
@@ -3365,6 +3421,56 @@ mod tests {
         let (x, y) = ((word.x + word.width / 2.0) as f32, (word.y - 2.0) as f32);
         let _ = app.update(Message::Chose(Chose::Word(x, y)));
         assert_eq!(shown(&app), "Кот и «пёс».\n");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    const DRAWING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+        <path d="M1 1H39V19H1Z" fill="none" stroke="black"/></svg>"#;
+
+    #[test]
+    fn a_picture_dragged_on_the_sheet_says_its_place_in_the_text() {
+        let home = home("free");
+        std::fs::create_dir_all(home.join("pictures")).expect("a folder");
+        std::fs::write(home.join("pictures/plan.svg"), DRAWING).expect("written");
+        let (mut app, _) = App::with_home(home.clone(), Start::default());
+        app.format = Format::Markdown;
+        typed(&mut app, "Опыт первый.\n\n![Схема](plan.svg){width=40 align=right}\n\nВывод из опыта.");
+        lay_again(&mut app);
+        let before = app.text();
+        let f = app.sheet.frame(0).cloned().expect("the picture has a frame");
+        assert!(!f.free);
+        let put = frames::Size { place: Some((70.0, 120.0)), ..frames::Size::of(&f) };
+        let _ = app.update(Message::Chose(Chose::Stretched(0, put)));
+        assert!(app.text().contains("![Схема](plan.svg){width=40 x=70 y=120 sheet=1}"), "{}", app.text());
+        lay_again(&mut app);
+        let f = app.sheet.frame(0).cloned().expect("it still has");
+        assert!(f.free && (f.x, f.y) == (70.0, 120.0), "{f:?}");
+        // its dialog knows the place, and gives the picture back to the text
+        let _ = app.update(Message::Chose(Chose::Open(0)));
+        assert!(app.figure.is_some());
+        let _ = app.update(Message::Figure(figures::Msg::Align(Choice::new("left".to_owned(), String::new()))));
+        let _ = app.update(Message::Figure(figures::Msg::Save));
+        assert!(app.text().contains("![Схема](plan.svg){width=40 align=left}"), "{}", app.text());
+        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.text(), before, "each of them is one step back");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_drawing_opened_alone_is_dragged_and_the_next_one_stands_in_the_middle() {
+        let home = home("free-alone");
+        let (mut app, _) = App::with_home(home.clone(), Start::default());
+        let turned = Choice::new("1".to_owned(), String::new());
+        let _ = app.update(Message::Opened(opened::Set::Scale(turned)));
+        opened(&mut app, "a.svg", DRAWING);
+        let f = app.sheet.frame(0).cloned().expect("a frame to hold it by");
+        assert_eq!((f.kind, f.free, f.lines.clone()), (vecscribe_layout::ElementKind::Drawing, false, None));
+        let put = frames::Size { place: Some((12.0, 34.0)), ..frames::Size::of(&f) };
+        let _ = app.update(Message::Chose(Chose::Stretched(0, put)));
+        assert_eq!(app.file.as_ref().and_then(|f| f.place), Some((12.0, 34.0)));
+        opened(&mut app, "b.svg", DRAWING);
+        assert_eq!(app.file.as_ref().and_then(|f| f.place), None);
         let _ = std::fs::remove_dir_all(&home);
     }
 

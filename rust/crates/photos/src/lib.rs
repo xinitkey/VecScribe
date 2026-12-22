@@ -8,6 +8,7 @@
 mod even;
 mod formats;
 mod grid;
+mod kept;
 mod lines;
 mod open;
 mod photo;
@@ -20,7 +21,7 @@ mod tones;
 pub use even::{even_drawing, sharp_contours};
 pub use lines::lines;
 pub use open::{PhotoError, open_photo};
-pub use photo::{DrawnPhoto, Fit, Mode, PhotoOptions, Setting, chosen_mode, draw_photo};
+pub use photo::{DrawnPhoto, Fit, Mode, PhotoOptions, Setting, chosen_mode, draw_opened_photo, draw_photo};
 pub use portrait::{contours, is_line_art, pen_drawing};
 pub use read::{ReadError, read_photo, tesseract_lines};
 pub use shade::shade;

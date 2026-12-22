@@ -8,7 +8,11 @@ use std::ops::Range;
 use vecscribe_layout::{Element, ElementKind as Kind};
 use vecscribe_text::model::Align;
 
-use crate::figures::picture_line;
+use crate::figures::{Spot, picture_line};
+use crate::i18n::Lang;
+
+/// The part of the sheet the pen gets to: left, top, right, bottom, mm.
+pub type Reach = [f64; 4];
 
 /// The narrowest a column is made by moving its border, mm.
 const LEAST_COLUMN: f64 = 8.0;
@@ -32,7 +36,9 @@ pub struct Frame {
     pub columns: Vec<f64>,
     /// Of a formula.
     pub scale: f64,
-    /// The lines of the text it comes from; none for a photo that is the whole note.
+    /// Whether it stands at a place of its own, not where the text or the middle of the sheet puts it.
+    pub free: bool,
+    /// The lines of the text it comes from; none for a photo or a drawing that is the whole note.
     pub lines: Option<Range<usize>>,
 }
 
@@ -52,13 +58,14 @@ impl Frame {
             tallest: e.tallest,
             columns: e.columns.clone(),
             scale: e.scale,
+            free: e.free,
             lines: places.and_then(|places| places.get(e.block).cloned()),
         }
     }
 
     /// Whether its shape stays as it is stretched.
     pub fn keeps_shape(&self) -> bool {
-        matches!(self.kind, Kind::Picture | Kind::Qr | Kind::Photo | Kind::Formula)
+        matches!(self.kind, Kind::Picture | Kind::Qr | Kind::Photo | Kind::Drawing | Kind::Formula)
     }
 
     /// Whether only its width is chosen.
@@ -66,14 +73,22 @@ impl Frame {
         self.kind == Kind::Table
     }
 
-    /// Whether it can be moved to a side.
+    /// Whether it can be moved, to a side at least.
     pub fn moves(&self) -> bool {
-        matches!(self.kind, Kind::Picture | Kind::Qr | Kind::Graph | Kind::Table)
+        self.moves_freely() || matches!(self.kind, Kind::Qr | Kind::Graph | Kind::Table)
     }
 
-    /// What it is called on the page.
-    pub fn name_key(&self) -> String {
-        format!("stretch.{}", self.kind.as_str())
+    /// Whether it can be put anywhere on the sheet.
+    pub fn moves_freely(&self) -> bool {
+        matches!(self.kind, Kind::Picture | Kind::Photo | Kind::Drawing)
+    }
+
+    /// What it is called.
+    pub fn name(&self, lang: Lang) -> String {
+        match self.kind {
+            Kind::Drawing => lang.own("Чертёж", "Drawing").to_owned(),
+            kind => lang.t(&format!("stretch.{}", kind.as_str())),
+        }
     }
 
     /// Its grips: the edges they move, then the borders of its columns.
@@ -82,6 +97,7 @@ impl Frame {
             (Kind::Table, Align::Left) => &[Grip::E],
             (Kind::Table, Align::Center) => &[Grip::W, Grip::E],
             (Kind::Table, Align::Right) => &[Grip::W],
+            (Kind::Drawing, _) => &[], // its scale is chosen from a list
             (Kind::Graph, _) => &[Grip::W, Grip::E, Grip::S, Grip::Sw, Grip::Se],
             _ => &[Grip::Sw, Grip::Se],
         };
@@ -120,19 +136,79 @@ impl Grip {
     }
 }
 
-/// The size a frame is stretched to, mm.
+/// The size a frame is stretched to, mm, and the place it is put to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Size {
     pub width: f64,
     pub height: f64,
     /// Of a table whose border of two columns was moved.
     pub columns: Option<Vec<f64>>,
+    /// Its left edge and its top, when it stands at a place of its own.
+    pub place: Option<(f64, f64)>,
 }
 
 impl Size {
     pub fn of(frame: &Frame) -> Self {
-        Self { width: frame.width, height: frame.height, columns: None }
+        let place = frame.free.then_some((frame.x, frame.y));
+        Self { width: frame.width, height: frame.height, columns: None, place }
     }
+
+    /// Kept on the part of the sheet the pen gets to, as the layout keeps it.
+    pub fn within(mut self, e: &Frame, [left, top, right, bottom]: Reach) -> Self {
+        // the caption of a picture stays on the sheet, too
+        let caption = if e.free && e.kind == Kind::Picture { (bottom - top - e.tallest).max(0.0) } else { 0.0 };
+        if let Some((x, y)) = &mut self.place {
+            *x = x.min(right - self.width).max(left);
+            *y = y.min(bottom - caption - self.height).max(top);
+        }
+        self
+    }
+}
+
+/// What a frame clings to as it is moved: the edges and the middles of the sheet and of its column of text, mm.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Guides {
+    pub edges_across: Vec<f64>,
+    pub middles_across: Vec<f64>,
+    pub edges_down: Vec<f64>,
+    pub middles_down: Vec<f64>,
+}
+
+impl Guides {
+    pub fn new([left, top, right, bottom]: Reach, column: Option<[f64; 2]>) -> Self {
+        let mut guides = Self {
+            edges_across: vec![left, right],
+            middles_across: vec![(left + right) / 2.0],
+            edges_down: vec![top, bottom],
+            middles_down: vec![(top + bottom) / 2.0],
+        };
+        if let Some([from, to]) = column {
+            guides.edges_across.extend([from, to]);
+            guides.middles_across.push((from + to) / 2.0);
+        }
+        guides
+    }
+}
+
+/// The start of a length moved near a guide, and that guide; else it stands on whole millimetres.
+fn cling(at: f64, length: f64, edges: &[f64], middles: &[f64], near: f64) -> (f64, Option<f64>) {
+    let starts = edges.iter().flat_map(|&g| [(g, g), (g - length, g)]);
+    let all = starts.chain(middles.iter().map(|&g| (g - length / 2.0, g)));
+    let nearest = all.min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()));
+    match nearest.filter(|(start, _)| (start - at).abs() <= near) {
+        Some((start, guide)) => (start, Some(guide)),
+        None => (round(at), None),
+    }
+}
+
+/// Where a frame is put that was moved by so many millimetres, and the guides it clings to: one across, one down.
+pub fn moved_place(e: &Frame, (dx, dy): (f64, f64), reach: Reach, guides: &Guides, near: f64) -> (Size, [Option<f64>; 2]) {
+    let (x, across) = cling(e.x + dx, e.width, &guides.edges_across, &guides.middles_across, near);
+    let (y, down) = cling(e.y + dy, e.height, &guides.edges_down, &guides.middles_down, near);
+    let size = Size { place: Some((x, y)), ..Size::of(e) }.within(e, reach);
+    let stays = |guide: Option<f64>, wanted: f64, got: Option<f64>| guide.filter(|_| got == Some(wanted));
+    let place = size.place;
+    (size, [stays(across, x, place.map(|p| p.0)), stays(down, y, place.map(|p| p.1))])
 }
 
 /// `Math.round` of the page: halves up.
@@ -159,11 +235,11 @@ pub fn stretched_size(e: &Frame, grip: Grip, dx: f64, dy: f64) -> Size {
         let mut columns = e.columns.clone();
         columns[n - 1] = tenth(a + by);
         columns[n] = tenth(a + b - tenth(a + by));
-        return Size { width: e.width, height: e.height, columns: Some(columns) };
+        return Size { columns: Some(columns), ..Size::of(e) };
     }
     let (side, down) = grip.moves();
     let shape = e.height / e.width;
-    let twice = if e.align == Align::Center { 2.0 } else { 1.0 }; // it grows to both sides
+    let twice = if e.align == Align::Center && !e.free { 2.0 } else { 1.0 }; // it grows to both sides
     let mut width = e.width + side * twice * dx;
     let grows = if e.kind == Kind::Photo { twice } else { 1.0 }; // a photo in the middle grows up and down too
     let height = if down { e.height + grows * dy } else { e.height };
@@ -176,15 +252,20 @@ pub fn stretched_size(e: &Frame, grip: Grip, dx: f64, dy: f64) -> Size {
         } else {
             within(width, e.least, e.most.min(e.tallest / shape))
         };
-        return Size { width, height: tenth(width * shape), columns: None };
+        // the edge that is not held stays where it is
+        let place = e.free.then_some((if side < 0.0 { e.x + e.width - width } else { e.x }, e.y));
+        return Size { width, height: tenth(width * shape), columns: None, place };
     }
     let width = if side == 0.0 { e.width } else { within(width, e.least, e.most) };
     let height = if e.only_wide() || !down { e.height } else { within(height, e.least, e.tallest) };
-    Size { width, height, columns: None }
+    Size { width, height, columns: None, place: None }
 }
 
 /// `stretchedPlace`: where its frame is then: the top stays, and the edge it stands at.
 pub fn stretched_place(e: &Frame, size: &Size) -> (f64, f64) {
+    if let Some(place) = size.place {
+        return place;
+    }
     let rest = size.width - e.width;
     let x = e.x
         - match e.align {
@@ -350,7 +431,16 @@ pub fn stretch_text(text: &str, e: &Frame, size: &Size) -> Option<String> {
     match e.kind {
         Kind::Picture => {
             let mut picture = picture_line(&lines[a])?;
-            picture.set("width", &number(size.width));
+            let said: Option<f64> = picture.get("width").parse().ok();
+            if size.width != e.width {
+                picture.set("width", &number(size.width));
+            } else if size.place.is_some() && said.is_none_or(|said| (said - e.width).abs() > 0.05) {
+                // out of the text there is more room: it stays as large as it is
+                picture.set("width", &number(tenth(e.width)));
+            }
+            if let Some((x, y)) = size.place {
+                picture.put(Some(Spot { sheet: e.sheet + 1, x: tenth(x), y: tenth(y) }));
+            }
             lines[a] = picture.write();
         }
         Kind::Table => {
@@ -563,7 +653,7 @@ mod tests {
     }
 
     fn stretched(text: &str, e: &Frame, width: f64, height: Option<f64>) -> Option<String> {
-        stretch_text(text, e, &Size { width, height: height.unwrap_or(e.height), columns: None })
+        stretch_text(text, e, &Size { width, height: height.unwrap_or(e.height), ..Size::of(e) })
     }
 
     fn element(kind: Kind, align: Align, width: f64, height: f64) -> Frame {
@@ -580,6 +670,7 @@ mod tests {
             tallest: 180.0,
             columns: Vec::new(),
             scale: 1.0,
+            free: false,
             lines: None,
         }
     }
@@ -719,7 +810,7 @@ mod tests {
             let text = format!("![](a.png){{width=50 align={align}}}");
             let e = one(&text);
             let after = one(&stretched(&text, &e, 70.0, None).expect("stretched"));
-            let (x, y) = stretched_place(&e, &Size { width: 70.0, height: after.height, columns: None });
+            let (x, y) = stretched_place(&e, &Size { width: 70.0, height: after.height, ..Size::of(&e) });
             assert!((x - after.x).abs() <= 0.1 && (y - after.y).abs() <= 0.1, "{align}: {x},{y} for {},{}", after.x, after.y);
         }
     }
@@ -757,6 +848,61 @@ mod tests {
         assert_eq!(sides, [Align::Left, Align::Center, Align::Center, Align::Center, Align::Right]);
         let wide = Frame { most: 140.0, x: 15.0, ..element(Kind::Qr, Align::Center, 140.0, 40.0) };
         assert_eq!(moved_side(&wide, 50.0), Align::Center, "nowhere to go");
+    }
+
+    const REACH: Reach = [0.0, 0.0, 165.0, 205.0];
+
+    #[test]
+    fn a_picture_is_put_anywhere_and_stays_there() {
+        let text = "Слова перед ним.\n\n![подпись](a.png){width=50 mode=waves align=right}\n\nСлова после.";
+        let e = one(text);
+        assert!(!e.free && e.moves_freely());
+        let (size, _) = moved_place(&e, (31.0 - e.x, 97.3 - e.y), REACH, &Guides::default(), 2.0);
+        assert_eq!(size.place, Some((31.0, 97.0)));
+        let put = stretch_text(text, &e, &size).expect("put");
+        assert!(put.contains("![подпись](a.png){width=50 mode=waves x=31 y=97 sheet=1}"), "{put}");
+        let there = one(&put);
+        assert!(there.free && (there.x, there.y, there.sheet) == (31.0, 97.0, 0), "{there:?}");
+        assert!((there.width - e.width).abs() < 1e-9 && there.lines == e.lines);
+        // again from there, and to the left its right edge stays
+        let size = stretched_size(&there, Grip::Sw, -10.0, 0.0);
+        assert_eq!((size.width, size.place), (60.0, Some((21.0, 97.0))));
+        let wider = one(&stretch_text(&put, &there, &size).expect("stretched"));
+        assert_eq!((wider.x, wider.y, wider.width), (21.0, 97.0, 60.0));
+        assert_eq!(stretched_size(&there, Grip::Se, 10.0, 0.0).place, Some((31.0, 97.0)));
+        // one that did not say how wide it is stays as wide, though there is more room now
+        let text = "![](a.png)";
+        let e = one(text);
+        let put = stretch_text(text, &e, &Size { place: Some((3.0, 4.0)), ..Size::of(&e) }).expect("put");
+        assert!((one(&put).width - e.width).abs() < 0.06, "{put}");
+    }
+
+    #[test]
+    fn what_is_drawn_while_it_is_moved_is_what_the_layout_makes_of_it() {
+        for text in ["![](a.png){width=50}", "![подпись под ним](a.png){width=50 x=20 y=20}"] {
+            let e = one(text);
+            for (dx, dy) in [(-500.0, -500.0), (500.0, 500.0), (500.0, -500.0), (12.4, 60.2)] {
+                let (size, _) = moved_place(&e, (dx, dy), REACH, &Guides::default(), 2.0);
+                let after = one(&stretch_text(text, &e, &size).expect("put"));
+                let (x, y) = size.place.expect("a place");
+                assert!((x - after.x).abs() < 0.11 && (y - after.y).abs() < 0.11, "{text} by {dx}, {dy}: {x}, {y}, {after:?}");
+            }
+            let wide = one(&stretch_text(text, &e, &Size { place: Some((100.0, 20.0)), ..Size::of(&e) }).expect("put"));
+            let size = stretched_size(&wide, Grip::Se, 40.0, 0.0).within(&wide, REACH);
+            assert_eq!((size.width, size.place), (90.0, Some((75.0, 20.0))), "pushed back from the edge");
+        }
+    }
+
+    #[test]
+    fn a_frame_clings_to_the_edges_and_the_middles() {
+        let e = Frame { x: 50.0, y: 50.0, ..element(Kind::Picture, Align::Left, 40.0, 30.0) };
+        let guides = Guides::new(REACH, Some([25.0, 160.0]));
+        let to = |x: f64, y: f64| moved_place(&e, (x - 50.0, y - 50.0), REACH, &guides, 2.0);
+        assert_eq!((to(26.5, 71.2).0.place, to(26.5, 71.2).1), (Some((25.0, 71.0)), [Some(25.0), None]));
+        assert_eq!((to(118.7, 71.2).0.place, to(118.7, 71.2).1[0]), (Some((120.0, 71.0)), Some(160.0)), "its right edge");
+        assert_eq!((to(64.0, 86.0).0.place, to(64.0, 86.0).1), (Some((62.5, 87.5)), [Some(82.5), Some(102.5)]));
+        assert_eq!(to(-9.0, 400.0).0.place, Some((0.0, 175.0)));
+        assert_eq!(to(100.4, 60.6), (Size { place: Some((100.0, 61.0)), ..Size::of(&e) }, [None, None]));
     }
 
     #[test]

@@ -39,7 +39,7 @@ fn parse_error(text: &str) -> Fail {
     Fail::Other("ParseError", text.to_owned())
 }
 
-/// The text of a file: UTF-8 (with or without its mark), UTF-16 with its mark, or Latin-1 when it says so.
+/// The text of a file: UTF-8 (with or without its mark), UTF-16 with its mark, or the page of one byte it names.
 fn decoded(data: &[u8]) -> Result<String, Fail> {
     if let Some(rest) = data.strip_prefix(b"\xef\xbb\xbf") {
         return String::from_utf8(rest.to_vec()).map_err(|_| parse_error("not well-formed (invalid token): line 1, column 0"));
@@ -73,8 +73,8 @@ fn decoded(data: &[u8]) -> Result<String, Fail> {
             let what = if error.error_len().is_none() { "partial character" } else { "not well-formed (invalid token)" };
             parse_error(&format!("{what}: line {line}, column {column}"))
         }),
-        Some("iso-8859-1" | "latin-1" | "latin1") => Ok(data.iter().map(|&b| char::from(b)).collect()),
-        Some(other) => Err(Fail::NotPorted(format!("SVG files in {other} are not read by this version yet"))),
+        Some(other) => vecscribe_text::files::decode_page(data, other)
+            .ok_or_else(|| Fail::NotPorted(format!("SVG files in {other} are not read by this version yet"))),
     }
 }
 

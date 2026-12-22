@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use vecscribe_drawings::is_drawing;
 use vecscribe_notes::is_photo;
@@ -55,9 +54,8 @@ impl PictureStore {
                     return Ok(candidate);
                 }
                 Some(kept) if kept == data => {
-                    let touched = fs::File::options().append(true).open(self.folder.join(&candidate));
-                    // as `os.utime`: kept as long as a new one
-                    touched.and_then(|file| file.set_modified(SystemTime::now())).map_err(failed)?;
+                    // kept as long as a new one
+                    vecscribe_store::touch(&self.folder.join(&candidate)).map_err(failed)?;
                     return Ok(candidate);
                 }
                 Some(_) => {}

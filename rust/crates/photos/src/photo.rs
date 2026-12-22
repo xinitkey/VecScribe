@@ -4,6 +4,7 @@ use vecscribe_imaging::{Grey, Turn};
 
 use vecscribe_geometry::python::{python_float, python_int};
 
+use crate::kept::{Asked, KEPT};
 use crate::open::{PhotoError, open_photo};
 use crate::{
     Detail, Stroke, contours, even_drawing, hatch, is_line_art, lines, pen_drawing, py_max, py_min, shade, sharp_contours, waves,
@@ -194,7 +195,20 @@ pub struct DrawnPhoto {
 /// # Errors
 /// What `open_photo` refuses, and a photo with nothing dark enough to draw.
 pub fn draw_photo(data: &[u8], options: &PhotoOptions, width: f64, height: f64) -> Result<DrawnPhoto, PhotoError> {
-    let mut image = open_photo(data)?;
+    draw_opened_photo(data, open_photo(data)?, options, width, height)
+}
+
+/// [`draw_photo`] with the picture [`open_photo`] has made of the same bytes, for who has opened it already.
+///
+/// # Errors
+/// A photo with nothing dark enough to draw.
+pub fn draw_opened_photo(
+    data: &[u8],
+    mut image: Grey,
+    options: &PhotoOptions,
+    width: f64,
+    height: f64,
+) -> Result<DrawnPhoto, PhotoError> {
     image = match options.rotate {
         90 => image.turned(Turn::Right),
         180 => image.turned(Turn::Over),
@@ -210,16 +224,21 @@ pub fn draw_photo(data: &[u8], options: &PhotoOptions, width: f64, height: f64) 
         Fit::Fill => image = cropped(&image, w / h),
         Fit::Stretch => {}
     }
+    KEPT.or_draw(Asked::new(data, *options, (w, h)), || drawn_photo(&image, options, w, h))
+}
+
+/// The photo as large as it stands on paper.
+fn drawn_photo(image: &Grey, options: &PhotoOptions, w: f64, h: f64) -> Result<DrawnPhoto, PhotoError> {
     let (detail, dark) = (options.detail, options.dark);
-    let drawn = match chosen_mode(&image, options) {
-        Mode::Lines => lines(&image, detail, dark, w, h),
-        Mode::Waves => waves(&image, detail, dark, w, h),
-        Mode::Hatch => hatch(&image, detail, dark, w, h),
-        Mode::Shade => shade(&image, detail, dark, w, h),
-        Mode::Contours if detail == Detail::Finest => sharp_contours(&image, dark, w, h),
-        Mode::Pen | Mode::Auto if detail == Detail::Finest => even_drawing(&image, dark, w, h),
-        Mode::Contours => contours(&image, detail, dark, w, h),
-        Mode::Pen | Mode::Auto => pen_drawing(&image, detail, dark, w, h),
+    let drawn = match chosen_mode(image, options) {
+        Mode::Lines => lines(image, detail, dark, w, h),
+        Mode::Waves => waves(image, detail, dark, w, h),
+        Mode::Hatch => hatch(image, detail, dark, w, h),
+        Mode::Shade => shade(image, detail, dark, w, h),
+        Mode::Contours if detail == Detail::Finest => sharp_contours(image, dark, w, h),
+        Mode::Pen | Mode::Auto if detail == Detail::Finest => even_drawing(image, dark, w, h),
+        Mode::Contours => contours(image, detail, dark, w, h),
+        Mode::Pen | Mode::Auto => pen_drawing(image, detail, dark, w, h),
     };
     let strokes: Vec<Stroke> = drawn
         .into_iter()

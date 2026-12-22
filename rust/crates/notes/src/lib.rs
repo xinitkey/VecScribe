@@ -18,7 +18,7 @@ use vecscribe_layout::{
 use vecscribe_machine::geometry::{Orientation, OutOfBoundsError};
 use vecscribe_machine::profile::MachineProfile;
 use vecscribe_parts::qr::{Level, QrError, QrText, draw_qr};
-use vecscribe_photos::{Mode, PhotoError, PhotoOptions, Setting, chosen_mode, draw_photo, open_photo};
+use vecscribe_photos::{Mode, PhotoError, PhotoOptions, Setting, chosen_mode, draw_opened_photo, draw_photo, open_photo};
 use vecscribe_pictures::DrawError;
 use vecscribe_pictures::graph::{LEAST_GRAPH, draw_graph};
 use vecscribe_text::error::{DocumentError, ErrorValue};
@@ -458,7 +458,7 @@ fn draw_picture_photo(picture: &Picture, width: f64, height: f64) -> Result<Pict
             if natural > LEAST_PHOTO { natural } else { LEAST_PHOTO }
         }
     };
-    let drawn = draw_photo(&picture.data, &photo, if wanted < width { wanted } else { width }, height)?;
+    let drawn = draw_opened_photo(&picture.data, image, &photo, if wanted < width { wanted } else { width }, height)?;
     let strokes = drawn.strokes.into_iter().map(|s| s.into_iter().map(|(x, y)| Point::new(x, y)).collect()).collect();
     Ok(PictureStrokes { strokes, width: drawn.width, height: drawn.height, missing: Vec::new(), least: LEAST_ASKED })
 }
@@ -492,6 +492,7 @@ pub fn note_from_photo(data: &[u8], photo: &PhotoOptions, options: &NoteOptions)
         tallest: h * grown,
         columns: Vec::new(),
         scale: 1.0,
+        free: false,
     });
     if photo.mode == Mode::Auto {
         note.mode = Some(chosen_mode(&open_photo(data)?, photo));

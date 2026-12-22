@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use vecscribe_drawings::{DrawingOptions, Keep, Lettering, file_as_text, is_drawing};
 use vecscribe_fonts::{FontLibrary, TECHNICAL_FONT};
 use vecscribe_geometry::in_parallel;
-use vecscribe_layout::{ElementKind, HandStyle, HandStyleData, SheetSpec, SheetSpecData};
+use vecscribe_layout::{Element, ElementKind, HandStyle, HandStyleData, SheetSpec, SheetSpecData};
 use vecscribe_machine::geometry::Order;
 use vecscribe_machine::plotting::{Program, make_program};
 use vecscribe_machine::profile::{MachineProfile, ProfileStore};
@@ -17,7 +17,7 @@ use vecscribe_notes::{
 use vecscribe_photos::{Mode, PhotoOptions};
 use vecscribe_text::Format;
 use vecscribe_text::error::{DocumentError, ErrorValue};
-use vecscribe_text::model::Picture;
+use vecscribe_text::model::{Align, Picture};
 
 use crate::frames::{Frame, Word};
 use crate::pictures::PictureStore;
@@ -70,6 +70,8 @@ pub enum Source {
         photo: PhotoOptions,
         /// How a drawing is drawn.
         drawing: DrawingOptions,
+        /// Where a photo or a drawing was moved to: its left edge and its top, mm; else it is in the middle.
+        place: Option<(f64, f64)>,
     },
 }
 
@@ -116,6 +118,8 @@ pub struct Laid {
     pub words: Vec<Word>,
     /// The lines of the text every block comes from.
     pub places: Vec<std::ops::Range<usize>>,
+    /// The left and the right edge of the text on every sheet, mm.
+    pub columns: Vec<[f64; 2]>,
     /// The text laid out, if it was the editor's: the frames stand in it.
     pub text: Option<String>,
 }
@@ -222,7 +226,7 @@ pub fn lay(asked: &Asked) -> Result<Laid, Refusal> {
         let technical = library.chain(Some(TECHNICAL_FONT)).map_err(|e| plain(e.to_string()))?;
         NoteOptions::build(&asked.sheet, &overrides, &asked.style, fonts, &profile, technical).map_err(|e| refusal(&e))
     };
-    let note = match &asked.source {
+    let mut note = match &asked.source {
         Source::Text { text, format } => {
             let options = options(asked.font.as_deref())?;
             note_from_text(text, *format, &options, &|name| picture(&asked.home, name))
@@ -247,9 +251,58 @@ pub fn lay(asked: &Asked) -> Result<Laid, Refusal> {
     })?;
     let text = match &asked.source {
         Source::Text { text, .. } => Some(text.clone()),
-        Source::File { .. } => None,
+        Source::File { name, mode, place, .. } => {
+            if is_drawn(name, *mode) {
+                frame_drawing(&mut note);
+            }
+            if let Some(place) = place {
+                put_whole(&mut note, *place);
+            }
+            None
+        }
     };
     Ok(laid(note, text))
+}
+
+/// A drawing that is the whole note gets a frame around its strokes, to be moved by.
+fn frame_drawing(note: &mut Note) {
+    let points = || note.sheets.iter().flatten().flatten();
+    let least = |of: fn(&vecscribe_geometry::Point) -> f64| points().map(of).reduce(f64::min);
+    let most = |of: fn(&vecscribe_geometry::Point) -> f64| points().map(of).reduce(f64::max);
+    let (Some(x), Some(y), Some(right), Some(bottom)) = (least(|p| p.x), least(|p| p.y), most(|p| p.x), most(|p| p.y)) else {
+        return;
+    };
+    let (width, height) = (right - x, bottom - y);
+    note.elements.push(Element {
+        kind: ElementKind::Drawing,
+        sheet: 0,
+        block: 0,
+        x,
+        y,
+        width,
+        height,
+        align: Align::Center,
+        least: width,
+        most: width,
+        tallest: height,
+        columns: Vec::new(),
+        scale: 1.0,
+        free: false,
+    });
+}
+
+/// Moves the photo or the drawing that is the whole note, as far as the pen gets.
+fn put_whole(note: &mut Note, (x, y): (f64, f64)) {
+    let [left, top, right, bottom] = note.reach();
+    let whole = |e: &&mut Element| matches!(e.kind, ElementKind::Photo | ElementKind::Drawing);
+    let Some(e) = note.elements.iter_mut().find(whole) else { return };
+    let (x, y) = (x.min(right - e.width).max(left), y.min(bottom - e.height).max(top));
+    let (dx, dy) = (x - e.x, y - e.y);
+    (e.x, e.y, e.free) = (x, y, true);
+    for p in note.sheets.iter_mut().flatten().flatten() {
+        // what stood at the very edge stays on it
+        (p.x, p.y) = ((p.x + dx).clamp(left, right), (p.y + dy).clamp(top, bottom));
+    }
 }
 
 /// The strip a font sample is written on, mm: as wide as a line of a notebook, two lines high.
@@ -496,9 +549,11 @@ pub enum Dropped {
 
 fn laid(mut note: Note, text: Option<String>) -> Laid {
     let sheets = Arc::new(std::mem::take(&mut note.sheets));
+    let count = sheets.len();
     let places = text.as_ref().map(|_| note.places.as_slice());
-    // a document opened on its own has blocks too, but no text to change: only a photo is stretched there
-    let frames = note.elements.iter().map(|e| Frame::of(e, places)).filter(|f| f.lines.is_some() || f.kind == ElementKind::Photo);
+    // a document opened on its own has blocks too, but no text to change: only what is the whole note is moved there
+    let whole = |f: &Frame| matches!(f.kind, ElementKind::Photo | ElementKind::Drawing);
+    let frames = note.elements.iter().map(|e| Frame::of(e, places)).filter(|f| f.lines.is_some() || whole(f));
     let words =
         note.words.iter().map(|w| Word { sheet: w.sheet, block: w.block, x: w.x, y: w.y, width: w.width, text: w.text.clone() });
     let s = &note.spec;
@@ -521,6 +576,12 @@ fn laid(mut note: Note, text: Option<String>) -> Laid {
         frames: frames.collect(),
         words: words.collect(),
         places: note.places.clone(),
+        columns: (0..count)
+            .map(|sheet| {
+                let (from, to) = s.margins(sheet);
+                [from, s.width - to]
+            })
+            .collect(),
         text,
     }
 }
@@ -645,6 +706,7 @@ mod tests {
             mode: PdfMode::Text,
             photo: PhotoOptions::default(),
             drawing: DrawingOptions::default(),
+            place: None,
         };
         let laid = lay(&a).expect("drawn");
         assert_eq!(laid.sheets.len(), 1);
@@ -660,6 +722,51 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_or_a_drawing_that_is_the_whole_note_stands_where_it_was_put() {
+        let drawing = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+            <path d="M1 1H39V19H1Z" fill="none" stroke="black"/></svg>"#;
+        let mut photo = Vec::new();
+        {
+            let mut png = png::Encoder::new(&mut photo, 60, 40);
+            png.set_color(png::ColorType::Grayscale);
+            let pixels: Vec<u8> = (0..2400).map(|i| if (i % 60) / 10 % 2 == 0 { 0 } else { 255 }).collect();
+            png.write_header().expect("a header").write_image_data(&pixels).expect("pixels");
+        }
+        let small = [("size".to_owned(), vecscribe_photos::Setting::Number(40.0))];
+        let scaled = Map::from_iter([("scale".to_owned(), Value::from("1"))]);
+        for (name, data) in [("a.svg", drawing.to_vec()), ("a.png", photo)] {
+            let at = |place: Option<(f64, f64)>| {
+                let mut a = asked("");
+                a.source = Source::File {
+                    name: name.to_owned(),
+                    data: Arc::new(data.clone()),
+                    pages: String::new(),
+                    pictures: true,
+                    mode: PdfMode::Text,
+                    photo: PhotoOptions::build(&small).expect("a size"),
+                    drawing: DrawingOptions::build(&scaled).expect("a scale"),
+                    place,
+                };
+                lay(&a).expect("laid out")
+            };
+            let middle = at(None);
+            let [f] = &middle.frames[..] else { panic!("{name}: one frame") };
+            assert!(!f.free && f.moves_freely() && f.lines.is_none());
+            let moved = at(Some((21.0, 33.0)));
+            let g = &moved.frames[0];
+            assert!(g.free && (g.x, g.y) == (21.0, 33.0) && (g.width, g.height) == (f.width, f.height), "{name}: {g:?}");
+            for (a, b) in middle.sheets[0].iter().flatten().zip(moved.sheets[0].iter().flatten()) {
+                assert!((b.x - a.x - 21.0 + f.x).abs() < 1e-9 && (b.y - a.y - 33.0 + f.y).abs() < 1e-9, "{name}");
+            }
+            // never beyond what the pen gets to
+            let far = at(Some((9000.0, 9000.0)));
+            let [_, _, right, bottom] = far.reach.map(f64::from);
+            let g = &far.frames[0];
+            assert!((g.x + g.width - right).abs() < 1e-3 && (g.y + g.height - bottom).abs() < 1e-3, "{name}: {g:?}");
+        }
+    }
+
+    #[test]
     fn an_opened_photo_and_drawing_follow_their_settings() {
         let golden = std::env::var_os("VECSCRIBE_GOLDEN")
             .map_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../../golden").into(), PathBuf::from);
@@ -670,7 +777,7 @@ mod tests {
         let mut a = asked("");
         let mut laid = |name: &str, data: &[u8], photo: PhotoOptions, drawing: DrawingOptions| {
             let (name, data, pages) = (name.to_owned(), Arc::new(data.to_vec()), String::new());
-            a.source = Source::File { name, data, pages, pictures: true, mode: PdfMode::Text, photo, drawing };
+            a.source = Source::File { name, data, pages, pictures: true, mode: PdfMode::Text, photo, drawing, place: None };
             lay(&a).expect("laid out")
         };
         let whole = laid("face.png", &face, PhotoOptions::default(), DrawingOptions::default());
@@ -707,6 +814,7 @@ mod tests {
             mode: PdfMode::Text,
             photo: PhotoOptions::default(),
             drawing: DrawingOptions::default(),
+            place: None,
         };
         let laid = lay(&a).expect("laid out");
         assert_eq!(laid.sheets.len(), 1);
@@ -725,6 +833,7 @@ mod tests {
             mode: PdfMode::Text,
             photo: PhotoOptions::default(),
             drawing: DrawingOptions::default(),
+            place: None,
         };
         assert_eq!(lay(&a).err().map(|r| r.message), Some("bad page list: 'x'".to_owned()));
         let _ = std::fs::remove_dir_all(&a.home);
@@ -749,6 +858,7 @@ mod tests {
                 mode,
                 photo: PhotoOptions::default(),
                 drawing: DrawingOptions::default(),
+                place: None,
             };
             lay(&a)
         };
@@ -820,6 +930,23 @@ mod tests {
     /// `PHOTO=file cargo test -p vecscribe-app --release -- --ignored timing_of_a_photo --nocapture`
     #[test]
     #[ignore = "a measurement, not a check"]
+    fn timing_of_moving_a_photo() {
+        let Ok(path) = std::env::var("PHOTO") else { return };
+        let home = std::env::temp_dir().join(format!("vecscribe-app-moving-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("pictures")).expect("a folder");
+        std::fs::copy(&path, home.join("pictures/photo.jpg")).expect("copied");
+        for x in [20, 30, 40] {
+            let mut a = asked(&format!("Опыт\n\n![Фото](photo.jpg){{width=110 detail=finest x={x} y=60 sheet=1}}\n\nВывод"));
+            a.home.clone_from(&home);
+            let t = std::time::Instant::now();
+            let laid = lay(&a).expect("laid out");
+            println!("at {x} mm: {:?}, {} strokes", t.elapsed(), laid.sheets[0].len());
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    #[ignore = "a measurement, not a check"]
     fn timing_of_a_photo() {
         let Ok(path) = std::env::var("PHOTO") else { return };
         let data = Arc::new(std::fs::read(&path).expect("a photo"));
@@ -838,6 +965,7 @@ mod tests {
                 mode: PdfMode::Text,
                 photo,
                 drawing: DrawingOptions::default(),
+                place: None,
             };
             let t = std::time::Instant::now();
             let laid = lay(&asked).expect("laid");

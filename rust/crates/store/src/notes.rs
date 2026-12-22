@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::{Map, Value, json};
 
-use crate::files::{changed_at, replace, seconds_now};
+use crate::files::{changed_at, replace_for_good, seconds_now, touch};
 
 /// Bytes of one text.
 pub const MAX_TEXT: usize = 2 * 1024 * 1024;
@@ -391,10 +391,9 @@ impl NoteStore {
         }
         fs::create_dir_all(&self.trash).map_err(io)?;
         let target = self.trash.join(format!("{id}.json"));
-        fs::rename(&path, &target).map_err(io)?;
-        // the month in the trash begins now
-        let file = fs::File::options().append(true).open(&target).map_err(io)?;
-        file.set_modified(std::time::SystemTime::now()).map_err(io)
+        // the month in the trash begins now; before the move, or an old note could be taken for one long in the trash
+        touch(&path).map_err(io)?;
+        fs::rename(&path, &target).map_err(io)
     }
 
     /// Out of the trash.
@@ -532,7 +531,7 @@ fn write(folder: &Path, note: &Note) -> Result<(), NoteError> {
                       "created": note.created, "changed": note.changed, "rev": note.rev, "versions": versions,
                       "next": note.next});
     let path = folder.join(format!("{}.json", note.id));
-    replace(&path, &data.to_string(), &folder.join(format!("{}.part", note.id))).map_err(io)
+    replace_for_good(&path, &data.to_string(), &folder.join(format!("{}.part", note.id))).map_err(io)
 }
 
 /// A version, unless the same text is the last one or there is nothing in it.

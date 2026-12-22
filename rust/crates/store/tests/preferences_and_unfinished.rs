@@ -61,6 +61,17 @@ fn preferences_and_the_draft_are_kept_apart() {
 }
 
 #[test]
+fn what_cannot_be_read_just_now_is_not_written_over() {
+    let folder = Folder::new();
+    // a folder in place of the file: there, and not to be read
+    fs::create_dir(folder.0.join("preferences.json")).expect("a folder");
+    let choices = Preferences::new(&folder.0);
+    assert!(choices.get().is_empty());
+    assert_eq!(choices.update(values(json!({"lang": "en"}))).expect_err("not read").code(), "OSError");
+    assert_eq!(folder.names(), ["preferences.json"], "nothing half written is left");
+}
+
+#[test]
 fn too_much_is_refused_and_the_old_stays() {
     let folder = Folder::new();
     let draft = Preferences::draft(&folder.0);
