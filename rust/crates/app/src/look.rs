@@ -246,6 +246,18 @@ pub fn paper_button(_theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// The cross of a card that lies on the paper.
+pub fn paper_cross(theme: &Theme, status: button::Status) -> button::Style {
+    let plain = paper_button(theme, status);
+    let on = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: plain.background.filter(|_| on),
+        text_color: color!(0x435776),
+        border: Border::default().rounded(8.0),
+        ..plain
+    }
+}
+
 fn around(look: Look, theme: &Theme, on: bool) -> Border {
     Border::default().color(if on { theme.palette().primary } else { look.line() }).width(1.0).rounded(ROUND)
 }

@@ -356,7 +356,8 @@ impl Sheet {
     /// `column` is where the text of the sheet stands: its left and its right edge, mm.
     pub fn set_frames(&mut self, frames: Vec<Framed>, column: Option<[f64; 2]>) {
         self.frames = frames;
-        self.guides = Guides::new(self.reach_mm(), column);
+        let (cell, x, y) = self.grid;
+        self.guides = Guides::new(self.reach_mm(), column).on_squares((cell.into(), x.into(), y.into()));
         self.shown += 1;
     }
 
@@ -836,6 +837,12 @@ impl Sheet {
         let own = |ru, en| self.lang.own(ru, en);
         let corner = own("Уголок меняет размер", "A corner changes the size");
         let hints: &[String] = &match (f.moves_freely(), f.lines.is_some(), f.grips().is_empty()) {
+            (true, ..) if f.only_wide() => {
+                let drag = own("Тяните таблицу, куда нужно", "Drag the table anywhere");
+                let edge = own("Край меняет ширину", "An edge changes the width");
+                let more = own("Двойной щелчок: изменить, Delete: убрать", "Double click: edit, Delete: remove");
+                vec![format!("{drag}. {edge}. {more}"), format!("{drag}. {edge}"), drag.to_owned()]
+            }
             (true, true, _) => vec![
                 format!(
                     "{}. {corner}. {}",
@@ -1542,6 +1549,8 @@ mod tests {
             columns: Vec::new(),
             scale: 1.0,
             free: false,
+            began: false,
+            goes_on: false,
             lines: Some(0..1),
         };
         let table = Framed {
@@ -1629,14 +1638,15 @@ mod tests {
         mouse(&sheet, &mut place, bounds, mouse::Event::CursorMoved { position: to }, to);
         let Some(Chose::Stretched(0, size)) = mouse(&sheet, &mut place, bounds, release, to) else { panic!("not stretched") };
         assert_eq!((size.width, size.height), (48.0, 24.0));
-        // the table is moved to the right by its body
+        // the table is moved by its body, down as far as the sheet goes
         place.click = None;
         let table = at(&sheet, &place, bounds, 45.0, 40.0);
         mouse(&sheet, &mut place, bounds, press, table);
         assert_eq!(place.picked, Some(1));
-        let to = table + Vector::new(100.0, 0.0);
+        let to = table + Vector::new(100.0, 40.0);
         mouse(&sheet, &mut place, bounds, mouse::Event::CursorMoved { position: to }, to);
-        assert_eq!(mouse(&sheet, &mut place, bounds, release, to), Some(Chose::Sided(1, Align::Right)));
+        let Some(Chose::Stretched(1, size)) = mouse(&sheet, &mut place, bounds, release, to) else { panic!("not moved") };
+        assert_eq!((size.width, size.place), (50.0, Some((35.0, 40.0))));
         // a press on the empty sheet lets it go and holds the sheet instead
         place.click = None;
         let empty = at(&sheet, &place, bounds, 90.0, 5.0);
@@ -1695,6 +1705,27 @@ mod tests {
         sheet.set_frames(sheet.frames.clone(), None);
         let (Some(Chose::Stretched(0, size)), _) = drag(&sheet, &mut place, Vector::new(5.0, 0.0)) else { panic!() };
         assert_eq!(size.place, Some((11.0, 10.0)));
+    }
+
+    #[test]
+    fn a_table_is_dragged_anywhere_on_the_sheet() {
+        let (sheet, bounds, mut place) = framed();
+        let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+        // in a cell: between two columns the hand would take their border
+        let from = at(&sheet, &place, bounds, 45.0, 40.0);
+        let drag = |place: &mut Place, by: Vector| {
+            place.click = None;
+            mouse(&sheet, place, bounds, press, from);
+            let to = from + by;
+            mouse(&sheet, place, bounds, mouse::Event::CursorMoved { position: to }, to);
+            let clings = place.drag.as_ref().map(|d| d.clings);
+            (mouse(&sheet, place, bounds, release, to), clings)
+        };
+        assert_eq!(drag(&mut place, Vector::new(3.0, 5.0)).0, None, "a hand that shakes leaves it in the text");
+        // 16 mm to the right and 14 mm up: a little beside the middle of the sheet, to which it clings
+        let (Some(Chose::Stretched(1, size)), clings) = drag(&mut place, Vector::new(64.0, -56.0)) else { panic!("not moved") };
+        assert_eq!((size.width, size.place, clings), (50.0, Some((25.0, 20.0)), Some([Some(50.0), Some(25.0)])));
     }
 
     #[test]
@@ -1764,9 +1795,10 @@ mod tests {
         assert_eq!((size.width, size.place), (46.0, Some((10.0, 11.0))));
         let Some(Chose::Keyed(0, size)) = key(&sheet, &mut place, bounds, arrow(Named::ArrowRight), none) else { panic!() };
         assert_eq!((size.width, size.place), (47.0, Some((10.0, 11.0))));
-        // a table is only made wider
+        // a table is only made wider, and moved like the picture
         place.picked = Some(1);
-        assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::ArrowRight), alt), None);
+        let Some(Chose::Keyed(1, size)) = key(&sheet, &mut place, bounds, arrow(Named::ArrowRight), alt) else { panic!() };
+        assert_eq!((size.width, size.place), (50.0, Some((11.0, 35.0))));
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::ArrowDown), none), None);
         assert_eq!(key(&sheet, &mut place, bounds, arrow(Named::Delete), none), Some(Chose::Remove(1)));
         assert_eq!(place.picked, None);

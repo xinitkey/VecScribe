@@ -10,7 +10,7 @@ use vecscribe_machine::profile::{ProfileStore, StoreError};
 use vecscribe_store::Preferences;
 use vecscribe_text::Format;
 
-use crate::app::SCALES;
+use crate::app::{Panels, SCALES};
 use crate::i18n::Lang;
 use crate::keys::Keys;
 use crate::look::Look;
@@ -42,10 +42,14 @@ pub struct Choices {
     pub notify: bool,
     /// GitHub is asked by itself whether a newer version is out, as the page's «checkUpdates».
     pub check_updates: bool,
+    /// The card «Чистый лист» lies on a sheet with nothing on it.
+    pub blank_card: bool,
     /// The plotter lets its motors go when nobody has used it for so many minutes.
     pub sleep_minutes: u32,
     /// How big everything in the window is, in percent.
     pub scale: u32,
+    /// The panels and the text field that were pulled to another size.
+    pub panels: Panels,
     /// The hot keys a person has changed.
     pub keys: Keys,
     /// Which pen writes what.
@@ -101,6 +105,7 @@ pub fn choices(home: &Path) -> Choices {
         notify: kept.get("notify") == Some(&Value::Bool(true)),
         // as the page: on unless it was turned off
         check_updates: kept.get("checkUpdates") != Some(&Value::Bool(false)),
+        blank_card: kept.get("blankCard") != Some(&Value::Bool(false)),
         sleep_minutes: kept
             .get("sleepMinutes")
             .and_then(Value::as_u64)
@@ -108,6 +113,7 @@ pub fn choices(home: &Path) -> Choices {
             .filter(|n| SLEEP_MINUTES.contains(n))
             .unwrap_or((USUAL_REST.as_secs() / 60) as u32),
         scale: SCALES.into_iter().find(|&n| kept.get("scale").and_then(Value::as_u64) == Some(n.into())).unwrap_or(100),
+        panels: kept.get(Panels::KEY).map(Panels::from_json).unwrap_or_default(),
         keys: Keys::kept(kept.get("keys")),
         pens: kept.get(Pens::KEY).map(Pens::from_json).unwrap_or_default(),
     }
@@ -222,8 +228,10 @@ pub fn keep_choices(home: &Path, c: &Choices) -> Result<(), String> {
     patch.insert("units".to_owned(), c.units.code().into());
     patch.insert("notify".to_owned(), c.notify.into());
     patch.insert("checkUpdates".to_owned(), c.check_updates.into());
+    patch.insert("blankCard".to_owned(), c.blank_card.into());
     patch.insert("sleepMinutes".to_owned(), c.sleep_minutes.into());
     patch.insert("scale".to_owned(), c.scale.into());
+    patch.insert(Panels::KEY.to_owned(), c.panels.to_json());
     patch.insert("keys".to_owned(), c.keys.to_keep());
     patch.insert(Pens::KEY.to_owned(), c.pens.to_json());
     Preferences::new(home).update(patch).map(drop).map_err(|e| e.to_string())

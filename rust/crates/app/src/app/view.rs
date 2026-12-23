@@ -108,18 +108,31 @@ impl App {
             border: iced::Border::default().rounded(16.0),
             ..Default::default()
         });
+        let cross =
+            button(text("×").size(20).line_height(1.0)).padding([4, 9]).style(look::paper_cross).on_press(Message::CloseBlank);
+        let tip = container(text(lang.own("Закрыть до следующего запуска", "Close until the next start")).size(12))
+            .padding([4, 8])
+            .style(look::dialog(self.look));
+        let cross = tooltip(cross, tip, tooltip::Position::Bottom).gap(4);
+        let menu = stack![menu, container(cross).align_right(Fill).align_top(Fill).padding(8)];
         container(menu).center(Fill).padding(iced::Padding::new(26.0).left(48.0)).into()
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
-        let sheet: Element<'_, Message> = Element::from(canvas(&self.sheet).width(Fill).height(Fill)).map(Message::Chose);
-        let empty = self.sheet.is_empty()
+    /// Whether the card «Чистый лист» lies on the sheet: there is nothing to see on it, and nobody sent the card away.
+    pub(super) fn shows_blank_page(&self) -> bool {
+        self.choices.blank_card
+            && !self.blank_closed
+            && self.sheet.is_empty()
             && self.file.is_none()
             && self.laid.is_some()
             && self.editor.is_empty()
             && self.tour.is_none()
-            && !self.sheet.choosing;
-        let words = empty.then(|| self.blank_page());
+            && !self.sheet.choosing
+    }
+
+    pub fn view(&self) -> Element<'_, Message> {
+        let sheet: Element<'_, Message> = Element::from(canvas(&self.sheet).width(Fill).height(Fill)).map(Message::Chose);
+        let words = self.shows_blank_page().then(|| self.blank_page());
         // a message lies on the sheet, where it hides no button; over a dialog it lies on the window
         let on_sheet = (!self.asks()).then(|| self.message()).flatten().map(|m| {
             let m = container(m).center_x(Fill).padding(16);
@@ -130,7 +143,16 @@ impl App {
         let middle = column![sheet, self.foot()];
         let gap = self.layout.gap;
         let panels = (self.layout.left + 2.0 * gap, self.layout.right + 2.0 * gap);
-        let desk = row![self.compose(), middle, self.plotter()].spacing(gap).padding([0.0, gap]).height(Fill);
+        let edge = |edge, size| edges::strip(edge, size, gap, self.look);
+        let desk = row![
+            self.compose(),
+            edge(Edge::Left, self.layout.left),
+            middle,
+            edge(Edge::Right, self.layout.right),
+            self.plotter()
+        ]
+        .padding([0.0, gap])
+        .height(Fill);
         let desk = stack![canvas(sheet::Mat(self.look)).width(Fill).height(Fill), desk];
         let window = column![self.news(), self.crashed(), desk];
         let lang = self.lang;
@@ -353,16 +375,17 @@ impl App {
         };
         let ru = lang == Lang::Ru;
         let mm = self.choices.units == Units::Mm;
-        container(
+        let head = row![
+            text(lang.own("Настройки", "Settings")).size(19).width(Fill),
+            button(text(lang.t("close")).size(14))
+                .padding([8, 16])
+                .style(look::quiet(self.look))
+                .on_press(Message::CloseSettings),
+        ]
+        .padding(iced::Padding::new(0.0).right(14.0))
+        .align_y(Center);
+        let rows = container(
             column![
-                row![
-                    text(lang.own("Настройки", "Settings")).size(19).width(Fill),
-                    button(text(lang.t("close")).size(14))
-                        .padding([8, 16])
-                        .style(look::quiet(self.look))
-                        .on_press(Message::CloseSettings),
-                ]
-                .align_y(Center),
                 line(
                     lang.own("Оформление", "Look"),
                     row![
@@ -392,6 +415,14 @@ impl App {
                     ),
                 ),
                 self.scale_view(),
+                self.sizes_view(),
+                line(
+                    lang.own("Подсказка на чистом листе", "Hint on a blank page"),
+                    pair(
+                        (lang.own("Показывать", "Show"), Message::BlankCard(true), self.choices.blank_card),
+                        (lang.own("Не показывать", "Hide"), Message::BlankCard(false), !self.choices.blank_card),
+                    ),
+                ),
                 line(
                     Deed::Keys.name(lang),
                     row![
@@ -414,9 +445,38 @@ impl App {
             ]
             .spacing(20),
         )
-        .padding(22)
-        .max_width(520)
-        .style(look::dialog(self.look))
+        .padding(iced::Padding::new(0.0).right(14.0));
+        // in a low window the rows scroll under the name of the dialog
+        let bar = scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(5).scroller_width(5));
+        let rows = scrollable(rows).direction(bar).style(look::scroll(self.look));
+        container(column![head, rows].spacing(20))
+            .padding(iced::Padding::new(22.0).right(8.0))
+            .max_width(520)
+            .style(look::dialog(self.look))
+            .into()
+    }
+
+    /// How the panels are pulled, and the way back to their usual sizes.
+    fn sizes_view(&self) -> Element<'_, Message> {
+        let (lang, look) = (self.lang, self.look);
+        let how = lang.own(
+            "Потяните за чёрточку у края панели или под окном текста.",
+            "Pull the short line at the edge of a panel or under the text field.",
+        );
+        let pulled = self.choices.panels != crate::app::Panels::default();
+        column![
+            row![
+                text(lang.own("Размеры панелей", "Sizes of the panels")).size(14).width(Fill),
+                button(text(lang.own("Вернуть обычные", "Usual sizes")).size(13).center())
+                    .padding([8, 12])
+                    .style(look::quiet(look))
+                    .on_press_maybe(pulled.then_some(Message::UsualSizes)),
+            ]
+            .spacing(16)
+            .align_y(Center),
+            text(how).size(12).color(look.soft()),
+        ]
+        .spacing(8)
         .into()
     }
 
@@ -646,6 +706,8 @@ impl App {
         let mut parts: Vec<Element<'_, Message>> = Vec::new();
         let icon = (self.layout.left >= 300.0).then(|| Icon::Note.view(20.));
         let head = self.notebook.head(lang, look, icon).map(Message::Notes);
+        // the text field, the edge it is pulled by, and the ways to put something in it
+        let mut field = column![];
         if let Some(f) = &self.file {
             // the file stands where the text stood; the text comes back when the file is taken away
             let name = container(text(f.name.as_str()).size(14)).padding(12).width(Fill).style(look::note(look.line()));
@@ -657,7 +719,8 @@ impl App {
             if let Some(seek) = &self.seek {
                 parts.push(seek.view(lang, look).map(Message::Seek));
             }
-            parts.push(tour::ring(lit, Target::Text, self.text_field()));
+            field = field.push(tour::ring(lit, Target::Text, self.text_field()));
+            field = field.push(edges::strip(Edge::Text, self.layout.editor, self.layout.gap, look));
         }
         let insert = |icon: Icon, name: String, action: Option<Message>| {
             let item = row![icon.view(18.0), text(name).size(BUTTON)].spacing(7).align_y(Center);
@@ -688,7 +751,7 @@ impl App {
         if self.file.is_some() {
             open = open.push(link(lang.t("clearFile"), Some(Message::BackToText)));
         }
-        parts.push(open.into());
+        parts.push(field.push(open).into());
         parts.extend(self.inserted());
         if let Some(f) = &self.file {
             parts.push(self.file_settings(f));

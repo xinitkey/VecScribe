@@ -195,8 +195,30 @@ impl App {
         let scale = desk::fitting(self.choices.scale, self.window);
         let changed = scale != self.scale;
         self.scale = scale;
-        self.layout = desk::Layout::new(self.window * (1.0 / scale));
+        self.arrange();
         if changed { self.measure() } else { Task::none() }
+    }
+
+    /// Shares the window among the panels, the sheet and the text.
+    fn arrange(&mut self) {
+        self.layout = desk::Layout::new(self.window * (1.0 / self.scale), &self.choices.panels);
+    }
+
+    /// An edge is pulled; none: the thing is as big as usual again.
+    pub(super) fn pull(&mut self, edge: Edge, to: Option<f32>) {
+        let window = self.window * (1.0 / self.scale);
+        self.choices.panels.set(edge, to.map(|to| self.layout.within(edge, to, window)));
+        self.arrange();
+        // while it is pulled nothing is written
+        if to.is_none() {
+            self.keep_settings();
+        }
+    }
+
+    pub(super) fn usual_sizes(&mut self) {
+        self.choices.panels = Panels::default();
+        self.arrange();
+        self.keep_settings();
     }
 
     pub(super) fn set_scale(&mut self, percent: u32) -> Task<Message> {

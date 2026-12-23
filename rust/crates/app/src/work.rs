@@ -293,6 +293,8 @@ fn frame_drawing(note: &mut Note) {
         columns: Vec::new(),
         scale: 1.0,
         free: false,
+        began: false,
+        goes_on: false,
     });
 }
 

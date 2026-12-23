@@ -9,11 +9,15 @@
 //! | two lines<br>in a cell | << | ^^ |
 //! ```
 //!
-//! A cell "<<" belongs to the one on its left, "^^" to the one above.
+//! A cell "<<" belongs to the one on its left, "^^" to the one above. With `x=20 y=40 sheet=2` among the settings the table
+//! stands at that place of a sheet, in mm, and the text goes around it.
 
-use crate::chars::{after_word, float, is_decimal, is_space, six_figures, skip_upto, trim, trim_end, trim_start, words};
+use crate::chars::{
+    after_word, float, is_decimal, is_space, key_and_value, six_figures, skip_upto, trim, trim_end, trim_start, words,
+};
 use crate::error::DocumentError;
 use crate::model::{Align, Block, Cell, Kind, Span, Table};
+use crate::picture::{FreePlace, said_place};
 
 const LEFT: &str = "<<";
 const UP: &str = "^^";
@@ -42,7 +46,7 @@ pub fn make_table(rows: Vec<Vec<Option<Cell>>>, header: usize, widths: &[Option<
     let mut widths = widths.to_vec();
     widths.resize(count, None);
     let header = header.min(grid.len());
-    Block::new(Kind::Table(Table { rows: grid, header, widths }), Vec::new())
+    Block::new(Kind::Table(Table { rows: grid, header, widths, place: None }), Vec::new())
 }
 
 /// Every place belongs to exactly one cell, whatever the source claims.
@@ -153,6 +157,10 @@ pub(crate) fn table_at(
     let header = usize::from(!options.contains(&"noheader"));
     let mut block = make_table(cells(texts, width, inline), header, &widths, &aligns);
     block.align = options.iter().find_map(|word| Align::named(word).filter(|&align| align != Align::Left)).unwrap_or_default();
+    if let Kind::Table(table) = &mut block.kind {
+        let said = options.iter().rev().filter_map(|word| key_and_value(word));
+        table.place = said_place(|key| said.clone().find(|(k, _)| *k == key).map(|(_, value)| value));
+    }
     Ok(Some((block, end)))
 }
 
@@ -342,6 +350,10 @@ fn options_line(table: &Table, align: Align) -> Option<String> {
     }
     if table.header == 0 {
         options.push("noheader".to_owned());
+    }
+    if let Some(FreePlace { sheet, x, y }) = table.place {
+        options.extend([format!("x={}", six_figures(x)), format!("y={}", six_figures(y))]);
+        options.extend((sheet > 1).then(|| format!("sheet={sheet}")));
     }
     (!options.is_empty()).then(|| format!("<!-- table: {} -->", options.join(" ")))
 }

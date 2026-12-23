@@ -1,6 +1,7 @@
 //! What a note is made of, independent of where it came from.
 
 use crate::formula::Formula;
+use crate::picture::FreePlace;
 
 /// Where something stands on its line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -109,6 +110,8 @@ pub struct Table {
     pub header: usize,
     /// Of the columns, in mm; `None` is as wide as what stands in it.
     pub widths: Vec<Option<f64>>,
+    /// Of its own on a sheet; `None` is where the text puts it.
+    pub place: Option<FreePlace>,
 }
 
 /// A photo or a drawing standing in the text.

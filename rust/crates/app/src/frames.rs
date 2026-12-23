@@ -16,6 +16,8 @@ pub type Reach = [f64; 4];
 
 /// The narrowest a column is made by moving its border, mm.
 const LEAST_COLUMN: f64 = 8.0;
+/// So much of a table that goes on over the sheet stays on the one where it begins, mm.
+const LEAST_PIECE: f64 = 20.0;
 
 /// A frame on a sheet.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +40,9 @@ pub struct Frame {
     pub scale: f64,
     /// Whether it stands at a place of its own, not where the text or the middle of the sheet puts it.
     pub free: bool,
+    /// Of a table on several sheets: whether another piece of it stands before this one, and whether one follows.
+    pub began: bool,
+    pub goes_on: bool,
     /// The lines of the text it comes from; none for a photo or a drawing that is the whole note.
     pub lines: Option<Range<usize>>,
 }
@@ -59,6 +64,8 @@ impl Frame {
             columns: e.columns.clone(),
             scale: e.scale,
             free: e.free,
+            began: e.began,
+            goes_on: e.goes_on,
             lines: places.and_then(|places| places.get(e.block).cloned()),
         }
     }
@@ -75,12 +82,12 @@ impl Frame {
 
     /// Whether it can be moved, to a side at least.
     pub fn moves(&self) -> bool {
-        self.moves_freely() || matches!(self.kind, Kind::Qr | Kind::Graph | Kind::Table)
+        self.moves_freely() || matches!(self.kind, Kind::Qr | Kind::Graph)
     }
 
     /// Whether it can be put anywhere on the sheet.
     pub fn moves_freely(&self) -> bool {
-        matches!(self.kind, Kind::Picture | Kind::Photo | Kind::Drawing)
+        matches!(self.kind, Kind::Picture | Kind::Photo | Kind::Drawing | Kind::Table)
     }
 
     /// What it is called.
@@ -94,6 +101,7 @@ impl Frame {
     /// Its grips: the edges they move, then the borders of its columns.
     pub fn grips(&self) -> Vec<Grip> {
         let edges: &[Grip] = match (self.kind, self.align) {
+            (Kind::Table, _) if self.free => &[Grip::W, Grip::E],
             (Kind::Table, Align::Left) => &[Grip::E],
             (Kind::Table, Align::Center) => &[Grip::W, Grip::E],
             (Kind::Table, Align::Right) => &[Grip::W],
@@ -157,9 +165,12 @@ impl Size {
     pub fn within(mut self, e: &Frame, [left, top, right, bottom]: Reach) -> Self {
         // the caption of a picture stays on the sheet, too
         let caption = if e.free && e.kind == Kind::Picture { (bottom - top - e.tallest).max(0.0) } else { 0.0 };
+        // a table that goes on may begin farther down: the rest of it is on the next sheet
+        let height = if e.goes_on { self.height.min(LEAST_PIECE) } else { self.height };
         if let Some((x, y)) = &mut self.place {
             *x = x.min(right - self.width).max(left);
-            *y = y.min(bottom - caption - self.height).max(top);
+            // and where its next piece begins is not chosen
+            *y = if e.free && e.began { e.y } else { y.min(bottom - caption - height).max(top) };
         }
         self
     }
@@ -172,6 +183,8 @@ pub struct Guides {
     pub middles_across: Vec<f64>,
     pub edges_down: Vec<f64>,
     pub middles_down: Vec<f64>,
+    /// The printed squares: how large they are, and where one begins across and down. Only tables stand on their lines.
+    pub squares: Option<(f64, f64, f64)>,
 }
 
 impl Guides {
@@ -181,12 +194,18 @@ impl Guides {
             middles_across: vec![(left + right) / 2.0],
             edges_down: vec![top, bottom],
             middles_down: vec![(top + bottom) / 2.0],
+            squares: None,
         };
         if let Some([from, to]) = column {
             guides.edges_across.extend([from, to]);
             guides.middles_across.push((from + to) / 2.0);
         }
         guides
+    }
+
+    /// On paper with squares of this size, one of which begins there.
+    pub fn on_squares(self, (cell, x, y): (f64, f64, f64)) -> Self {
+        Self { squares: (cell > 0.0).then_some((cell, x, y)), ..self }
     }
 }
 
@@ -201,10 +220,24 @@ fn cling(at: f64, length: f64, edges: &[f64], middles: &[f64], near: f64) -> (f6
     }
 }
 
+/// The line of the squares that is close to a place; they begin at `from`.
+fn on_line(at: f64, cell: f64, from: f64, near: f64) -> Option<f64> {
+    let line = tenth(from + round((at - from) / cell) * cell);
+    ((line - at).abs() <= near.min(0.3 * cell)).then_some(line)
+}
+
 /// Where a frame is put that was moved by so many millimetres, and the guides it clings to: one across, one down.
 pub fn moved_place(e: &Frame, (dx, dy): (f64, f64), reach: Reach, guides: &Guides, near: f64) -> (Size, [Option<f64>; 2]) {
-    let (x, across) = cling(e.x + dx, e.width, &guides.edges_across, &guides.middles_across, near);
-    let (y, down) = cling(e.y + dy, e.height, &guides.edges_down, &guides.middles_down, near);
+    let (mut x, across) = cling(e.x + dx, e.width, &guides.edges_across, &guides.middles_across, near);
+    let (mut y, down) = cling(e.y + dy, e.height, &guides.edges_down, &guides.middles_down, near);
+    if let (Kind::Table, Some((cell, left, top))) = (e.kind, guides.squares) {
+        if across.is_none() {
+            x = on_line(e.x + dx, cell, left, near).unwrap_or(x);
+        }
+        if down.is_none() {
+            y = on_line(e.y + dy, cell, top, near).unwrap_or(y);
+        }
+    }
     let size = Size { place: Some((x, y)), ..Size::of(e) }.within(e, reach);
     let stays = |guide: Option<f64>, wanted: f64, got: Option<f64>| guide.filter(|_| got == Some(wanted));
     let place = size.place;
@@ -258,7 +291,9 @@ pub fn stretched_size(e: &Frame, grip: Grip, dx: f64, dy: f64) -> Size {
     }
     let width = if side == 0.0 { e.width } else { within(width, e.least, e.most) };
     let height = if e.only_wide() || !down { e.height } else { within(height, e.least, e.tallest) };
-    Size { width, height, columns: None, place: None }
+    // the edge that is not held stays where it is
+    let place = e.free.then_some((if side < 0.0 { e.x + e.width - width } else { e.x }, e.y));
+    Size { width, height, columns: None, place }
 }
 
 /// `stretchedPlace`: where its frame is then: the top stays, and the edge it stands at.
@@ -386,11 +421,17 @@ fn is_width(word: &str) -> bool {
     digits(whole) && whole.len() <= 3 && part.is_none_or(digits)
 }
 
-/// `writeTableOptions`: the line of settings above a table: widths, side, the rest it said; none if it says nothing.
-fn write_table_options(lines: &mut Vec<String>, a: usize, had: bool, words: &[String], widths: &[String], align: Align) {
-    let kept = words.iter().filter(|w| !is_width(w) && !["center", "right", "left"].contains(&w.as_str()));
-    let side = (align != Align::Left).then(|| align.as_str().to_owned());
-    let all: Vec<String> = widths.iter().cloned().chain(side).chain(kept.cloned()).collect();
+/// What a word of the settings of a table says of its place on the sheet: `x=20`, `y=40`, `sheet=2`.
+pub fn says_place(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(key, _)| ["x", "y", "sheet"].iter().any(|k| key.eq_ignore_ascii_case(k)))
+}
+
+/// `writeTableOptions`: the line of settings above a table: widths, where it stands, the rest it said; none if it says
+/// nothing.
+fn write_table_options(lines: &mut Vec<String>, a: usize, had: bool, words: &[String], widths: &[String], stands: &[String]) {
+    let is_side = |w: &str| ["center", "right", "left"].contains(&w);
+    let kept = words.iter().filter(|w| !is_width(w) && !is_side(w) && !says_place(w));
+    let all: Vec<String> = widths.iter().chain(stands).chain(kept).cloned().collect();
     let line = (!all.is_empty()).then(|| format!("<!-- table: {} -->", all.join(" ")));
     match (had, line) {
         (true, Some(line)) => lines[a] = line,
@@ -400,6 +441,24 @@ fn write_table_options(lines: &mut Vec<String>, a: usize, had: bool, words: &[St
         (false, Some(line)) => lines.insert(a, line),
         (false, None) => {}
     }
+}
+
+/// The word for the side a table stands at.
+fn side_of(align: Align) -> Vec<String> {
+    (align != Align::Left).then(|| align.as_str().to_owned()).into_iter().collect()
+}
+
+/// The words for the place a table was put to. The next piece of one only goes to the side.
+fn place_words(e: &Frame, (x, y): (f64, f64), words: &[String]) -> Vec<String> {
+    let mut all = vec![format!("x={}", number(tenth(x)))];
+    if e.free && e.began {
+        let said = |w: &&String| says_place(w) && !w.to_ascii_lowercase().starts_with("x=");
+        all.extend(words.iter().filter(said).cloned());
+    } else {
+        all.push(format!("y={}", number(tenth(y))));
+        all.extend((e.sheet > 0).then(|| format!("sheet={}", e.sheet + 1)));
+    }
+    all
 }
 
 /// A number as the page writes one: 35, 35.5.
@@ -444,12 +503,15 @@ pub fn stretch_text(text: &str, e: &Frame, size: &Size) -> Option<String> {
             lines[a] = picture.write();
         }
         Kind::Table => {
+            let (had, words) = table_at(&lines, a)?;
             let widths: Vec<String> = match &size.columns {
                 Some(columns) => columns.iter().map(|w| number(*w)).collect(),
+                // one that is only moved says of its columns what it said
+                None if size.place.is_some() && size.width == e.width => words.iter().filter(|w| is_width(w)).cloned().collect(),
                 None => e.columns.iter().map(|w| number(tenth(w * size.width / e.width))).collect(),
             };
-            let (had, words) = table_at(&lines, a)?;
-            write_table_options(&mut lines, a, had, &words, &widths, e.align);
+            let stands = size.place.map_or_else(|| side_of(e.align), |place| place_words(e, place, &words));
+            write_table_options(&mut lines, a, had, &words, &widths, &stands);
         }
         Kind::Formula => {
             let lasting = e.lines.as_ref().map_or(a + 1, |l| l.end).min(lines.len());
@@ -487,7 +549,7 @@ pub fn align_text(text: &str, e: &Frame, align: Align) -> Option<String> {
         Kind::Table => {
             let (had, words) = table_at(&lines, a)?;
             let widths: Vec<String> = words.iter().filter(|w| is_width(w)).cloned().collect();
-            write_table_options(&mut lines, a, had, &words, &widths, align);
+            write_table_options(&mut lines, a, had, &words, &widths, &side_of(align));
         }
         _ => {
             fence_mark(&lines[a])?;
@@ -671,6 +733,8 @@ mod tests {
             columns: Vec::new(),
             scale: 1.0,
             free: false,
+            began: false,
+            goes_on: false,
             lines: None,
         }
     }
@@ -903,6 +967,81 @@ mod tests {
         assert_eq!((to(64.0, 86.0).0.place, to(64.0, 86.0).1), (Some((62.5, 87.5)), [Some(82.5), Some(102.5)]));
         assert_eq!(to(-9.0, 400.0).0.place, Some((0.0, 175.0)));
         assert_eq!(to(100.4, 60.6), (Size { place: Some((100.0, 61.0)), ..Size::of(&e) }, [None, None]));
+    }
+
+    #[test]
+    fn a_table_is_put_anywhere_and_stays_there() {
+        let text = format!("Слова перед ней.\n\n<!-- table: 20 * noheader right -->\n{TABLE}\n\nСлова после.");
+        let e = one(&text);
+        assert!(!e.free && e.moves_freely() && e.align == Align::Right);
+        let (size, _) = moved_place(&e, (31.0 - e.x, 97.3 - e.y), REACH, &Guides::default(), 2.0);
+        let put = stretch_text(&text, &e, &size).expect("put");
+        assert!(put.contains("\n<!-- table: 20 * x=31 y=97 noheader -->\n"), "{put}");
+        let there = one(&put);
+        assert!(there.free && (there.x, there.y, there.sheet) == (31.0, 97.0, 0), "{there:?}");
+        assert!((there.width - e.width).abs() < 1e-9 && there.lines == e.lines && there.columns == e.columns);
+        // moved again; the side it once stood at is forgotten, and nothing is said twice
+        let (size, _) = moved_place(&there, (10.0, -7.0), REACH, &Guides::default(), 2.0);
+        let again = stretch_text(&put, &there, &size).expect("moved");
+        assert!(again.contains("<!-- table: 20 * x=41 y=90 noheader -->"), "{again}");
+        // a side puts it back into the text
+        let back = align_text(&put, &there, Align::Center).expect("back");
+        assert!(back.contains("<!-- table: 20 * center noheader -->") && !one(&back).free, "{back}");
+        // one that said nothing says only its place
+        let e = one(TABLE);
+        let put = stretch_text(TABLE, &e, &Size { place: Some((3.5, 4.0)), ..Size::of(&e) }).expect("put");
+        assert_eq!(put, format!("<!-- table: x=3.5 y=4 -->\n{TABLE}"));
+        assert!((one(&put).width - e.width).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_table_at_its_own_place_is_made_wider_at_either_edge() {
+        let text = format!("<!-- table: 20 30 x=50 y=60 -->\n{TABLE}");
+        let e = one(&text);
+        assert_eq!(e.grips(), [Grip::W, Grip::E, Grip::Column(1)]);
+        let grown = |grip, dx| {
+            let size = stretched_size(&e, grip, dx, 0.0).within(&e, REACH);
+            let after = one(&stretch_text(&text, &e, &size).expect("stretched"));
+            assert!(size.place == Some((after.x, after.y)) && (size.width - after.width).abs() < 0.11, "{size:?}, {after:?}");
+            (after.x, after.y, after.x + after.width)
+        };
+        assert_eq!(grown(Grip::E, 10.0), (50.0, 60.0, 110.0));
+        assert_eq!(grown(Grip::W, -10.0), (40.0, 60.0, 100.0));
+        assert_eq!(grown(Grip::Column(1), 5.0), (50.0, 60.0, 100.0));
+    }
+
+    #[test]
+    fn a_table_on_several_sheets_is_moved_by_its_first_piece() {
+        let rows: String = (0..60).map(|n| format!("\n| {n} | строка |")).collect();
+        // a sheet with nothing on it is left out, so there is some text on the first one
+        let text = format!("Текст\n\n<!-- table: 20 30 x=50 y=60 sheet=2 -->\n| № | что |\n|---|---|{rows}");
+        let pieces = frames(&text);
+        let [first, .., last] = &pieces[..] else { panic!("one piece: {pieces:?}") };
+        assert!(first.goes_on && !first.began && last.began && !last.goes_on && first.sheet == 1, "{pieces:?}");
+        // it may begin so low that only a little of it stays on its sheet
+        let (size, _) = moved_place(first, (0.0, 80.0), REACH, &Guides::default(), 2.0);
+        assert_eq!(size.place, Some((50.0, 140.0)));
+        let after = stretch_text(&text, first, &size).expect("moved");
+        assert!(after.contains("<!-- table: 20 30 x=50 y=140 sheet=2 -->"), "{after}");
+        // the rest goes on from the top of the next sheet: it only goes to the side, and all of it does
+        let (size, _) = moved_place(last, (12.0, 30.0), REACH, &Guides::default(), 2.0);
+        assert_eq!(size.place, Some((62.0, last.y)));
+        let after = stretch_text(&text, last, &size).expect("moved");
+        assert!(after.contains("<!-- table: 20 30 x=62 y=60 sheet=2 -->"), "{after}");
+        assert!(frames(&after).iter().all(|e| e.x == 62.0));
+    }
+
+    #[test]
+    fn a_table_clings_to_the_squares_of_the_paper() {
+        let e = Frame { x: 50.0, y: 50.0, ..element(Kind::Table, Align::Left, 40.0, 30.0) };
+        let guides = Guides::new(REACH, Some([25.0, 160.0])).on_squares((5.0, 2.5, 0.0));
+        let to = |e: &Frame, x: f64, y: f64, near: f64| moved_place(e, (x - 50.0, y - 50.0), REACH, &guides, near);
+        assert_eq!(to(&e, 58.4, 71.2, 2.0), (Size { place: Some((57.5, 70.0)), ..Size::of(&e) }, [None, None]));
+        assert_eq!(to(&e, 60.1, 72.4, 2.0).0.place, Some((60.0, 72.0)), "too far from any of them");
+        assert_eq!(to(&e, 58.4, 71.2, -1.0).0.place, Some((58.0, 71.0)), "it is let go by the key");
+        assert_eq!(to(&e, 26.0, 71.2, 2.0).1, [Some(25.0), None], "the edge of the text comes first");
+        let picture = Frame { kind: Kind::Picture, ..e };
+        assert_eq!(to(&picture, 58.4, 71.2, 2.0).0.place, Some((58.0, 71.0)), "a picture stands where it is put");
     }
 
     #[test]

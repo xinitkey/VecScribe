@@ -1,5 +1,7 @@
 //! Where a letter is looked for on a straightened sheet, whichever paper it is written on.
 
+use vecscribe_imaging::Grey;
+
 use crate::sheet::{CELL, Cell, GUIDES, LINE, STRIP};
 
 /// Along the sides of a cell of the form nothing is taken for ink: the side itself is there, millimetres.
@@ -34,8 +36,17 @@ pub(crate) struct Area {
     pub(crate) upright: Vec<f64>,
     /// Nothing is taken for ink nearer than this to its left side, top, right side and bottom.
     pub(crate) sides: [f64; 4],
-    /// It is larger than the letter's own room: ink with its middle outside that is a neighbour's.
-    pub(crate) shared: bool,
+    /// Whose the ink in it is, when it is not all of this letter.
+    pub(crate) owners: Option<Owners>,
+}
+
+/// Whose ink is where.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Owners {
+    /// The number this letter has.
+    pub(crate) own: u8,
+    /// For every pixel of the area the number of the letter whose ink it is, 0 for paper.
+    pub(crate) map: Grey,
 }
 
 impl Area {
@@ -54,15 +65,30 @@ impl Area {
             level: GUIDES.to_vec(),
             upright: Vec::new(),
             sides: [SIDE; 4],
-            shared: false,
+            owners: None,
         }
     }
 
-    /// Whether a place in it is within the letter's own room.
-    pub(crate) fn owns(&self, (x, y): (f64, f64)) -> bool {
-        let top = self.line - self.room.above;
-        !self.shared
-            || ((self.left..self.left + self.room.across).contains(&x)
-                && (top..top + self.room.above + self.room.below).contains(&y))
+    /// Whether most of a piece of ink is of this letter: runs of its pixels, the row, the first and the one after the last,
+    /// `finer` of them to a pixel of the area.
+    pub(crate) fn owns(&self, runs: &[(usize, usize, usize)], finer: usize) -> bool {
+        let (mine, others) = self.shared(runs, finer);
+        self.owners.is_none() || mine > others
+    }
+
+    /// How many pixels of a piece of ink are of this letter, and how many are not.
+    pub(crate) fn shared(&self, runs: &[(usize, usize, usize)], finer: usize) -> (usize, usize) {
+        let Some(Owners { own, map }) = &self.owners else { return (0, 0) };
+        let (mut mine, mut others) = (0, 0);
+        for &(y, a, b) in runs {
+            for x in (a..b).step_by(finer) {
+                match map.at((x / finer).min(map.width() - 1), (y / finer).min(map.height() - 1)) {
+                    0 => {}
+                    of if of == *own => mine += 1,
+                    _ => others += 1,
+                }
+            }
+        }
+        (mine, others)
     }
 }

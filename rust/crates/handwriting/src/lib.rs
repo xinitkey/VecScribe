@@ -12,17 +12,25 @@ mod area;
 mod bend;
 mod blobs;
 mod code;
+#[cfg(test)]
+mod crowd;
 mod error;
 mod find;
+mod fit;
 mod form;
 mod frame;
 mod gather;
+#[cfg(test)]
+mod hands;
+mod hidden;
 mod ink;
 mod judge;
 mod light;
+mod looks;
 mod pdf;
 mod plane;
 mod read;
+mod rows;
 mod sheet;
 #[cfg(test)]
 mod simulated;
@@ -35,7 +43,7 @@ pub use form::{FormFill, FormLine, FormPage, Tone, Way, form, form_page, sample_
 pub use gather::{Handwriting, Shown};
 pub use judge::{Doubt, State};
 pub use pdf::{form_pdf, sample_pdf};
-pub use read::{Letter, PICTURE_PX, SheetRead, Straight, read_sheet, straightened};
+pub use read::{Letter, PICTURE_PX, SheetRead, Straight, Unclear, read_sheet, straightened};
 pub use sheet::{Characters, Paper, Sheet};
 
 /// The language of the form and of what is said about a photo.

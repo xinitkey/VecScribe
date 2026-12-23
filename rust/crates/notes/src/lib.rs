@@ -514,6 +514,8 @@ pub fn note_from_photo(data: &[u8], photo: &PhotoOptions, options: &NoteOptions)
         columns: Vec::new(),
         scale: 1.0,
         free: false,
+        began: false,
+        goes_on: false,
     });
     if photo.mode == Mode::Auto {
         note.mode = Some(chosen_mode(&open_photo(data)?, photo));

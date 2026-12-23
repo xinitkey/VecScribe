@@ -1,17 +1,22 @@
-//! Pictures that stand at a place of their own on a sheet: `![](a.jpg){width=60 x=20 y=40 sheet=2}`.
+//! Pictures and tables that stand at a place of their own on a sheet: `![](a.jpg){width=60 x=20 y=40 sheet=2}`,
+//! `<!-- table: x=20 y=40 sheet=2 -->`.
 //!
-//! They are made before the text, so that the text knows where not to go: a line is written beside a picture where
-//! there is room for it, else below. A note without such pictures is laid out as if none of this was here.
+//! They are made before the text, so that the text knows where not to go: a line is written beside one where there is
+//! room for it, else below. A note without them is laid out as if none of this was here.
 
+use std::rc::Rc;
+
+use vecscribe_text::model::Table;
 use vecscribe_text::picture::{FreePlace, free_place};
 
 use super::{
     Block, Element, ElementKind, Figure, Frame, Kind, Letter, MAX_PAGES, NotePage, NotebookLayout, Part, Point, Stroke, Word,
 };
 use crate::python::{max, min, smallest};
+use crate::table::{Piece, TableLayout};
 use vecscribe_text::model::Align;
 
-/// Mm around a picture and its caption that the text stays out of.
+/// Mm around a table, or a picture and its caption, that the text stays out of.
 const AIR: f64 = 3.0;
 /// In heights of small letters: with less room than that no line is written beside a picture.
 const LEAST_BESIDE: f64 = 16.0;
@@ -24,25 +29,36 @@ const TALL: (f64, f64) = (2.0, 0.75);
 /// The size of a caption's letters.
 const CAPTION: f64 = 0.9;
 
-/// A picture at its place, with everything that is drawn there.
+/// What stands at a place of its own on one sheet, with everything that is drawn there.
 #[derive(Debug)]
 pub(super) struct Free {
     block: usize,
     /// Counted from 0; the note may turn out to be shorter.
     pub(super) sheet: usize,
-    frame: Frame,
-    strokes: Vec<Stroke>,
-    least: f64,
-    most: f64,
-    tallest: f64,
-    /// Lines, and where each begins.
-    caption: Vec<(Vec<Word>, Point)>,
+    what: What,
     /// What the text stays out of.
     around: Frame,
 }
 
-/// The numbers of the blocks that are written one after another: all but the free pictures. The lines of those leave no
-/// gap in the text: it is as if they were not there.
+#[derive(Debug)]
+enum What {
+    Picture(FreePicture),
+    /// One higher than a sheet stands on several: every sheet has its piece.
+    Table(Rc<TableLayout>, Piece),
+}
+
+#[derive(Debug)]
+struct FreePicture {
+    frame: Frame,
+    strokes: Vec<Stroke>,
+    least: f64,
+    tallest: f64,
+    /// Lines, and where each begins.
+    caption: Vec<(Vec<Word>, Point)>,
+}
+
+/// The numbers of the blocks that are written one after another: all but those with a place of their own. The lines of
+/// those leave no gap in the text: it is as if they were not there.
 pub(super) fn in_flow(blocks: &[Block]) -> Vec<usize> {
     let together = |a: usize, b: usize| {
         matches!(
@@ -75,6 +91,7 @@ pub(super) fn in_flow(blocks: &[Block]) -> Vec<usize> {
 fn place_of(block: &Block) -> Option<FreePlace> {
     match &block.kind {
         Kind::Picture(Figure::Picture(picture)) => free_place(picture),
+        Kind::Table(table) => table.place,
         _ => None,
     }
 }
@@ -85,22 +102,46 @@ fn between(v: f64, least: f64, most: f64) -> f64 {
 }
 
 impl NotebookLayout<'_> {
-    /// Makes the pictures that have a place of their own.
+    /// Makes the pictures and the tables that have a place of their own.
     pub(super) fn make_free(&mut self, blocks: &[Block]) {
         for (n, block) in blocks.iter().enumerate() {
-            if let (Kind::Picture(figure), Some(place)) = (&block.kind, place_of(block)) {
-                self.number = n;
-                if let Some(free) = self.free_picture(block, figure, place) {
-                    self.free.push(free);
+            let Some(place) = place_of(block) else { continue };
+            self.number = n;
+            match &block.kind {
+                Kind::Picture(figure) => {
+                    let free = self.free_picture(block, figure, place);
+                    self.free.extend(free);
                 }
+                Kind::Table(table) if table.rows.first().is_some_and(|row| !row.is_empty()) => self.free_table(table, place),
+                _ => {}
             }
+        }
+    }
+
+    /// The part of the sheet the pen gets to: left, top, right, bottom.
+    pub(crate) fn edges(&self) -> (f64, f64, f64, f64) {
+        let sheet = &self.sheet;
+        (sheet.min_left, sheet.min_top, sheet.width - sheet.min_right, sheet.height - sheet.min_bottom)
+    }
+
+    fn free_table(&mut self, table: &Table, place: FreePlace) {
+        let (layout, pieces) = TableLayout::free(self, table, place);
+        let Some(last) = MAX_PAGES.checked_sub(pieces.len()) else {
+            self.too_long = true;
+            return;
+        };
+        let (layout, first) = (Rc::new(layout), place.sheet.saturating_sub(1).min(last));
+        for (n, piece) in pieces.into_iter().enumerate() {
+            let f = &piece.frame;
+            let around = Frame { x: f.x - AIR, y: f.y - AIR, width: f.width + 2.0 * AIR, height: f.height + 2.0 * AIR };
+            let what = What::Table(Rc::clone(&layout), piece);
+            self.free.push(Free { block: self.number, sheet: first + n, what, around });
         }
     }
 
     fn free_picture(&mut self, b: &Block, figure: &Figure, place: FreePlace) -> Option<Free> {
         let step = self.sheet.line_step;
-        let (left, top) = (self.sheet.min_left, self.sheet.min_top);
-        let (right, bottom) = (self.sheet.width - self.sheet.min_right, self.sheet.height - self.sheet.min_bottom);
+        let (left, top, right, bottom) = self.edges();
         // one that does not say how wide it is stays as wide as it is in the text
         let asked = matches!(figure, Figure::Picture(p) if p.width.is_some());
         let room = if asked { right - left } else { self.right() - self.left() };
@@ -139,17 +180,9 @@ impl NotebookLayout<'_> {
             y += step;
         }
         let around = Frame { x: x0 - AIR, y: frame.y - AIR, width: x1 - x0 + 2.0 * AIR, height: y1 - frame.y + 2.0 * AIR };
-        Some(Free {
-            block: self.number,
-            sheet: place.sheet.clamp(1, MAX_PAGES) - 1,
-            frame,
-            strokes: drawn.strokes,
-            least: drawn.least,
-            most: right - left,
-            tallest: bottom - top - below,
-            caption,
-            around,
-        })
+        let tallest = bottom - top - below;
+        let what = What::Picture(FreePicture { frame, strokes: drawn.strokes, least: drawn.least, tallest, caption });
+        Some(Free { block: self.number, sheet: place.sheet.clamp(1, MAX_PAGES) - 1, what, around })
     }
 
     /// What so many lines of a caption take below their picture, mm.
@@ -157,7 +190,7 @@ impl NotebookLayout<'_> {
         (TO_CAPTION + (max(lines as f64, 1.0) - 1.0)) * self.sheet.line_step + TALL.1 * self.xh()
     }
 
-    /// Whether a picture stands freely on the sheet that is written.
+    /// Whether something stands freely on the sheet that is written.
     pub(crate) fn has_free(&self) -> bool {
         self.around_free().next().is_some()
     }
@@ -167,8 +200,8 @@ impl NotebookLayout<'_> {
         self.free.iter().filter(move |free| free.sheet == sheet).map(|free| &free.around)
     }
 
-    /// The first top from `top` down where a frame of this size, with its left edge at `x`, is clear of the free
-    /// pictures.
+    /// The first top from `top` down where a frame of this size, with its left edge at `x`, is clear of what stands
+    /// freely.
     pub(crate) fn below_free(&self, x: f64, width: f64, mut top: f64, height: f64) -> f64 {
         let hit = |a: &&Frame, top: f64| {
             a.x < x + width && x < a.x + a.width && a.y < top + height - 1e-6 && top < a.y + a.height - 1e-6
@@ -180,7 +213,7 @@ impl NotebookLayout<'_> {
         top
     }
 
-    /// The widest part of the lines between `top` and `bottom` that no free picture takes.
+    /// The widest part of the lines between `top` and `bottom` that nothing free takes.
     fn beside_free(&self, top: f64, bottom: f64) -> (f64, f64) {
         let mut parts = vec![(self.left(), self.right())];
         for a in self.around_free().filter(|a| a.y < bottom && top < a.y + a.height) {
@@ -192,7 +225,7 @@ impl NotebookLayout<'_> {
     }
 
     /// Between which edges the next line is written: the line goes down, and to the next sheet, until there is so much
-    /// room beside the free pictures. `reach` is what the line takes above and below its baseline.
+    /// room beside what stands freely. `reach` is what the line takes above and below its baseline.
     pub(super) fn make_way(&mut self, reach: (f64, f64), room: f64) -> (f64, f64) {
         let hang = self.hang;
         loop {
@@ -223,7 +256,7 @@ impl NotebookLayout<'_> {
         formula.map_or(least, |word| max(least, self.width(word)))
     }
 
-    /// Draws the pictures on their sheets. One whose sheet the text does not get to stands on a sheet after it.
+    /// Draws them on their sheets. One whose sheet the text does not get to stands on a sheet after it.
     pub(super) fn put_free(&mut self) {
         let mut free = std::mem::take(&mut self.free);
         free.sort_by_key(|f| f.sheet);
@@ -248,30 +281,52 @@ impl NotebookLayout<'_> {
         // everything is drawn on the last sheet
         let later = self.pages.split_off(sheet + 1);
         self.number = f.block;
-        for stroke in &f.strokes {
-            let moved: Vec<Point> = stroke.iter().map(|p| Point::new(f.frame.x + p.x, f.frame.y + p.y)).collect();
+        match f.what {
+            What::Picture(picture) => self.draw_free_picture(picture),
+            What::Table(table, piece) => Rc::unwrap_or_clone(table).draw_piece(self, &piece),
+        }
+        self.pages.extend(later);
+    }
+
+    fn draw_free_picture(&mut self, p: FreePicture) {
+        for stroke in &p.strokes {
+            let moved: Vec<Point> = stroke.iter().map(|at| Point::new(p.frame.x + at.x, p.frame.y + at.y)).collect();
             self.line_of(&moved, Part::Picture);
         }
-        self.elements.push(Element {
-            kind: ElementKind::Picture,
-            sheet,
-            block: f.block,
-            x: f.frame.x,
-            y: f.frame.y,
-            width: f.frame.width,
-            height: f.frame.height,
-            align: Align::Left,
-            least: f.least,
-            most: f.most,
-            tallest: f.tallest,
-            columns: Vec::new(),
-            scale: 1.0,
-            free: true,
-        });
-        for (line, at) in &f.caption {
+        self.free_element(ElementKind::Picture, p.frame, p.least, p.tallest, Vec::new());
+        for (line, at) in &p.caption {
             self.y = at.y;
             self.write_line(line, at.x);
         }
-        self.pages.extend(later);
+    }
+
+    /// Of the last sheet, as wide as the pen gets at most.
+    pub(crate) fn free_element(&mut self, kind: ElementKind, frame: Frame, least: f64, tallest: f64, columns: Vec<f64>) {
+        let (left, _, right, _) = self.edges();
+        self.elements.push(Element {
+            kind,
+            sheet: self.pages.len() - 1,
+            block: self.number,
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
+            align: Align::Left,
+            least,
+            most: right - left,
+            tallest,
+            columns,
+            scale: 1.0,
+            free: true,
+            began: false,
+            goes_on: false,
+        });
+    }
+
+    /// Whether the last element, a piece of a table, has others before and after it.
+    pub(crate) fn mark_piece(&mut self, began: bool, goes_on: bool) {
+        if let Some(e) = self.elements.last_mut() {
+            (e.began, e.goes_on) = (began, goes_on);
+        }
     }
 }

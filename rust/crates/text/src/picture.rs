@@ -67,7 +67,7 @@ pub(crate) fn write_picture(picture: &Picture, caption: &str, align: Align) -> S
     if options.is_empty() { written } else { format!("{written}{{{}}}", options.join(" ")) }
 }
 
-/// Where a picture stands that is not in the text but at a place of its own on a sheet.
+/// Where a picture or a table stands that is not in the text but at a place of its own on a sheet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FreePlace {
     /// Counted from 1.
@@ -80,7 +80,11 @@ pub struct FreePlace {
 
 /// `x=20 y=40 sheet=2`: the place a picture has of its own. It takes both lengths; the first sheet need not be said.
 pub fn free_place(picture: &Picture) -> Option<FreePlace> {
-    let value = |key: &str| picture.options.iter().rev().find(|(k, _)| k == key).map(|(_, value)| value.as_str());
+    said_place(|key| picture.options.iter().rev().find(|(k, _)| k == key).map(|(_, value)| value.as_str()))
+}
+
+/// The place that `x`, `y` and `sheet` say.
+pub(crate) fn said_place<'a>(value: impl Fn(&str) -> Option<&'a str>) -> Option<FreePlace> {
     let length = |key: &str| value(key).and_then(length).map(|mm| mm.clamp(0.0, WIDEST));
     let sheet = value("sheet").and_then(|sheet| sheet.parse().ok()).unwrap_or(1);
     Some(FreePlace { sheet: sheet.max(1), x: length("x")?, y: length("y")? })

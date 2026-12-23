@@ -178,6 +178,10 @@ pub struct Element {
     pub scale: f64,
     /// Whether it stands at a place of its own and not in the text.
     pub free: bool,
+    /// Whether another part of the same table stands before it: this one goes on from there.
+    pub began: bool,
+    /// Whether the table goes on in another frame.
+    pub goes_on: bool,
 }
 
 /// Where a word was written.
@@ -363,7 +367,7 @@ pub(crate) struct NotebookLayout<'d> {
     /// Baseline of the last written line.
     pub(crate) y: f64,
     pub(crate) too_long: bool,
-    /// The pictures with a place of their own, until they are drawn.
+    /// The pictures and tables with a place of their own, until they are drawn.
     free: Vec<Free>,
     /// The lines of the last paragraph: the left edge each was written from, and its baseline.
     lines: Vec<(f64, f64)>,
@@ -612,7 +616,8 @@ impl<'d> NotebookLayout<'d> {
             }
             Kind::Table(table) => {
                 if table.rows.first().is_some_and(|row| !row.is_empty()) {
-                    TableLayout::new(self, table, b.align).draw(self);
+                    let room = self.right() - self.left();
+                    TableLayout::new(self, table, b.align, room).draw(self);
                 }
             }
             Kind::Picture(figure) => self.picture(b, figure),
@@ -757,7 +762,16 @@ impl<'d> NotebookLayout<'d> {
             columns,
             scale,
             free: false,
+            began: false,
+            goes_on: false,
         });
+    }
+
+    /// The last element is the next part of the table the one before it is of.
+    pub(crate) fn mark_next_part(&mut self) {
+        if let [.., before, this] = &mut self.elements[..] {
+            (before.goes_on, this.began) = (true, true);
+        }
     }
 
     fn heading(&mut self, b: &Block, level: usize, following: bool) {

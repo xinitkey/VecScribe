@@ -25,6 +25,29 @@ impl Blob {
         self.bottom - self.top
     }
 
+    /// What is before its column (`across`) or its row number `at`, and the rest; there must be ink in both.
+    pub(crate) fn cut_at(&self, at: usize, across: bool) -> (Self, Self) {
+        let part = |keep: &dyn Fn(Run) -> Run| Self::of(self.runs.iter().map(|&run| keep(run)).filter(|r| r.1 < r.2).collect());
+        if across {
+            let at = self.left + at;
+            (part(&|(y, a, b)| (y, a, b.min(at))), part(&|(y, a, b)| (y, a.max(at), b)))
+        } else {
+            let at = self.top + at;
+            (part(&|(y, a, b)| (y, a, if y < at { b } else { a })), part(&|(y, a, b)| (y, a, if y < at { a } else { b })))
+        }
+    }
+
+    fn of(runs: Vec<Run>) -> Self {
+        Self {
+            area: runs.iter().map(|r| r.2 - r.1).sum(),
+            left: runs.iter().map(|r| r.1).min().unwrap_or(0),
+            top: runs.iter().map(|r| r.0).min().unwrap_or(0),
+            right: runs.iter().map(|r| r.2).max().unwrap_or(0),
+            bottom: runs.iter().map(|r| r.0 + 1).max().unwrap_or(0),
+            runs,
+        }
+    }
+
     /// The mean of its pixels' middles.
     pub(crate) fn middle(&self) -> (f64, f64) {
         let (mut x, mut y) = (0.0, 0.0);

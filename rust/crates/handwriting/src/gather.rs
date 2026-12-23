@@ -195,7 +195,7 @@ mod tests {
             Letter { ch, state, strokes, room, picture: Grey::filled(1, 1, 255) }
         };
         let letters = written_at(&places, 15.0, high, font, seed).into_iter().zip(&places).map(letter).collect();
-        SheetRead { sheet: Sheet::Russian, paper: Paper::Squared, letters }
+        SheetRead { sheet: Sheet::Russian, paper: Paper::Squared, letters, unclear: None }
     }
 
     #[test]

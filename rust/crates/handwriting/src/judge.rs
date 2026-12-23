@@ -84,6 +84,11 @@ pub(crate) fn has_dots(ch: char) -> bool {
     WITH_DOTS.contains(ch)
 }
 
+/// Whether it is made of parts that do not touch, some of them dots or little marks.
+pub(crate) fn is_in_parts(ch: char) -> bool {
+    IN_PARTS.contains(ch)
+}
+
 /// What was found in a cell.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Seen<'a> {
@@ -129,8 +134,9 @@ struct Usual {
     most: Size,
 }
 
-/// What to think of every cell of a sheet, by how such letters are written usually and by the other cells.
-pub(crate) fn judged(cells: &[Seen<'_>]) -> Vec<State> {
+/// What to think of every cell of a sheet, by how such letters are written usually and by the other cells; and how high the
+/// small letters of this hand are, millimetres.
+pub(crate) fn judged(cells: &[Seen<'_>]) -> (Vec<State>, f64) {
     let face = |id: &str| -> Typeface {
         let fonts =
             [id, "pangolin"].map(|id| -> Arc<_> { FontLibrary::bundled(id).expect("the fonts of the program are whole") });
@@ -154,7 +160,7 @@ pub(crate) fn judged(cells: &[Seen<'_>]) -> Vec<State> {
     let scale = median(letters().map(|(own, usual)| own.height / mean(&usual)).collect()).unwrap_or(1.0);
     let on_line = |usual: &Usual| usual.most.bottom < 0.1 * X_HEIGHT;
     let line = median(letters().filter(|(_, usual)| on_line(usual)).map(|(own, _)| own.bottom).collect()).unwrap_or(0.0);
-    cells
+    let states = cells
         .iter()
         .zip(&sizes)
         .map(|(cell, sizes)| {
@@ -180,5 +186,6 @@ pub(crate) fn judged(cells: &[Seen<'_>]) -> Vec<State> {
                 State::Good
             }
         })
-        .collect()
+        .collect();
+    (states, scale * X_HEIGHT)
 }

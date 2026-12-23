@@ -301,7 +301,7 @@ impl Drawing {
 }
 
 /// What a sign is called that could be taken for another one.
-fn name(ch: char, lang: Lang) -> Option<&'static str> {
+pub(crate) fn name(ch: char, lang: Lang) -> Option<&'static str> {
     Some(match ch {
         '0' => lang.of("ноль", "zero"),
         '.' => lang.of("точка", "full stop"),

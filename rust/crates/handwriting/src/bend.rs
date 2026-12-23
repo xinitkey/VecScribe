@@ -38,10 +38,51 @@ pub(crate) fn followed(dark: &Grey, px: f64, sheet: Sheet) -> Bend {
     Bend::fitted(PAGE, &right, &down)
 }
 
+/// The way of a line from one end to the other: in every row of `seen` the place it goes through, the darkest way that
+/// moves no more than a place aside from row to row and begins and ends no farther than `ends` from the middle.
+pub(crate) fn trail(seen: &[Vec<f64>], ends: usize) -> Vec<usize> {
+    let wide = seen.first().map_or(0, Vec::len);
+    let at_the_end = |i: usize| i.abs_diff(wide / 2) <= ends;
+    let around = |i: usize| i.saturating_sub(1)..(i + 2).min(wide);
+    let mut sums: Vec<f64> = Vec::new();
+    let mut came: Vec<Vec<usize>> = Vec::with_capacity(seen.len());
+    for row in seen {
+        if sums.is_empty() {
+            sums = (0..wide).map(|i| if at_the_end(i) { row[i] } else { f64::NEG_INFINITY }).collect();
+            came.push((0..wide).collect());
+            continue;
+        }
+        // straight on is a little better than aside
+        let good = |from: usize, to: usize| sums[from] - if from == to { 0.0 } else { 0.004 };
+        let from: Vec<usize> = (0..wide)
+            .map(|to| around(to).reduce(|best, i| if good(i, to) > good(best, to) { i } else { best }).unwrap_or(to))
+            .collect();
+        sums = from.iter().enumerate().map(|(to, &i)| good(i, to) + row[to]).collect();
+        came.push(from);
+    }
+    let last = (0..wide).filter(|&i| at_the_end(i)).max_by(|&a, &b| sums[a].total_cmp(&sums[b]));
+    let mut at = last.unwrap_or(0);
+    let mut way: Vec<usize> = came
+        .iter()
+        .rev()
+        .map(|from| {
+            let here = at;
+            at = from.get(at).copied().unwrap_or(0);
+            here
+        })
+        .collect();
+    way.reverse();
+    way
+}
+
 /// Follows the frame on a squared sheet that was straightened by its corners alone.
 pub(crate) fn along_frame(dark: &Grey, px: f64, frame: Squares) -> Bend {
     /// Along the frame, millimetres.
     const PART: f64 = 6.0;
+    /// How far the sides of a frame on paper that is not flat may be bowed, millimetres.
+    const BOWED: f64 = 9.0;
+    /// How far from the way it goes roughly its middle is looked for.
+    const CLOSE: f64 = 1.2;
     let page = squared::page(frame);
     let [a, _, c, _] = squared::corners(frame);
     let (mut right, mut down) = (Vec::new(), Vec::new());
@@ -49,16 +90,34 @@ pub(crate) fn along_frame(dark: &Grey, px: f64, frame: Squares) -> Bend {
         let n = ((to - from) / PART).floor();
         (0..n as usize).map(move |i| from + (to - from) * (i as f64 + 0.5) / n)
     };
+    // where a side goes roughly, millimetres from its place, from one end to the other
+    let rough = |from: f64, to: f64, seen: &dyn Fn(f64, f64) -> f64| -> Vec<f64> {
+        let steps = ((to - from) * px / 2.0) as usize;
+        let far = (BOWED * px) as i32;
+        let rows: Vec<Vec<f64>> = (0..steps)
+            .map(|n| {
+                let along = from + (to - from) * (n as f64 + 0.5) / steps as f64;
+                (-far..=far).map(|by| seen(along, f64::from(by) / px) / 255.0).collect()
+            })
+            .collect();
+        trail(&rows, px as usize).into_iter().map(|i| (i as i32 - far) as f64 / px).collect()
+    };
+    let near = |way: &[f64], share: f64| way[((share * way.len() as f64) as usize).min(way.len() - 1)];
+    let tone = |x: f64, y: f64| f64::from(crate::plane::sample(dark, x * px, y * px));
     for x in [a.0, c.0] {
+        let way = rough(a.1, c.1, &|y, by| tone(x + by, y));
         for y in parts(a.1, c.1) {
-            let seen = |by: f64| mean(dark, px, (x + by, y - PART / 2.0), (x + by, y + PART / 2.0));
-            right.extend(offset(seen, px, REACH, LEAST).map(|by| ((x, y), by)));
+            let by = near(&way, (y - a.1) / (c.1 - a.1));
+            let seen = |more: f64| mean(dark, px, (x + by + more, y - PART / 2.0), (x + by + more, y + PART / 2.0));
+            right.extend(offset(seen, px, CLOSE, LEAST).map(|more| ((x, y), by + more)));
         }
     }
     for y in [a.1, c.1] {
+        let way = rough(a.0, c.0, &|x, by| tone(x, y + by));
         for x in parts(a.0, c.0) {
-            let seen = |by: f64| mean(dark, px, (x - PART / 2.0, y + by), (x + PART / 2.0, y + by));
-            down.extend(offset(seen, px, REACH, LEAST).map(|by| ((x, y), by)));
+            let by = near(&way, (x - a.0) / (c.0 - a.0));
+            let seen = |more: f64| mean(dark, px, (x - PART / 2.0, y + by + more), (x + PART / 2.0, y + by + more));
+            down.extend(offset(seen, px, CLOSE, LEAST).map(|more| ((x, y), by + more)));
         }
     }
     Bend::fitted(page, &right, &down)

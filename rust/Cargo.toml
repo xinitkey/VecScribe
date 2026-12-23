@@ -32,3 +32,7 @@ opt-level = 2
 
 [profile.test]
 opt-level = 1
+
+# fitting letters to a photo is all arithmetic
+[profile.test.package.vecscribe-handwriting]
+opt-level = 3

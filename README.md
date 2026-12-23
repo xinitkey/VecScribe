@@ -34,8 +34,8 @@ works without a plotter too: a simulated one is built in.
 - **Draw photos** as lines, contours, waves, hatching, shading or a pen drawing.
 - **Draw DXF, SVG and vector PDF drawings** to scale, with dashed and thick lines and technical lettering after GOST
   2.304.
-- **Arrange things on the sheet.** Drag pictures to any place, the text goes around them; pull a corner to change the
-  size.
+- **Arrange things on the sheet.** Drag pictures and tables to any place, the text goes around them; pull an edge to
+  change the size.
 - **Read the text of a photo**, to correct it and have it written by hand. Your own computer does this.
 - **Write in your own hand.** Write the letters on a squared notebook sheet, take a photo, and the program makes a font
   of them. No printer is needed.
@@ -136,11 +136,12 @@ You need a sheet of a notebook with 5 mm squares, a ruler and a dark pen. On the
 
 1. Draw a frame on the lines of the paper, 27 squares wide and 34 high. Fill in squares in its top left corner: one on the
    sheet of Russian letters, two on that of digits and signs, three on that of Latin letters.
-2. Write the letters in order, as the picture shows. Each has a place 3 squares wide and 4 high: small letters are one
-   square high, capitals and digits two. Skip what you do not need.
-3. Photograph every sheet from above, in even light, with the whole frame in the picture, and choose the photos. The
-   program shows the letters it has found and a line written with them. You can leave out those that failed. What your font
-   does not have is written with the program's own.
+2. Write the letters as the picture shows, in the same order and the same rows. There is no need to count squares exactly,
+   only leave some space between letters and between rows. Small letters are about one square high, capitals and digits
+   two. Write as you always do, and skip what you do not need.
+3. Photograph every sheet with the whole frame in the picture, and choose the photos. From above, near and in even light is
+   best, but a picture taken at an angle is read too. The program shows the letters it has found and a line written with
+   them. You can leave out those that failed. What your font does not have is written with the program's own.
 
 When a sheet is filled in two or three times, its letters take turns and the writing looks more alive. A printed form will
 do instead of a notebook: download it in the same place or let the plotter write it.

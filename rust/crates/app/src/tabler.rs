@@ -61,6 +61,8 @@ pub struct Model {
     pub header: bool,
     /// Where the table stands on the sheet.
     pub place: Align,
+    /// The words that say a place of its own, `x=20 y=40 sheet=2`: it was dragged there on the sheet.
+    pub spot: Vec<String>,
 }
 
 /// Rows `r0..=r1` of columns `c0..=c1`.
@@ -107,6 +109,7 @@ impl Model {
             widths: vec![None; width],
             header: true,
             place: Align::Left,
+            spot: Vec::new(),
         }
     }
 
@@ -151,6 +154,7 @@ impl Model {
             Align::Center => options.push("center".to_owned()),
             Align::Right => options.push("right".to_owned()),
         }
+        options.extend(self.spot.iter().cloned());
         if !self.header {
             options.push("noheader".to_owned());
         }
@@ -280,7 +284,8 @@ impl Model {
             })
             .collect();
         let height = self.rows.len();
-        Self { rows, aligns: vec![Align::Left; height], widths: vec![None; height], header: self.header, place: self.place }
+        let (aligns, widths) = (vec![Align::Left; height], vec![None; height]);
+        Self { rows, aligns, widths, header: self.header, place: self.place, spot: self.spot.clone() }
     }
 
     /// A change of columns done to rows.
@@ -531,6 +536,7 @@ pub fn table_at(lines: &[&str], i: usize) -> Option<Placed> {
             widths: (0..width).map(|c| widths.get(c).copied().flatten()).collect(),
             header: !words.contains(&"noheader"),
             place: place.unwrap_or_default(),
+            spot: words.iter().filter(|w| crate::frames::says_place(w)).map(|&w| w.to_owned()).collect(),
         },
     })
 }
@@ -836,6 +842,8 @@ pub struct Dialog {
     widths: Vec<String>,
     /// The column whose width was typed last: one step back for all of it.
     typing_width: Option<usize>,
+    /// The place of its own that the table had, as its words; none if it stands in the text.
+    spot: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -848,6 +856,8 @@ pub enum Msg {
     Width(usize, String),
     Tool(Tool),
     Header(bool),
+    /// Whether it keeps its own place on the sheet or goes back into the text.
+    Free(bool),
     Undo,
     Save,
     Remove,
@@ -905,6 +915,7 @@ fn text_of(content: &text_editor::Content) -> String {
 impl Dialog {
     pub fn new(model: Model, lines: Option<(usize, usize)>) -> Self {
         let mut d = Self {
+            spot: model.spot.clone(),
             model,
             lines,
             from: (0, 0),
@@ -1038,6 +1049,11 @@ impl Dialog {
             Msg::Header(on) => {
                 self.history.push(self.model.clone());
                 self.model.header = on;
+                none()
+            }
+            Msg::Free(on) => {
+                self.history.push(self.model.clone());
+                self.model.spot = if on { self.spot.clone() } else { Vec::new() };
                 none()
             }
             Msg::Undo => {
@@ -1244,6 +1260,13 @@ impl Dialog {
             tools,
             container(grid).max_height(460.0),
             checkbox(m.header).label(lang.t("tableHeader")).text_size(13).on_toggle(Msg::Header),
+            (!self.spot.is_empty()).then(|| {
+                let label = lang.own(
+                    "Стоит на своём месте листа. Без галочки вернётся в текст",
+                    "Stands at a place of its own. Without the tick it goes back into the text",
+                );
+                checkbox(!m.spot.is_empty()).label(label).text_size(13).on_toggle(Msg::Free)
+            }),
             text(hint).size(12).color(soft),
             foot,
         ]
@@ -1323,6 +1346,15 @@ mod tests {
         let centred = model("<!-- table: center -->\n| a |\n|---|\n| b |");
         assert_eq!(centred.place, Align::Center);
         assert_eq!(show(&centred.insert_row(1)).lines().next(), Some("<!-- table: center -->"), "the place is kept");
+        let free = model("<!-- table: 20 x=30 y=40.5 sheet=2 noheader -->\n| a |\n|---|\n| b |");
+        assert_eq!(free.widths, [Some(20.0)]);
+        let first = "<!-- table: 20 x=30 y=40.5 sheet=2 noheader -->";
+        assert_eq!(show(&free.insert_row(1)).lines().next(), Some(first), "so is one of its own");
+        let mut dialog = Dialog::new(free, Some((0, 4)));
+        for (on, line) in [(false, "<!-- table: 20 noheader -->"), (true, first)] {
+            let _ = dialog.update(Msg::Free(on), false);
+            assert_eq!(show(&dialog.model).lines().next(), Some(line));
+        }
         assert!(tables_of("a | b\nc | d\n\n```\n| a | b |\n|---|---|\n```").is_empty());
         assert!(tables_of("|\n|-|\n|").is_empty(), "no cells");
     }

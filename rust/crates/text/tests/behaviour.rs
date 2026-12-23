@@ -265,6 +265,24 @@ fn write_back() -> &'static str {
 }
 
 #[test]
+fn a_table_at_a_place_of_its_own() {
+    let place = |options: &str| {
+        let blocks = markdown(&format!("<!-- table: {options} -->\n| a | b |\n|---|---|\n| c | d |"));
+        let Kind::Table(table) = &blocks[0].kind else { panic!("{:?}", blocks[0]) };
+        (table.place.map(|p| (p.sheet, p.x, p.y)), table.widths.clone(), to_markdown(&blocks))
+    };
+    let (at, widths, written) = place("20 * noheader x=20,5 y=40mm sheet=2");
+    assert_eq!((at, widths), (Some((2, 20.5, 40.0)), vec![Some(20.0), None]));
+    assert_eq!(written.lines().next(), Some("<!-- table: 20 * noheader x=20.5 y=40 sheet=2 -->"));
+    // the first sheet need not be said, and the last word counts
+    let (at, _, written) = place("x=5 x=7 y=-3 sheet=1");
+    assert_eq!((at, written.lines().next()), (Some((1, 7.0, 0.0)), Some("<!-- table: x=7 y=0 -->")));
+    for options in ["x=20", "y=20", "x= y=20", "x=a y=20", "x=nan y=20", "sheet=2"] {
+        assert_eq!(place(options).0, None, "{options}");
+    }
+}
+
+#[test]
 fn odd_shapes_are_cells_of_their_own() {
     let blocks = markdown("| a | b |\n|---|---|\n| ^^ | << |");
     let Kind::Table(table) = &blocks[0].kind else { panic!("{:?}", blocks[0]) };

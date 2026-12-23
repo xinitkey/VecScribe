@@ -21,6 +21,8 @@ struct Node {
     spoiled: f64,
     /// The farthest the ink comes out of it in a point too short for a stroke: the tip of a sharp corner.
     tip: Option<Xy>,
+    /// The same where the pen went far out of it and back over its own ink, as in the middle of a "B".
+    turn: Option<Xy>,
 }
 
 /// The skeleton between two nodes; a ring without any has none.
@@ -35,15 +37,15 @@ struct Edge {
 /// One end of an edge: the edge, and 0 for its first point or 1 for its last.
 type End = (usize, usize);
 
-fn minus(a: Xy, b: Xy) -> Xy {
+pub(crate) fn minus(a: Xy, b: Xy) -> Xy {
     (a.0 - b.0, a.1 - b.1)
 }
 
-fn plus(a: Xy, b: Xy, k: f64) -> Xy {
+pub(crate) fn plus(a: Xy, b: Xy, k: f64) -> Xy {
     (a.0 + b.0 * k, a.1 + b.1 * k)
 }
 
-fn far(a: Xy, b: Xy) -> f64 {
+pub(crate) fn far(a: Xy, b: Xy) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
@@ -91,7 +93,7 @@ impl Skeleton {
         f64::from(self.half[y * self.mask.width() + x])
     }
 
-    fn inked(&self, p: Xy) -> bool {
+    pub(crate) fn inked(&self, p: Xy) -> bool {
         self.mask.at(p.0.round() as isize, p.1.round() as isize)
     }
 
@@ -144,7 +146,7 @@ impl Skeleton {
             let n = members.len() as f64;
             let at = members.iter().fold((0.0, 0.0), |sum, &p| plus(sum, p, 1.0 / n));
             let half = self.half_at(at);
-            nodes.push(Node { at, half, spoiled: 1.4 * half, tip: None });
+            nodes.push(Node { at, half, spoiled: 1.4 * half, tip: None, turn: None });
         }
 
         let mut edges = Vec::new();
@@ -209,11 +211,19 @@ impl Skeleton {
                         return false;
                     }
                     let (end, at) = (nodes[end], nodes[fork].at);
-                    let most = if there_and_back(edges, i, fork, at, pen) { 5.0 * pen } else { 1.3 * pen };
-                    if far(end.at, at) + end.half - nodes[fork].half > most {
+                    // a stroke that comes round to its own fork is longer than that
+                    let turn = Turn::at(edges, i, fork, at, pen);
+                    let sharp = turn == Turn::Sharp && length(&edges[i].points) < 5.0 * pen;
+                    let most = if sharp { 5.0 * pen } else { 1.3 * pen };
+                    // nor is one a dead end that comes round to where it began and all but meets itself
+                    let round = length(&edges[i].points) > 3.0 * most;
+                    if round || far(end.at, at) + end.half - nodes[fork].half > most {
                         return false;
                     }
                     let tip = self.tip(end.at, direction(at, end.at), pen).unwrap_or(end.at);
+                    if turn != Turn::None && far(tip, at) > 1.3 * pen {
+                        nodes[fork].turn = Some(tip);
+                    }
                     if nodes[fork].tip.is_none_or(|other| far(other, at) < far(tip, at)) {
                         nodes[fork].tip = Some(tip);
                     }
@@ -230,16 +240,23 @@ impl Skeleton {
 
     /// An edge without what its nodes spoiled; where it ends freely, it goes on to where the pen was.
     fn cleaned(&self, edge: &Edge, nodes: &[Node], ends_at: &[Vec<End>], pen: f64) -> Clean {
+        /// An edge so many times longer than the way between its ends is most of a ring, and no more than this share of it is
+        /// taken off at either end.
+        const ROUND: f64 = 1.8;
+        const LOOP_KEPT: f64 = 0.14;
         let mut points = edge.points.clone();
         let Some(ends) = edge.nodes else { return Clean { points, out: [(0.0, 0.0); 2] } };
         let look = (2.5 * pen).ceil() as usize;
         let middle = points[points.len() / 2];
         let whole = [nodes[ends[0]].at, nodes[ends[1]].at];
+        // of a small loop its fork would spoil nearly all
+        let long = length(&points);
+        let most = if long > ROUND * far(whole[0], whole[1]) { LOOP_KEPT * long } else { f64::INFINITY };
         // the last point first, so that the end at hand is always the last one
         for side in [1, 0] {
             let node = &nodes[ends[side]];
             let free = ends_at[ends[side]].len() == 1;
-            let cut = if free { 0.8 * node.half } else { node.spoiled };
+            let cut = if free { 0.8 * node.half } else { node.spoiled.min(most) };
             let kept = points.iter().rposition(|&p| far(p, node.at) > cut).map_or(0, |i| i + 1);
             points.truncate(kept);
             if points.is_empty() {
@@ -305,7 +322,14 @@ impl Skeleton {
                 let from = (clean[end.0].end(end.1), clean[end.0].out[end.1]);
                 let to = (clean[other.0].end(other.1), clean[other.0].out[other.1]);
                 let at = node(end).unwrap_or_default();
-                let bridge = self.corner(from, to, nodes[at].tip).unwrap_or_else(|| curve(from, to));
+                let corner = self.corner(from, to, nodes[at].tip);
+                // where the pen went far out, a way that does not is wrong
+                let bridge = match (corner, nodes[at].turn) {
+                    (Some(way), Some(tip)) if way.iter().any(|&p| far(p, tip) < 2.0) => way,
+                    (_, Some(tip)) => vec![nodes[at].at, tip, nodes[at].at],
+                    (Some(way), None) => way,
+                    (None, None) => curve(from, to),
+                };
                 passes.entry(at).or_default().extend(&bridge);
                 points.extend(bridge);
                 if other == start {
@@ -424,22 +448,42 @@ fn degrees(edges: &[Edge], nodes: usize) -> Vec<usize> {
     out
 }
 
-/// Whether an edge that ends freely is where the pen went to a sharp corner and came back over its own ink: the two others
-/// at the fork both go on from it, close to each other.
-fn there_and_back(edges: &[Edge], stem: usize, fork: usize, at: Xy, pen: f64) -> bool {
-    let look = (4.0 * pen) as usize;
-    let mut ways = Vec::new();
-    for (i, e) in edges.iter().enumerate() {
-        for side in (0..2).filter(|&side| e.nodes.is_some_and(|n| n[side] == fork)) {
-            let last = e.points.len() - 1;
-            let there = e.points[if side == 0 { look.min(last) } else { last - look.min(last) }];
-            ways.push((i == stem, direction(at, there)));
+/// How the pen went at a fork of three where one edge ends freely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    /// To a sharp corner and back over its own ink: the two others both go on from it, close to each other.
+    Sharp,
+    /// The same, but the two others part, as the bows of a "B" do.
+    Wide,
+    /// It did not turn there.
+    None,
+}
+
+impl Turn {
+    fn at(edges: &[Edge], stem: usize, fork: usize, at: Xy, pen: f64) -> Self {
+        let look = (4.0 * pen) as usize;
+        let mut ways = Vec::new();
+        let mut short = false;
+        // the bows of a "B" whose middle does not reach the stem are one edge
+        let ring = edges.iter().any(|e| e.nodes == Some([fork, fork]));
+        for (i, e) in edges.iter().enumerate() {
+            for side in (0..2).filter(|&side| e.nodes.is_some_and(|n| n[side] == fork)) {
+                let last = e.points.len() - 1;
+                let there = e.points[if side == 0 { look.min(last) } else { last - look.min(last) }];
+                ways.push((i == stem, direction(at, there)));
+                short |= i != stem && last < look;
+            }
         }
-    }
-    let (out, others): (Vec<_>, Vec<_>) = ways.into_iter().partition(|w| w.0);
-    match (&out[..], &others[..]) {
-        ([(_, out)], [(_, a), (_, b)]) => dot(*a, *b) > 0.3 && dot(*out, *a) < -0.5 && dot(*out, *b) < -0.5,
-        _ => false,
+        let (out, others): (Vec<_>, Vec<_>) = ways.into_iter().partition(|w| w.0);
+        let (&[(_, out)], &[(_, a), (_, b)]) = (&out[..], &others[..]) else { return Self::None };
+        let back = dot(out, a).max(dot(out, b));
+        if dot(a, b) > 0.3 && back < -0.5 {
+            Self::Sharp
+        } else if !short && back < if ring { 0.6 } else { 0.2 } && dot(out, direction((0.0, 0.0), plus(a, b, 1.0))) < -0.7 {
+            Self::Wide
+        } else {
+            Self::None
+        }
     }
 }
 
@@ -458,7 +502,13 @@ fn close_bridges(edges: &mut Vec<Edge>, nodes: &mut [Node], pen: f64) {
         edges.remove(i);
         let (p, q) = (nodes[a], nodes[b]);
         let at = ((p.at.0 + q.at.0) / 2.0, (p.at.1 + q.at.1) / 2.0);
-        nodes[a] = Node { at, half: p.half.max(q.half), spoiled: long / 2.0 + p.spoiled.max(q.spoiled), tip: p.tip.or(q.tip) };
+        nodes[a] = Node {
+            at,
+            half: p.half.max(q.half),
+            spoiled: long / 2.0 + p.spoiled.max(q.spoiled),
+            tip: p.tip.or(q.tip),
+            turn: p.turn.or(q.turn),
+        };
         for node in edges.iter_mut().filter_map(|e| e.nodes.as_mut()).flatten() {
             if *node == b {
                 *node = a;
@@ -551,7 +601,7 @@ pub(crate) fn smoothed(points: &[Xy], sigma: f64) -> Vec<Xy> {
 }
 
 /// Points about `step` apart along a line, with both its ends.
-fn evenly(points: &[Xy], step: f64) -> Vec<Xy> {
+pub(crate) fn evenly(points: &[Xy], step: f64) -> Vec<Xy> {
     let long = length(points);
     let count = (long / step).round() as usize;
     if points.len() < 2 || count == 0 {

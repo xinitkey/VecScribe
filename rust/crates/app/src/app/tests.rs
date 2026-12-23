@@ -1,6 +1,7 @@
 //! The window as a person uses it, without drawing it.
 
 use super::*;
+use iced::{Point, mouse};
 
 fn home(name: &str) -> PathBuf {
     let home = std::env::temp_dir().join(format!("vecscribe-app-{name}-{}", std::process::id()));
@@ -109,6 +110,130 @@ fn lists_go_on_and_formulas_are_filled_in_place_by_place() {
     let _ = app.update(Message::MarkKey(MarkKey::Enter));
     let _ = app.update(Message::Mark(Tool::Bold));
     assert!(!app.text().contains("**"), "plain text has no bar");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_card_of_a_blank_sheet_is_closed_for_now_or_for_good() {
+    let (mut app, home) = laid_out("blank", "");
+    app.tour = None;
+    assert!(app.shows_blank_page());
+    let _ = app.view();
+    let _ = app.update(Message::CloseBlank);
+    assert!(!app.shows_blank_page() && kept::choices(&home).blank_card, "closed, but not for good");
+    // chosen in the settings it is back at once
+    let _ = app.update(Message::BlankCard(true));
+    assert!(app.shows_blank_page());
+    let _ = app.update(Message::BlankCard(false));
+    assert!(!app.shows_blank_page() && !kept::choices(&home).blank_card, "never again");
+    let _ = app.update(Message::OpenSettings);
+    let _ = app.view();
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn pulled_panels_are_kept_and_put_back() {
+    let home = home("panels");
+    let (mut app, _) = App::with_home(home.clone(), Start::default());
+    let usual = app.layout;
+    let _ = app.update(Message::Pull(Edge::Left, Some(usual.left + 40.0)));
+    let _ = app.update(Message::Pull(Edge::Text, Some(usual.editor - 60.0)));
+    assert_eq!(app.layout.right, usual.right, "the other panel stays");
+    assert_eq!(kept::choices(&home).panels, Panels::default(), "nothing is written while the hand moves");
+    let _ = app.update(Message::Pulled);
+    let _ = app.view();
+    let (left, text) = (app.layout.left, app.layout.editor);
+    assert!((left - usual.left - 40.0).abs() < 1.0 && (text - usual.editor + 60.0).abs() < 1.0);
+    drop(app);
+    // the next start has them, and there is a way back
+    let (mut app, _) = App::with_home(home.clone(), Start::default());
+    assert_eq!((app.layout.left, app.layout.editor), (left, text));
+    let _ = app.update(Message::Pull(Edge::Left, None));
+    assert_eq!((app.layout.left, app.layout.editor), (usual.left, text));
+    let _ = app.update(Message::UsualSizes);
+    assert_eq!((app.layout.editor, kept::choices(&home).panels), (usual.editor, Panels::default()));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The whole window without a screen: the mouse goes through every layer of it, as it does on a screen.
+struct Screen {
+    tree: iced::advanced::widget::Tree,
+    renderer: iced::Renderer,
+}
+
+impl Screen {
+    fn new() -> Self {
+        use iced::advanced::renderer::Headless;
+        let renderer = smol::block_on(iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia")));
+        Self { tree: iced::advanced::widget::Tree::empty(), renderer: renderer.expect("tiny-skia") }
+    }
+
+    /// Lets the window hear of the mouse, tells the program what it answers, and gives the shape of the pointer.
+    fn mouse(&mut self, app: &mut App, event: Option<mouse::Event>, at: Point) -> (mouse::Interaction, usize) {
+        use iced::advanced::{Layout, Shell, clipboard, layout::Limits};
+        let mut said = Vec::new();
+        let mut view = app.view();
+        self.tree.diff(&view);
+        let node = view.as_widget_mut().layout(&mut self.tree, &self.renderer, &Limits::new(iced::Size::ZERO, WINDOW));
+        let (all, cursor) = (iced::Rectangle::with_size(WINDOW), mouse::Cursor::Available(at));
+        if let Some(event) = event {
+            let mut shell = Shell::new(&mut said);
+            let (event, layout) = (Event::Mouse(event), Layout::new(&node));
+            let hears = view.as_widget_mut();
+            hears.update(&mut self.tree, &event, layout, cursor, &self.renderer, &mut clipboard::Null, &mut shell, &all);
+        }
+        let shape = view.as_widget().mouse_interaction(&self.tree, Layout::new(&node), cursor, &all, &self.renderer);
+        drop(view);
+        let n = said.len();
+        for message in said {
+            let _ = app.update(message);
+        }
+        (shape, n)
+    }
+
+    fn drag(&mut self, app: &mut App, from: Point, to: Point) {
+        self.mouse(app, Some(mouse::Event::CursorMoved { position: from }), from);
+        self.mouse(app, Some(mouse::Event::ButtonPressed(mouse::Button::Left)), from);
+        self.mouse(app, Some(mouse::Event::CursorMoved { position: to }), to);
+        self.mouse(app, Some(mouse::Event::ButtonReleased(mouse::Button::Left)), to);
+    }
+
+    /// The first of the places where the pointer has that shape.
+    #[track_caller]
+    fn find(&mut self, app: &mut App, shape: mouse::Interaction, places: impl Iterator<Item = Point>) -> Point {
+        let mut places = places;
+        places.find(|&at| self.mouse(app, None, at).0 == shape).expect("such a place")
+    }
+}
+
+#[test]
+fn the_mouse_reaches_the_edges_and_the_cross_through_the_whole_window() {
+    let (mut app, home) = laid_out("screen", "");
+    // nothing of the first start lies over the window
+    (app.tour, app.question, app.welcome) = (None, None, false);
+    let mut screen = Screen::new();
+    let was = app.layout;
+    let beside = |x: f32| (0..WINDOW.width as i32).map(move |n| Point::new(x + n as f32, 190.0));
+    let edge = screen.find(&mut app, mouse::Interaction::ResizingHorizontally, beside(0.0));
+    screen.drag(&mut app, edge, Point::new(edge.x + 60.0, 300.0));
+    assert_eq!(app.layout.left, (was.left + 60.0).round());
+    let edge = screen.find(&mut app, mouse::Interaction::ResizingHorizontally, beside(edge.x + 120.0));
+    screen.drag(&mut app, edge, Point::new(edge.x + 30.0, 190.0));
+    assert_eq!(app.layout.right, (was.right - 30.0).round());
+    // the text field is pulled out of what scrolls, and the mouse leaves the panel on the way
+    let down = (150..WINDOW.height as i32).map(|y| Point::new(was.left / 2.0, y as f32));
+    let edge = screen.find(&mut app, mouse::Interaction::ResizingVertically, down);
+    screen.drag(&mut app, edge, Point::new(900.0, edge.y + 80.0));
+    assert_eq!(app.layout.editor, (was.editor + 80.0).round());
+    assert_eq!(kept::choices(&home).panels, app.choices.panels, "kept when it is let go");
+    // the cross is the highest thing to press on the sheet
+    let _ = app.update(Message::UsualSizes);
+    let (left, right) = (was.left as i32 + 60, (WINDOW.width - was.right) as i32 - 60);
+    let sheet = (60..700).step_by(3).flat_map(|y| (left..right).step_by(6).map(move |x| Point::new(x as f32, y as f32)));
+    let cross = screen.find(&mut app, mouse::Interaction::Pointer, sheet);
+    assert!(app.shows_blank_page());
+    screen.drag(&mut app, cross, cross);
+    assert!(!app.shows_blank_page());
     let _ = std::fs::remove_dir_all(&home);
 }
 

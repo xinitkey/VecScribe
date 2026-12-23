@@ -1,10 +1,13 @@
 //! An ordinary sheet of a squared notebook instead of the form: a frame drawn along its lines, a filled square or two in
 //! the corner to tell which sheet it is, and letters written three squares apart.
 
+use vecscribe_geometry::in_parallel;
 use vecscribe_imaging::Grey;
 
-use crate::area::{Area, Room};
+use crate::area::{Area, Owners, Room};
 use crate::bend::{across, mean};
+use crate::ink::{Level, Patch};
+use crate::rows::{self, Bounds, Written};
 use crate::{Sheet, sheet};
 
 /// A square of the paper, millimetres.
@@ -18,8 +21,12 @@ const STANDS: usize = 3;
 pub(crate) const FIRST: usize = 2;
 /// Around the frame on a straightened sheet, millimetres.
 pub(crate) const MARGIN: f64 = 4.0;
-/// A letter may go so far out of its squares.
-const BEYOND: f64 = 2.5;
+/// Half a square.
+const HALF: f64 = SQUARE / 2.0;
+/// Around the filled squares nothing is taken for a letter, millimetres.
+const BESIDE_FILLED: f64 = 1.5;
+/// The least of the usual ink that is still taken for writing.
+const FAINT: f64 = 0.35;
 /// How far from its place the frame may be drawn.
 const ASKEW: f64 = 1.3;
 
@@ -53,40 +60,128 @@ pub(crate) fn corners((across, down): Squares) -> [(f64, f64); 4] {
     [at(0, 0), at(across, 0), at(across, down), at(0, down)]
 }
 
-/// Where the letters of a sheet are; the frame is looked for on the straightened sheet, for hardly anybody draws it
-/// exactly along the lines.
-pub(crate) fn areas(sheet: Sheet, frame: Squares, dark: &Grey, px: f64) -> Vec<Area> {
-    let (width, height) = (LETTER.0 as f64 * SQUARE, LETTER.1 as f64 * SQUARE);
-    let above = STANDS as f64 * SQUARE;
-    places(sheet)
-        .map(|(ch, (column, row))| {
-            let (x, y) = at(column, row);
-            // of the frame's sides only these can be near: there is a row of squares over the first letters
-            let on_frame = [column == 0, false, column + LETTER.0 == frame.0, row + LETTER.1 == frame.1];
-            let ends = [((x, y), (x, y + height)), ((x, y), (x, y)), ((x + width, y), (x + width, y + height)), {
-                ((x, y + height), (x + width, y + height))
-            }];
-            let sides = std::array::from_fn(|i| if on_frame[i] { BEYOND + reach(dark, px, ends[i], i) } else { 0.0 });
-            let clear = |lines: usize, first: usize, last: usize| {
-                let within = (0..=lines).filter(move |&i| !(i == 0 && on_frame[first] || i == lines && on_frame[last]));
-                within.map(|i| BEYOND + i as f64 * SQUARE).collect()
-            };
-            Area {
-                ch,
-                x: x - BEYOND,
-                y: y - BEYOND,
-                width: width + 2.0 * BEYOND,
-                height: height + 2.0 * BEYOND,
-                left: BEYOND,
-                line: BEYOND + above,
-                room: Room { across: width, above, below: height - above },
-                level: clear(LETTER.1, 1, 3),
-                upright: clear(LETTER.0, 0, 2),
-                sides,
-                shared: true,
+/// Where the letters of a sheet usually are: the line the row stands on.
+pub(crate) fn usual_line(row: usize) -> f64 {
+    at(0, FIRST + row * LETTER.1 + STANDS).1
+}
+
+/// Where the letters of a sheet are, and how dark its ink is; none when it is empty.
+pub(crate) fn areas(sheet: Sheet, frame: Squares, dark: &Grey, px: f64) -> (Vec<Area>, Option<Level>) {
+    let (clear, level) = cleared(sheet, frame, dark, px);
+    let limit = level.map_or(f64::INFINITY, |level| FAINT * level.ink);
+    let Written { places, owners } = rows::written(sheet, &clear, limit, px);
+    let (across, above) = (LETTER.0 as f64 * SQUARE, STANDS as f64 * SQUARE);
+    let room = Room { across, above, below: LETTER.1 as f64 * SQUARE - above };
+    let areas = places.iter().enumerate().map(|(i, place)| {
+        let here = Bounds { left: place.x - 1.0, top: place.line - SQUARE, right: place.x + 1.0, bottom: place.line };
+        let Part { x, y, width, height, level, upright, sides } = Part::around(place.ink.unwrap_or(here), frame, dark, px);
+        let cut = |mm: f64| (mm * px).round() as usize;
+        let map = owners.cropped(cut(x), cut(y), cut(width), cut(height));
+        Area {
+            ch: place.ch,
+            x,
+            y,
+            width,
+            height,
+            left: place.x - across / 2.0 - x,
+            line: place.line - y,
+            room,
+            level,
+            upright,
+            sides,
+            owners: Some(Owners { own: i as u8 + 1, map }),
+        }
+    });
+    (areas.collect(), level)
+}
+
+/// The straightened sheet without the lines of the paper, the frame and the filled squares, and how dark its ink is.
+fn cleared(sheet: Sheet, frame: Squares, dark: &Grey, px: f64) -> (Grey, Option<Level>) {
+    /// Squares of a part that is cleared at once.
+    const PART: Squares = (3, 4);
+    let of = |(column, row): Squares| {
+        let (left, top) = (column.min(frame.0 - PART.0), row.min(frame.1 - PART.1));
+        let part = Part::of((left, top), (left + PART.0, top + PART.1), frame, dark, px);
+        let Part { x, y, width, height, level, upright, sides } = part;
+        let room = Room { across: width, above: height, below: 0.0 };
+        Area { ch: ' ', x, y, width, height, left: 0.0, line: height, room, level, upright, sides, owners: None }
+    };
+    let parts = (0..frame.1).step_by(PART.1).flat_map(|row| (0..frame.0).step_by(PART.0).map(move |column| (column, row)));
+    let patches: Vec<Patch> = parts.map(|part| Patch::of(dark, px, of(part))).collect();
+    // the filled squares are in the first part, and darker than writing
+    let level = Level::of(&patches[1..]);
+    let (width, height) = (dark.width(), dark.height());
+    let mut out = vec![0; width * height];
+    if let Some(level) = level {
+        for clear in in_parallel(patches.len(), |i| patches[i].cleared(level)).iter().zip(&patches) {
+            let (clear, area) = (clear.0, clear.1.area());
+            let (left, top) = ((area.x * px).round() as usize, (area.y * px).round() as usize);
+            for y in 0..clear.height().min(height - top) {
+                let from = (top + y) * width + left;
+                out[from..from + clear.width()].copy_from_slice(clear.row(y));
             }
-        })
-        .collect()
+        }
+    }
+    let filled = at(usize::from(sheet.number()), 1);
+    let (right, bottom) = (((filled.0 + BESIDE_FILLED) * px) as usize, ((filled.1 + BESIDE_FILLED) * px) as usize);
+    (0..bottom).for_each(|y| out[y * width..y * width + right].fill(0));
+    (Grey::new(width, height, out), level)
+}
+
+/// A part of the straightened sheet from the middle of a square to the middle of another, millimetres.
+struct Part {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    /// The lines of the paper in it, from its top and from its left side.
+    level: Vec<f64>,
+    upright: Vec<f64>,
+    /// How far the frame reaches into it.
+    sides: [f64; 4],
+}
+
+impl Part {
+    /// With these lines of the paper in it, counted from the top left corner of the frame, and half a square around them.
+    fn of(first: Squares, last: Squares, frame: Squares, dark: &Grey, px: f64) -> Self {
+        let ((left, top), (right, bottom)) = (at(first.0, first.1), at(last.0, last.1));
+        let on_frame = [first.0 == 0, first.1 == 0, last.0 == frame.0, last.1 == frame.1];
+        let ends = [
+            ((left, top), (left, bottom)),
+            ((left, top), (right, top)),
+            ((right, top), (right, bottom)),
+            ((left, bottom), (right, bottom)),
+        ];
+        let clear = |lines: usize, first: usize, last: usize| {
+            let within = (0..=lines).filter(move |&i| !(i == 0 && on_frame[first] || i == lines && on_frame[last]));
+            within.map(|i| HALF + i as f64 * SQUARE).collect()
+        };
+        Self {
+            x: left - HALF,
+            y: top - HALF,
+            width: right - left + SQUARE,
+            height: bottom - top + SQUARE,
+            level: clear(last.1 - first.1, 1, 3),
+            upright: clear(last.0 - first.0, 0, 2),
+            sides: std::array::from_fn(|i| if on_frame[i] { HALF + reach(dark, px, ends[i], i) } else { 0.0 }),
+        }
+    }
+
+    /// The least one that some ink fits into with paper around it, and with enough of the lines to see them beside it.
+    fn around(ink: Bounds, frame: Squares, dark: &Grey, px: f64) -> Self {
+        /// Around the ink, millimetres.
+        const PAPER: f64 = 1.5;
+        let lines = |from: f64, to: f64, most: usize| {
+            let first = ((from - PAPER - MARGIN) / SQUARE + 0.5).floor().clamp(0.0, (most - 2) as f64) as usize;
+            let last = ((to + PAPER - MARGIN) / SQUARE - 0.5).ceil().clamp(0.0, most as f64) as usize;
+            // letters written wide leave little of a line to be seen
+            let first = if last < first + 3 { first.min(most - 3) } else { first };
+            (first, last.max(first + 3))
+        };
+        let (left, right) = lines(ink.left, ink.right, frame.0);
+        let (top, bottom) = lines(ink.top, ink.bottom, frame.1);
+        Self::of((left, top), (right, bottom), frame, dark, px)
+    }
 }
 
 /// How far the line of the frame reaches into the squares at its left side, top, right side or bottom.

@@ -1,5 +1,6 @@
 //! Layout and small, local drawings for the editor. No animation clock runs in the application.
 use super::Message;
+use super::edges::{Edge, Panels};
 use iced::widget::canvas::{self, Action, Cache, Frame, Geometry, Path, Program, Stroke};
 use iced::{Color, Element, Event, Point, Rectangle, Renderer, Size, Theme, mouse, window};
 use std::cell::Cell;
@@ -13,15 +14,41 @@ pub(super) struct Layout {
     pub gap: f32,
 }
 
+/// The panels and the text field are no smaller, or they lose their buttons.
+const LEAST_LEFT: f32 = 284.0;
+const LEAST_RIGHT: f32 = 276.0;
+const LEAST_TEXT: f32 = 110.0;
+/// The sheet between the panels keeps so much of the width.
+const PAPER: f32 = 360.0;
+/// What stands above and below the text field: with it the edge under a tall field can still be reached.
+const AROUND_TEXT: f32 = 260.0;
+
 impl Layout {
-    pub fn new(size: Size) -> Self {
+    /// For a window of that size: what a person has given a size keeps it as long as there is room.
+    pub fn new(size: Size, panels: &Panels) -> Self {
         // Keep the text and connection controls legible on a laptop. Let the
         // editor grow with a taller window without pushing the file actions away.
         let gap = if size.width < 1100.0 { 8.0 } else { 14.0 };
-        let left = (size.width * 0.272).clamp(284.0, 412.0);
-        let right = (size.width * 0.249).clamp(276.0, 362.0);
+        let left = panels.left.unwrap_or((size.width * 0.272).min(412.0)).max(LEAST_LEFT);
+        let right = panels.right.unwrap_or((size.width * 0.249).min(362.0)).max(LEAST_RIGHT);
+        // what a smaller window has no room for is taken from both, by what each has to spare
+        let spare = (left - LEAST_LEFT, right - LEAST_RIGHT);
+        let over = left + right - (size.width - 4.0 * gap - PAPER);
+        let part = if over > 0.0 { (over / (spare.0 + spare.1).max(1.0)).min(1.0) } else { 0.0 };
         let editor = (size.height * 0.49 - 114.0).clamp(150.0, 560.0);
-        Self { left, right, editor, gap }
+        let editor = panels.text.map_or(editor, |tall| tall.min(size.height - AROUND_TEXT).max(LEAST_TEXT));
+        Self { left: left - spare.0 * part, right: right - spare.1 * part, editor, gap }
+    }
+
+    /// A size an edge is pulled to, as far as the window lets it: the panel on the other side stays as it is.
+    pub fn within(&self, edge: Edge, wanted: f32, window: Size) -> f32 {
+        let room = window.width - 4.0 * self.gap - PAPER;
+        let (least, most) = match edge {
+            Edge::Left => (LEAST_LEFT, room - self.right),
+            Edge::Right => (LEAST_RIGHT, room - self.left),
+            Edge::Text => (LEAST_TEXT, window.height - AROUND_TEXT),
+        };
+        wanted.min(most).max(least)
     }
 }
 
@@ -311,10 +338,27 @@ mod tests {
     #[test]
     fn both_panels_and_the_preview_fit_laptop_and_desktop_windows() {
         for (w, h) in [(960., 600.), (1024., 700.), (1280., 840.), (1920., 1080.)] {
-            let layout = Layout::new(Size::new(w, h));
+            let layout = Layout::new(Size::new(w, h), &Panels::default());
             let paper = w - layout.left - layout.right - 4.0 * layout.gap;
             assert!(paper >= 360.);
             assert!(layout.editor >= 150. && layout.editor + 360. < h);
         }
+    }
+
+    #[test]
+    fn a_panel_keeps_the_size_it_was_given_while_there_is_room() {
+        let (large, small) = (Size::new(1400.0, 900.0), Size::new(960.0, 620.0));
+        let usual = Layout::new(large, &Panels::default());
+        let given = Panels { left: Some(500.0), right: Some(300.0), text: Some(600.0) };
+        let layout = Layout::new(large, &given);
+        assert_eq!((layout.left, layout.right, layout.editor), (500.0, 300.0, 600.0));
+        // a small window takes from both, and leaves the sheet its room
+        let tight = Layout::new(small, &given);
+        assert!(tight.left >= LEAST_LEFT && tight.right >= LEAST_RIGHT && tight.editor <= 360.0, "{tight:?}");
+        assert!(small.width - tight.left - tight.right - 4.0 * tight.gap >= PAPER - 0.1, "{tight:?}");
+        // one that is pulled stops at the sheet and at its own buttons
+        assert_eq!(usual.within(Edge::Left, 5000.0, large), 1400.0 - 4.0 * usual.gap - PAPER - usual.right);
+        assert_eq!(usual.within(Edge::Right, -50.0, large), LEAST_RIGHT);
+        assert_eq!((usual.within(Edge::Text, 0.0, large), usual.within(Edge::Text, 5000.0, large)), (LEAST_TEXT, 640.0));
     }
 }

@@ -1,6 +1,6 @@
 //! The sheet in the photo: its four corner marks, which way up it is, and which sheet.
 
-use vecscribe_imaging::Grey;
+use vecscribe_imaging::{Filter, Grey};
 
 use crate::blobs::{Blob, blobs};
 use crate::code::{self, SQUARES};
@@ -13,6 +13,9 @@ type Xy = (f64, f64);
 
 /// Marks are looked for in a photo made smaller, so that its longer side has at most this many pixels.
 const LOOKED_AT: usize = 2000;
+/// A small photo is looked at again so many times as large, when that is no larger than this.
+const NEARER: usize = 2;
+const LARGEST: usize = 3400;
 /// The largest thing taken for ink, a share of the longer side: the solid middle of a mark is far smaller.
 const WIDEST: usize = 40;
 /// Ink is so much darker than the paper around it; the first that shows all the marks is taken.
@@ -43,6 +46,23 @@ struct Mark {
 pub(crate) fn find_sheet(photo: &Grey) -> Result<Found, HandwritingError> {
     let smaller = photo.width().max(photo.height()).div_ceil(LOOKED_AT).max(1);
     let small = if smaller > 1 { photo.reduced(smaller, smaller) } else { photo.clone() };
+    let why = match looked_for(&small, smaller as f64) {
+        Err(why) if why != HandwritingError::TooDark => why,
+        found => return found,
+    };
+    // the little marks of a small photo run into themselves unless they are looked at from nearer
+    let (width, height) = (NEARER * small.width(), NEARER * small.height());
+    if width.max(height) <= LARGEST {
+        let nearer = small.resized(width, height, Filter::Bicubic);
+        if let Ok(found) = looked_for(&nearer, smaller as f64 / NEARER as f64) {
+            return Ok(found);
+        }
+    }
+    Err(if soft_all_over(&small) { HandwritingError::Blurred } else { why })
+}
+
+/// The sheet in a picture whose pixels are so many of the photo wide; or the best that can be said if it is not seen whole.
+fn looked_for(small: &Grey, scale: f64) -> Result<Found, HandwritingError> {
     let widest = small.width().max(small.height()) / WIDEST / 2 * 2 + 1;
     let soft = small.gaussian_blur(0.8);
     let paper = soft.max_filter(widest).min_filter(widest);
@@ -60,12 +80,13 @@ pub(crate) fn find_sheet(photo: &Grey) -> Result<Found, HandwritingError> {
         let fours = fours(&marks);
         for four in &fours {
             if let Some((sheet, corners)) = which_sheet(&dark, width, four) {
-                let corners = corners.map(|(x, y)| (x * smaller as f64, y * smaller as f64));
+                // the middle of a pixel is not its corner
+                let to = |v: f64| (v + 0.5) * scale - 0.5;
+                let corners = corners.map(|(x, y)| if scale < 1.0 { (to(x), to(y)) } else { (x * scale, y * scale) });
                 let plane = Plane::through(&MARKS, &corners).ok_or(HandwritingError::NoForm)?;
                 return Ok(Found { sheet, plane });
             }
         }
-        // the best that can be said if no level shows the whole sheet
         let (error, count) = match missing(&marks) {
             _ if !fours.is_empty() => (HandwritingError::UnknownSheet, 4),
             Some(corner) => (HandwritingError::MissingMark(corner), 3),
@@ -75,7 +96,7 @@ pub(crate) fn find_sheet(photo: &Grey) -> Result<Found, HandwritingError> {
             (seen, most) = (Some(error), count);
         }
     }
-    Err(if soft_all_over(&small) { HandwritingError::Blurred } else { seen.unwrap_or(HandwritingError::NoForm) })
+    Err(seen.unwrap_or(HandwritingError::NoForm))
 }
 
 /// Rings with a square in their middle, those most like a mark first.

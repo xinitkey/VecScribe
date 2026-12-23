@@ -7,7 +7,7 @@ VecScribe пишет ваши конспекты, формулы, таблицы
 
 - Своё окно. Браузер не нужен, программа меньше.
 - Для Windows есть установщик, пароль администратора не нужен. Файл без установки тоже остался.
-- Рисунки, фото и чертежи можно поставить в любое место листа, текст их обойдёт.
+- Рисунки, фото, чертежи и таблицы можно поставить мышью в любое место листа, текст их обойдёт.
 - Плоттер засыпает, если им не пользуются: через 15 минут моторы отключаются. Время можно изменить, от 1 до 90 минут.
 - Если программа закрылась или упала посреди листа, перо поднимается и моторы отпускаются.
 - Второй запуск не открывает второе окно, а передаёт файл первому.
@@ -23,7 +23,7 @@ VecScribe пишет ваши конспекты, формулы, таблицы
 - Конспекты, шрифты и настройки сохраняются одним файлом, из него их можно вернуть.
 - Листы сохраняются в PDF такими, какими их напишет плоттер.
 - Горячие клавиши: их список открывает Ctrl+/ (на Mac Cmd+/), и любую можно поменять.
-- Крупный или мелкий вид окна на выбор.
+- Крупный или мелкий вид окна на выбор. Боковые панели и окно текста тянутся за край до удобного размера.
 
 ### Если у вас стоит версия 0.3
 
@@ -78,7 +78,7 @@ program has been written anew: it is now an ordinary window, not a page in the b
 
 - A window of its own. No browser is needed, and the program is smaller.
 - An installer for Windows that needs no administrator password. The file that needs no installing is still there.
-- Pictures, photos and drawings can stand anywhere on the sheet, and the text goes around them.
+- Pictures, photos, drawings and tables can be put anywhere on the sheet with the mouse, and the text goes around them.
 - The plotter falls asleep when it is not used: after 15 minutes its motors are switched off. You can choose 1 to 90
   minutes.
 - If the program closes or fails in the middle of a sheet, the pen is lifted and the motors are let go.
@@ -96,7 +96,7 @@ program has been written anew: it is now an ordinary window, not a page in the b
 - Notes, fonts and settings are saved as one file and can be put back from it.
 - Sheets are saved as a PDF, just as the plotter will write them.
 - Hot keys: Ctrl+/ (Cmd+/ on a Mac) shows them all, and each can be changed.
-- The window can be made larger or smaller.
+- The window can be made larger or smaller. The side panels and the text field are pulled by the edge to a handy size.
 
 ### If you have version 0.3
 

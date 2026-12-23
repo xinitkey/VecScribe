@@ -79,6 +79,8 @@ pub struct Dialog {
     waiting: Vec<PathBuf>,
     /// What was wrong with the photos, or with the font.
     failed: Vec<String>,
+    /// What would make the letters of these photos better.
+    advice: Vec<String>,
     name: String,
 }
 
@@ -223,6 +225,7 @@ impl Dialog {
             busy: false,
             waiting: Vec::new(),
             failed: Vec::new(),
+            advice: Vec::new(),
             name: free_name(lang, fonts),
         }
     }
@@ -262,6 +265,7 @@ impl Dialog {
             Msg::Photos(paths) => {
                 (self.open, self.busy) = (true, true);
                 self.failed.clear();
+                self.advice.clear();
                 return Step::Read(paths, self.paper);
             }
             Msg::Read(photos) => {
@@ -269,6 +273,15 @@ impl Dialog {
                 for photo in photos {
                     match photo {
                         Ok(read) => {
+                            if let Some(words) = read.advice(told_in(lang)) {
+                                let sheet = read.sheet.title(told_in(lang));
+                                self.advice.push(
+                                    fill(
+                                        lang.own("Лист «{name}». ", "The sheet “{name}”. ").to_owned(),
+                                        &[("name", sheet.to_owned())],
+                                    ) + words,
+                                );
+                            }
                             self.hand.add(read);
                             self.guide = false;
                         }
@@ -490,13 +503,13 @@ impl Dialog {
                     )
                 ),
                 lang.own(
-                    "Пишите как на картинке, по порядку. У каждой буквы место в 3 клетки шириной и 4 высотой: маленькие буквы в одну клетку, большие и цифры в две. Пишите своим обычным почерком. Лишнее пропустите, место оставьте пустым.",
-                    "Write as the picture shows, in that order. Every letter has a place 3 squares wide and 4 high: small letters are one square high, capitals and digits two. Write as you always do. Skip what you never write and leave its place empty.",
+                    "Пишите как на картинке: те же буквы, в том же порядке и в тех же строках. Точно отсчитывать клетки не нужно, только оставляйте место между буквами и между строками. Маленькие буквы примерно в клетку высотой, большие и цифры в две. Пишите своим обычным почерком. Лишнее пропустите, место оставьте пустым.",
+                    "Write as the picture shows: the same letters, in the same order and the same rows. There is no need to count squares exactly, only leave some space between letters and between rows. Small letters are about one square high, capitals and digits two. Write as you always do. Skip what you never write and leave its place empty.",
                 )
                 .to_owned(),
                 lang.own(
-                    "Снимайте сверху при ровном свете, чтобы вся рамка попала в кадр. Каждый лист отдельным фото. Фото можно перетащить прямо в это окно.",
-                    "From above, in even light, with the whole frame in the picture, every sheet in a photo of its own. The photos can be dropped right on this window.",
+                    "Вся рамка должна попасть в кадр. Лучше снимать сверху при ровном свете, но и под углом буквы прочтутся. Каждый лист отдельным фото. Фото можно перетащить прямо в это окно.",
+                    "The whole frame has to be in the picture. From above and in even light is best, but a picture taken at an angle is read too. Every sheet in a photo of its own. The photos can be dropped right on this window.",
                 )
                 .to_owned(),
             ),
@@ -544,6 +557,9 @@ impl Dialog {
         .spacing(14);
         for why in &self.failed {
             body = body.push(text(why.clone()).size(14).color(look.bad()));
+        }
+        for words in &self.advice {
+            body = body.push(text(words.clone()).size(14).color(look.warn()));
         }
         if let Some(strip) = &self.strip {
             let paper = move |_: &Theme| container::Style {
@@ -726,7 +742,8 @@ mod tests {
             }
         };
         let paper = Paper::Squared;
-        SheetRead { sheet: Sheet::Russian, paper, letters: Sheet::Russian.characters().chars().map(letter).collect() }
+        let letters = Sheet::Russian.characters().chars().map(letter).collect();
+        SheetRead { sheet: Sheet::Russian, paper, letters, unclear: None }
     }
 
     fn taken(dialog: &Dialog) -> String {
@@ -755,6 +772,21 @@ mod tests {
         let Step::Add(font) = dialog.update(Msg::Add, Lang::Ru, &[]) else { panic!("no font: {:?}", dialog.failed) };
         assert_eq!((font.name.as_str(), font.glyphs.len()), ("Мой почерк", 5));
         assert!(!font.glyphs.contains_key("о"));
+    }
+
+    #[test]
+    fn a_photo_that_shows_the_letters_badly_is_told_of_until_there_is_a_better_one() {
+        let mut dialog = Dialog::new(Lang::Ru, &[]);
+        dialog.update(
+            Msg::Read(vec![Ok(SheetRead { unclear: Some(vecscribe_handwriting::Unclear::Small), ..sheet_with("аен") })]),
+            Lang::Ru,
+            &[],
+        );
+        assert_eq!((taken(&dialog).as_str(), dialog.failed.len(), dialog.advice.len()), ("аен", 0, 1));
+        assert!(dialog.advice[0].contains("ближе"), "{}", dialog.advice[0]);
+        dialog.update(Msg::Photos(vec!["2.jpg".into()]), Lang::Ru, &[]);
+        dialog.update(Msg::Read(vec![Ok(sheet_with("аен"))]), Lang::Ru, &[]);
+        assert!(dialog.advice.is_empty());
     }
 
     #[test]

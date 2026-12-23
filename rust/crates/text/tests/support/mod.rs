@@ -106,6 +106,7 @@ fn table(value: &Value) -> Table {
         rows: list(&value["rows"]).iter().map(|row| list(row).iter().map(cell).collect()).collect(),
         header: count(&value["header"], 0),
         widths: list(&value["widths"]).iter().map(Value::as_f64).collect(),
+        place: None,
     }
 }
 

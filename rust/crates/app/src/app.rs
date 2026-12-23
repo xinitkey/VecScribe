@@ -62,6 +62,7 @@ use crate::work::{self, Asked, Dropped, Laid, Mm, PdfMode, Refusal, Source};
 
 mod around;
 mod desk;
+mod edges;
 mod editing;
 mod laying;
 mod plotting;
@@ -148,6 +149,8 @@ pub const WINDOW: iced::Size = iced::Size::new(1280.0, 840.0);
 const BAR: f32 = 40.0;
 
 pub(crate) use desk::SCALES;
+use edges::Edge;
+pub(crate) use edges::Panels;
 
 /// Up or down a list of sizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +291,16 @@ pub enum Message {
     Here,
     Resized(iced::Size),
     StartWriting,
+    /// An edge is pulled till the thing has that size; none: as big as usual again.
+    Pull(Edge, Option<f32>),
+    /// The edge is let go.
+    Pulled,
+    /// Every panel as big as usual again.
+    UsualSizes,
+    /// The card on the blank sheet is closed till the program is started again.
+    CloseBlank,
+    /// The card on the blank sheet: shown or never.
+    BlankCard(bool),
     TryDemo,
     CloseAsked(window::Id),
     /// The program was started again, perhaps with a file: this window is the one.
@@ -484,6 +497,8 @@ pub struct App {
     question: Option<Question>,
     /// The minutes till the plotter's sleep as they are being typed.
     sleep_typed: Option<String>,
+    /// The card on the blank sheet was closed with its cross.
+    blank_closed: bool,
     /// The terms, the policy or another text being read.
     paper: Option<Paper>,
     /// Where the statistics go, and whether the person has allowed them.
@@ -618,7 +633,7 @@ impl App {
         let home_for_notes = home.clone();
         let step = choices.units.jog_steps()[1];
         let mut app = Self {
-            layout: desk::Layout::new(WINDOW),
+            layout: desk::Layout::new(WINDOW, &choices.panels),
             window: WINDOW,
             scale: 1.0,
             home,
@@ -646,6 +661,7 @@ impl App {
             welcome: false,
             question: None,
             sleep_typed: None,
+            blank_closed: false,
             paper: None,
             stats: start.stats,
             stats_allowed,
@@ -838,6 +854,15 @@ impl App {
             Message::Hand(msg) => return self.hand_said(msg),
             Message::HandAdded(added) => return self.hand_added(added),
             Message::OpenKeys => self.keys_dialog = Some(keys::Dialog::default()),
+            Message::Pull(edge, to) => self.pull(edge, to),
+            Message::Pulled => self.keep_settings(),
+            Message::UsualSizes => self.usual_sizes(),
+            Message::CloseBlank => self.blank_closed = true,
+            Message::BlankCard(on) => {
+                self.choices.blank_card = on;
+                self.blank_closed = false;
+                self.keep_settings();
+            }
             Message::StartWriting => {
                 use iced::widget::operation::{RelativeOffset, focus, snap_to};
                 return Task::batch([snap_to(TUNING, RelativeOffset::START), focus(EDITOR)]);
